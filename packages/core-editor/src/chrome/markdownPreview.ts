@@ -5,8 +5,6 @@ import {
   lineToOffset,
   matchHeadings,
   offsetToLine,
-  referenceOffset,
-  scrollTopForOffset,
   sourceHeadings,
   type ScrollAnchor,
 } from './scrollSync';
@@ -655,7 +653,8 @@ function previewAnchors(surface: PreviewSurface, totalLines: number): ScrollAnch
     }
     const anchor = { line, top: surface.offsetOf(element) };
     allRaw.push(anchor);
-    if (element.querySelector('h1, h2, h3, h4, h5, h6') !== null) {
+    const isHeading = /^H[1-6]$/.test(element.tagName) || element.querySelector('h1, h2, h3, h4, h5, h6') !== null;
+    if (isHeading) {
       headingRaw.push(anchor);
     }
   });
@@ -777,9 +776,16 @@ export function syncScroll(): void {
     return;
   }
 
-  const line = editorLineAtOffset(editor, referenceOffset(editor.scrollDOM));
+  // Bottom alignment: snap both panes to their end together.
+  const editorRange = editor.scrollDOM.scrollHeight - editor.scrollDOM.clientHeight;
+  if (editorRange > 0 && editor.scrollDOM.scrollTop >= editorRange - 1) {
+    setSyncedScrollTop('preview', surface.scroller, surface.scroller.scrollHeight);
+    return;
+  }
+
+  const line = editorLineAtOffset(editor, editor.scrollDOM.scrollTop + editorDocumentOffset(editor));
   const offset = lineToOffset(previewAnchors(surface, editor.state.doc.lines), line);
-  setSyncedScrollTop('preview', surface.scroller, scrollTopForOffset(offset, surface.scroller));
+  setSyncedScrollTop('preview', surface.scroller, offset);
 }
 
 /** Preview → editor: scrolls the editor to the source of what the preview shows. */
@@ -794,9 +800,15 @@ export function syncEditorScroll(): void {
     return;
   }
 
-  const line = offsetToLine(previewAnchors(surface, editor.state.doc.lines), referenceOffset(surface.scroller));
+  const previewRange = surface.scroller.scrollHeight - surface.scroller.clientHeight;
+  if (previewRange > 0 && surface.scroller.scrollTop >= previewRange - 1) {
+    setSyncedScrollTop('editor', editor.scrollDOM, editor.scrollDOM.scrollHeight);
+    return;
+  }
+
+  const line = offsetToLine(previewAnchors(surface, editor.state.doc.lines), surface.scroller.scrollTop);
   const offset = editorOffsetAtLine(editor, line);
-  setSyncedScrollTop('editor', editor.scrollDOM, scrollTopForOffset(offset, editor.scrollDOM));
+  setSyncedScrollTop('editor', editor.scrollDOM, Math.max(0, offset - editorDocumentOffset(editor)));
 }
 
 function handleEditorScroll(): void {
