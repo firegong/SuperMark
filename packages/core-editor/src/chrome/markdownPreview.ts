@@ -651,9 +651,14 @@ function previewAnchors(surface: PreviewSurface, totalLines: number): ScrollAnch
     if (Number.isNaN(line) || !isRendered(element)) {
       return;
     }
-    const anchor = { line, top: surface.offsetOf(element) };
-    allRaw.push(anchor);
     const isHeading = /^H[1-6]$/.test(element.tagName) || element.querySelector('h1, h2, h3, h4, h5, h6') !== null;
+    // Headings carry a top margin in the preview; measure from the margin box so the
+    // heading's text lines up with the editor line instead of sitting below it.
+    const top = isHeading
+      ? surface.offsetOf(element) - (parseFloat(getComputedStyle(element).marginTop) || 0)
+      : surface.offsetOf(element);
+    const anchor = { line, top };
+    allRaw.push(anchor);
     if (isHeading) {
       headingRaw.push(anchor);
     }
@@ -670,7 +675,8 @@ function previewAnchors(surface: PreviewSurface, totalLines: number): ScrollAnch
     headings.forEach((heading, index) => {
       const line = lines.at(index);
       if (line !== null && line !== undefined) {
-        raw.push({ line, top: surface.offsetOf(heading) });
+        const top = surface.offsetOf(heading) - (parseFloat(getComputedStyle(heading).marginTop) || 0);
+        raw.push({ line, top });
       }
     });
   }
