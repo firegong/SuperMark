@@ -43,6 +43,26 @@ export function toggleStrikethrough() {
   toggleBlockWithMarks('~~', '~~', 'Strikethrough', 'StrikethroughMark');
 }
 
+export function toggleSubscript() {
+  toggleBlockWithMarks('~', '~');
+}
+
+export function toggleSuperscript() {
+  toggleBlockWithMarks('^', '^');
+}
+
+export function toggleHighlight() {
+  toggleBlockWithMarks('==', '==');
+}
+
+export function toggleUnderline() {
+  toggleBlockWithMarks('<u>', '</u>');
+}
+
+export function insertText(text: string) {
+  replaceSelections(text);
+}
+
 export function toggleInlineCode() {
   toggleBlockWithMarks('`', '`', 'InlineCode', 'CodeMark');
 }

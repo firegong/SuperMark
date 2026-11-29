@@ -595,6 +595,38 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         )
         .build()?;
 
+    // Markdown Super Set categorized submenus
+    let text_format_submenu = SubmenuBuilder::new(app, "Text")
+        .item(&MenuItemBuilder::with_id("format.subscript", "Subscript").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.superscript", "Superscript").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.highlight", "Highlight").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.underline", "Underline").build(app)?)
+        .build()?;
+
+    let blocks_submenu = SubmenuBuilder::new(app, "Blocks")
+        .item(&MenuItemBuilder::with_id("format.callout", "Callout").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.fenced_div", "Fenced Div").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.tabset", "Tab Set").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.page_break", "Page Break").build(app)?)
+        .build()?;
+
+    let links_submenu = SubmenuBuilder::new(app, "Links")
+        .item(&MenuItemBuilder::with_id("format.wikilink", "Wikilink").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.footnote", "Footnote").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.toc", "Table of Contents").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.crossref", "Cross Reference").build(app)?)
+        .build()?;
+
+    let advanced_submenu = SubmenuBuilder::new(app, "Advanced")
+        .item(&MenuItemBuilder::with_id("format.variable", "Variable Substitution").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.include", "File Inclusion").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.keyboard", "Keyboard Key").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.exec_chunk", "Execution Chunk").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.render_chunk", "Diagram Chunk").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.math_number", "Math Numbering").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.def_list", "Definition List").build(app)?)
+        .build()?;
+
     let format_menu = SubmenuBuilder::new(app, "Format")
         .item(&headers_submenu)
         .separator()
@@ -664,6 +696,11 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         )
         .item(&MenuItemBuilder::with_id("format.table", "Insert Table").build(app)?)
         .item(&MenuItemBuilder::with_id("format.hr", "Horizontal Rule").build(app)?)
+        .separator()
+        .item(&text_format_submenu)
+        .item(&blocks_submenu)
+        .item(&links_submenu)
+        .item(&advanced_submenu)
         .build()?;
 
     let line_endings_submenu = SubmenuBuilder::new(app, "Line Endings")
@@ -1061,6 +1098,26 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
             Some(json!({ "columnName": "Column", "itemName": "Item" })),
         )),
         "format.hr" => Some(WebBridge::format_call("format", "insertHorizontalRule", None)),
+        "format.subscript" => Some(WebBridge::format_call("format", "toggleSubscript", None)),
+        "format.superscript" => Some(WebBridge::format_call("format", "toggleSuperscript", None)),
+        "format.highlight" => Some(WebBridge::format_call("format", "toggleHighlight", None)),
+        "format.underline" => Some(WebBridge::format_call("format", "toggleUnderline", None)),
+        "format.callout" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "> [!NOTE] Title\n> content" })))),
+        "format.fenced_div" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": ":::{.warning title=caution}\ncontent\n:::" })))),
+        "format.tabset" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "::::{.tabset}\n:::{.tab title=Python}\ncontent\n:::\n::::" })))),
+        "format.page_break" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "<!-- pagebreak -->" })))),
+        "format.wikilink" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "[[doc]]" })))),
+        "format.footnote" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "[^1]\n\n[^1]: content" })))),
+        "format.toc" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "[TOC]" })))),
+        "format.crossref" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "[#label]" })))),
+        "format.variable" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "{{key}}" })))),
+        "format.include" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "@include path" })))),
+        "format.keyboard" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "[Ctrl]+[S]" })))),
+        "format.exec_chunk" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "```{python run}\n#| echo: true\nprint(1 + 2)\n```" })))),
+        "format.render_chunk" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "```{plantuml render caption=\"flow\"}\n#| echo: false\n@startuml\nA -> B\n@enduml\n```" })))),
+        "format.math_number" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "$$\nE = mc^2\n$$ [#eq:energy]" })))),
+        "format.def_list" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "term\n: definition" })))),
+
         "view.mode.editor" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("editor")))),
         "view.mode.split" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("split")))),
         "view.mode.preview" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("preview")))),

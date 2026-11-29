@@ -4,6 +4,11 @@ import {
   toggleBold,
   toggleItalic,
   toggleStrikethrough,
+  toggleSubscript,
+  toggleSuperscript,
+  toggleHighlight,
+  toggleUnderline,
+  insertText,
   toggleHeading,
   toggleBullet,
   toggleNumbering,
@@ -29,6 +34,11 @@ export interface WebModuleFormat extends WebModule {
   toggleBold(): void;
   toggleItalic(): void;
   toggleStrikethrough(): void;
+  toggleSubscript(): void;
+  toggleSuperscript(): void;
+  toggleHighlight(): void;
+  toggleUnderline(): void;
+  insertText({ text }: { text: string }): void;
   toggleHeading({ level }: { level: CodeGen_Int }): void;
   toggleBullet(): void;
   toggleNumbering(): void;
@@ -56,6 +66,26 @@ export class WebModuleFormatImpl implements WebModuleFormat {
 
   toggleStrikethrough(): void {
     toggleStrikethrough();
+  }
+
+  toggleSubscript(): void {
+    toggleSubscript();
+  }
+
+  toggleSuperscript(): void {
+    toggleSuperscript();
+  }
+
+  toggleHighlight(): void {
+    toggleHighlight();
+  }
+
+  toggleUnderline(): void {
+    toggleUnderline();
+  }
+
+  insertText({ text }: { text: string }): void {
+    insertText(text);
   }
 
   toggleHeading({ level }: { level: CodeGen_Int }): void {
