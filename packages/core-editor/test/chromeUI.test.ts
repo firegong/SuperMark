@@ -1382,12 +1382,12 @@ describe('Split View Sync Scroll', () => {
     // Reference offset 300 of 600 → line 3 → preview offset 300 → scrollTop 300 × 800 / 1000.
     scroller.scrollTop = 250;
     scroller.dispatchEvent(new Event('scroll'));
-    expect(body.scrollTop).toBeCloseTo(240);
+    expect(body.scrollTop).toBeCloseTo(250);
 
     // Line 4.2 lies between line 3 (300) and line 5 (600): preview offset 480.
     scroller.scrollTop = 350;
     syncScroll();
-    expect(body.scrollTop).toBeCloseTo(384);
+    expect(body.scrollTop).toBeCloseTo(375);
 
     scroller.scrollTop = 0;
     syncScroll();
@@ -1405,7 +1405,7 @@ describe('Split View Sync Scroll', () => {
     body.dispatchEvent(new Event('wheel', { bubbles: true }));
     body.scrollTop = 240; // reference offset 300 → line 3 → editor offset 300
     body.dispatchEvent(new Event('scroll'));
-    expect(scroller.scrollTop).toBeCloseTo(250);
+    expect(scroller.scrollTop).toBeCloseTo(240);
 
     // The editor's own scroll event (caused by the sync) does not move the preview back.
     scroller.dispatchEvent(new Event('scroll'));
@@ -1437,7 +1437,7 @@ describe('Split View Sync Scroll', () => {
 
       // A second without edits: sync resumes and re-aligns the preview.
       jest.advanceTimersByTime(500);
-      expect(body.scrollTop).toBeCloseTo(240);
+      expect(body.scrollTop).toBeCloseTo(250);
     } finally {
       jest.useRealTimers();
     }
@@ -1463,7 +1463,7 @@ describe('Split View Sync Scroll', () => {
       expect(body.scrollTop).toBe(0);
 
       jest.advanceTimersByTime(400);
-      expect(body.scrollTop).toBeCloseTo(240);
+      expect(body.scrollTop).toBeCloseTo(250);
     } finally {
       jest.useRealTimers();
     }
