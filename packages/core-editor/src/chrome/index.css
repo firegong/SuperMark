@@ -2733,7 +2733,7 @@ li.markedit-preview-task-item > p {
   display: none;
 }
 
-/* gmarkdown Markdown (formats/gmarkdown, docs/reference/GMARKDOWN-SYNTAX.md) */
+/* gMarkdown set (formats/gmarkdown) */
 
 .markedit-preview-body .gmarkdown-header details summary {
   cursor: pointer;

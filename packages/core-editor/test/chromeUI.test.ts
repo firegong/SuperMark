@@ -315,15 +315,15 @@ describe('Extensions Manager', () => {
     ],
     installed: [
       {
-        id: 'markedit-preview',
+        id: 'markedit-theme-sample',
         version: '1.1.0',
-        file: 'markedit-preview.zip',
+        file: 'markedit-theme-sample.zip',
         enabled: true,
       },
     ],
     updates: [
       {
-        id: 'markedit-preview',
+        id: 'markedit-theme-sample',
         installedVersion: '1.1.0',
         latestVersion: '1.2.0',
       },
@@ -457,20 +457,20 @@ describe('Extensions Manager', () => {
 
     const rows = document.querySelectorAll('.markedit-chrome-extensions-row');
     expect(rows.length).toBe(1);
-    expect(rows[0].textContent).toContain('MarkEdit Preview');
+    expect(rows[0].textContent).toContain('markedit-theme-sample');
 
-    const toggle = document.querySelector('[data-action="toggle-enabled"][data-extension-id="markedit-preview"]') as HTMLInputElement;
+    const toggle = document.querySelector('[data-action="toggle-enabled"][data-extension-id="markedit-theme-sample"]') as HTMLInputElement;
     expect(toggle.checked).toBe(true);
     toggle.click();
 
-    expect(invokeMock).toHaveBeenCalledWith('extensions_set_enabled', { id: 'markedit-preview', enabled: false });
+    expect(invokeMock).toHaveBeenCalledWith('extensions_set_enabled', { id: 'markedit-theme-sample', enabled: false });
 
     await tick();
 
-    const uninstallButton = document.querySelector('[data-action="uninstall"][data-extension-id="markedit-preview"]') as HTMLButtonElement;
+    const uninstallButton = document.querySelector('[data-action="uninstall"][data-extension-id="markedit-theme-sample"]') as HTMLButtonElement;
     uninstallButton.click();
 
-    expect(invokeMock).toHaveBeenCalledWith('extensions_uninstall', { id: 'markedit-preview' });
+    expect(invokeMock).toHaveBeenCalledWith('extensions_uninstall', { id: 'markedit-theme-sample' });
   });
 
   test('Updates tab lists pending updates and Update All invokes extensions_update', async () => {
