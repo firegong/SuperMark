@@ -478,7 +478,6 @@ const scrollSyncState: {
 const ANCHOR_CACHE_MS = 1500;
 const ECHO_MS = 300;
 /** After input in the preview, editor scroll adjustments (re-measuring) do not move it back. */
-const PREVIEW_DRIVE_MS = 1000;
 
 function now(): number {
   return Date.now();
@@ -820,16 +819,6 @@ export function syncEditorScroll(): void {
 function handleEditorScroll(): void {
   const scroller = getEditorView()?.scrollDOM;
   if (scroller === undefined || isScrollEcho('editor', scroller.scrollTop)) {
-    return;
-  }
-
-  const { editor: editorInput, preview: previewInput } = scrollSyncState.lastInput;
-
-  // Re-measurement after a preview scroll: only steal the scroll when the user
-  // has not recently interacted with the editor directly.
-  const recentEditorInput = now() - editorInput < 500;
-  if (!recentEditorInput && previewInput > editorInput && now() - previewInput < PREVIEW_DRIVE_MS) {
-    syncEditorScroll();
     return;
   }
 
