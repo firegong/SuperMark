@@ -476,11 +476,17 @@ const scrollSyncState: {
 };
 
 const ANCHOR_CACHE_MS = 1500;
-const ECHO_MS = 300;
+const ECHO_MS = 1000;
 /** After input in the preview, editor scroll adjustments (re-measuring) do not move it back. */
 
 function now(): number {
   return Date.now();
+}
+
+let lastWheelEventTime = 0;
+
+function isRecentWheelScroll(): boolean {
+  return lastWheelEventTime > 0 && now() >= lastWheelEventTime && (now() - lastWheelEventTime < 500);
 }
 
 function isScrollSyncActive(): boolean {
@@ -511,9 +517,12 @@ const syncPause: {
 
 /** Starts tracking edits from the current document without pausing (new document, mode change). */
 function resetSyncPause(): void {
+  lastWheelEventTime = 0;
   syncPause.until = 0;
   syncPause.selection = false;
   syncPause.doc = getEditorView()?.state.doc ?? null;
+  scrollSyncState.lastInput = { editor: 0, preview: 0 };
+  scrollSyncState.echo = { editor: null, preview: null };
   if (syncPause.timer !== null) {
     clearTimeout(syncPause.timer);
     syncPause.timer = null;
@@ -555,6 +564,9 @@ function pauseSync(): void {
 }
 
 function isSyncPaused(): boolean {
+  if (isRecentWheelScroll()) {
+    return false;
+  }
   noteEditorEdits();
   if (hasActiveSelection()) {
     if (!syncPause.selection) {
@@ -664,9 +676,9 @@ function previewAnchors(surface: PreviewSurface, totalLines: number): ScrollAnch
     }
   });
 
-  // Prefer heading anchors so sections are aligned as whole blocks; fall back to
-  // every block when the document has fewer than two headings.
-  const raw: ScrollAnchor[] = headingRaw.length >= 2 ? headingRaw : allRaw;
+  // Retain all block anchors (headings, paragraphs, lists, code) for continuous,
+  // smooth, and accurate scrolling; fall back to headings or text matching if needed.
+  const raw: ScrollAnchor[] = allRaw.length > 0 ? allRaw : headingRaw;
 
   // No line attributes (e.g. markdown-it in a frame): match headings by text instead.
   if (raw.length === 0) {
@@ -762,7 +774,7 @@ function isScrollEcho(side: ScrollSide, top: number): boolean {
     scrollSyncState.echo[side] = null;
     return false;
   }
-  if (Math.abs(top - echo.top) <= 1) {
+  if (Math.abs(top - echo.top) <= 2) {
     scrollSyncState.echo[side] = null;
     return true;
   }
@@ -778,6 +790,12 @@ export function syncScroll(): void {
   const editor = getEditorView();
   const surface = previewSurface();
   if (editor === undefined || surface === null) {
+    return;
+  }
+
+  // Top alignment
+  if (editor.scrollDOM.scrollTop <= 0) {
+    setSyncedScrollTop('preview', surface.scroller, 0);
     return;
   }
 
@@ -805,6 +823,12 @@ export function syncEditorScroll(): void {
     return;
   }
 
+  // Top alignment
+  if (surface.scroller.scrollTop <= 0) {
+    setSyncedScrollTop('editor', editor.scrollDOM, 0);
+    return;
+  }
+
   const previewRange = surface.scroller.scrollHeight - surface.scroller.clientHeight;
   if (previewRange > 0 && surface.scroller.scrollTop >= previewRange - 1) {
     setSyncedScrollTop('editor', editor.scrollDOM, editor.scrollDOM.scrollHeight);
@@ -819,6 +843,12 @@ export function syncEditorScroll(): void {
 function handleEditorScroll(): void {
   const scroller = getEditorView()?.scrollDOM;
   if (scroller === undefined || isScrollEcho('editor', scroller.scrollTop)) {
+    return;
+  }
+
+  // If the user recently scrolled in the preview pane, don't let editor scroll events fight back
+  const { editor: editorInput, preview: previewInput } = scrollSyncState.lastInput;
+  if (previewInput > editorInput && (now() - previewInput) < 400) {
     return;
   }
 
@@ -840,17 +870,26 @@ function handlePreviewScroll(): void {
   syncEditorScroll();
 }
 
-function notePreviewInput(): void {
+function notePreviewInput(event?: Event): void {
   scrollSyncState.lastInput.preview = now();
+  if (event?.type === 'wheel') {
+    lastWheelEventTime = now();
+    syncPause.until = 0;
+  }
 }
 
 function noteInput(event: Event): void {
   const target = event.target;
   const pane = previewState.pane;
   if (pane !== null && target instanceof Node && pane.contains(target)) {
-    notePreviewInput();
+    notePreviewInput(event);
   } else {
     scrollSyncState.lastInput.editor = now();
+  }
+
+  if (event.type === 'wheel') {
+    lastWheelEventTime = now();
+    syncPause.until = 0;
   }
 }
 
@@ -861,7 +900,7 @@ function attachFrameScrollSync(frameDocument: Document): void {
   frameDocument.addEventListener('scroll', handlePreviewScroll, { passive: true });
   frameDocument.addEventListener('selectionchange', handleSelectionChange);
   for (const name of inputEvents) {
-    frameDocument.addEventListener(name, notePreviewInput, { capture: true, passive: true });
+    frameDocument.addEventListener(name, event => notePreviewInput(event), { capture: true, passive: true });
   }
 }
 
@@ -1022,14 +1061,18 @@ function startLiveSync(): void {
     return;
   }
 
+  editor.scrollDOM.removeEventListener('scroll', handleEditorScroll);
   editor.scrollDOM.addEventListener('scroll', handleEditorScroll, { passive: true });
   resetSyncPause();
 
   const target = editor.dom;
   // Reliable update trigger: CodeMirror input/keyup events fire on every edit,
   // including IME composition commits, where MutationObserver can miss changes.
+  target.removeEventListener('input', handleEditorInputForPreview);
+  target.removeEventListener('keyup', handleEditorInputForPreview);
   target.addEventListener('input', handleEditorInputForPreview);
   target.addEventListener('keyup', handleEditorInputForPreview);
+  window.removeEventListener('focus', handleWindowFocusForPreview);
   window.addEventListener('focus', handleWindowFocusForPreview);
 
   // Fallback: poll the editor document so preview updates even if DOM input
@@ -1118,6 +1161,10 @@ function setupGlobalListeners(): void {
   document.addEventListener('selectionchange', handleSelectionChange);
 
   window.addEventListener('markedit-editor-reset', () => {
+    if (previewState.mode !== 'editor') {
+      stopLiveSync();
+      startLiveSync();
+    }
     resetSyncPause();
     clearSuperSetIncludes(true);
     previewState.lastContent = '';
@@ -1151,20 +1198,17 @@ export function setMarkdownPreviewMode(mode: MarkdownPreviewMode): void {
     return;
   }
 
-  const previous = previewState.mode;
   previewState.mode = mode;
-
-  if (previous === 'editor') {
-    startLiveSync();
-  }
-
-  applyLayout();
 
   if (mode === 'editor') {
     stopLiveSync();
     getEditorView()?.focus();
+  } else {
+    stopLiveSync();
+    startLiveSync();
   }
 
+  applyLayout();
   publishViewState();
 }
 
