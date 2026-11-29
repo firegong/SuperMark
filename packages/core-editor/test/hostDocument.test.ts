@@ -76,7 +76,7 @@ describe('host document loading', () => {
   });
 
   test('File > Open pulls the new document from the host', async () => {
-    (window as unknown as Hooks).__TAURI_INTERNALS__ = { invoke: async (cmd: string) => (cmd === 'document_content' ? { text: 'from disk' } : undefined) };
+    (window as unknown as Hooks).__TAURI_INTERNALS__ = { invoke: async (cmd: string) => ((cmd === 'reload_document_from_disk' || cmd === 'document_content') ? { text: 'from disk' } : undefined) };
     await reloadDocumentFromHost();
     expect(window.editor.state.doc.toString()).toBe('from disk');
   });
