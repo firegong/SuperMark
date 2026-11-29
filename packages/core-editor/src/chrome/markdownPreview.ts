@@ -128,9 +128,15 @@ function showPreviewContextMenu(x: number, y: number): void {
     let hasSelection = false;
     try {
       const pane = previewState.pane;
-      const doc = (pane === null ? null : pane.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame')?.contentDocument ?? null);
-      const selection = doc?.getSelection() ?? null;
-      hasSelection = selection !== null && selection.isCollapsed === false && selection.rangeCount > 0;
+      const frame = pane === null ? null : pane.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame');
+      const docs = [frame?.contentDocument ?? null, document].filter((d): d is Document => d !== null);
+      for (const doc of docs) {
+        const selection = doc.getSelection();
+        if (selection !== null && selection.isCollapsed === false && selection.rangeCount > 0) {
+          hasSelection = true;
+          break;
+        }
+      }
     } catch {
       hasSelection = false;
     }
