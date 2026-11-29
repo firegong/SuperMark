@@ -1,15 +1,13 @@
 # SuperMark
 
-**SuperMark** is a cross-platform (macOS + Windows) markdown editor built with **Tauri v2 (Rust + WebView2 / WKWebView)**.
-
-SuperMark is **not** a port of MarkEdit. It is an independently developed editor that benchmarks MarkEdit and stays compatible with MarkEdit themes (and the MarkEdit extension format for themes).
+**SuperMark** is a cross-platform (macOS + Windows) markdown editor ported and extended from **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** using **Tauri v2 (Rust + WebView2 / WKWebView)**.
 
 SuperMark was created to showcase and test **Markdown Super Set Format** — a unified markdown dialect that collects the best syntax from MultiMarkdown 6, Pandoc, markdown-it, and Obsidian. See the [Markdown Super Set Format repository](https://github.com/firegong/Markdown-Super-Set-Format) for the full specification.
 
 ## Core Highlights
 
 - **Lightweight native shell**: combines macOS `WKWebView` / Windows `WebView2` with a Rust (`Tauri v2`) native host instead of Electron.
-- **Editor engine (`CoreEditor`)**: a CodeMirror 6 + Lezer based GitHub Flavored Markdown editor with a Fluent Chrome UI, developed for SuperMark. MarkEdit is used as a benchmark, not as a code dependency.
+- **Proven editor engine (`CoreEditor`)**: runs the CodeMirror 6 + Lezer based GitHub Flavored Markdown editor core and the `markedit-api` extension runtime as-is.
 - **Cross-platform Fluent Chrome UI**:
   - Find and replace bar (`Cmd/Ctrl+F`, `Cmd/Ctrl+H` — regex, case sensitivity, whole word, match counter)
   - Real-time filtering table of contents popover (`Cmd/Ctrl+Shift+O`) and document/selection statistics popover with CJK word count (`Cmd/Ctrl+Shift+I`)
@@ -20,7 +18,7 @@ SuperMark was created to showcase and test **Markdown Super Set Format** — a u
   - Direct open/save of `.textbundle` directories and `.textpack` archives
   - Real-time external file change watching (`notify`), auto-save, hot-exit backup, local file version history (`Versions/`), save confirmation guard before close
 - **Local image rendering**: renders relative-path images in the markdown preview relative to the document folder.
-- **Extension ecosystem compatibility (`%APPDATA%/SuperMark/` or `~/Library/Application Support/SuperMark/`)** (MarkEdit themes + SuperMark's own feature extensions):
+- **Extension ecosystem compatibility (`%APPDATA%/SuperMark/` or `~/Library/Application Support/SuperMark/`)**:
   - Auto-injection of `scripts/*.js` and `styles/*.css` (`__prepareScriptContexts__` / `__runScriptWithContext__`)
   - Persistent `MarkEdit.secretStorage` and system clipboard (`arboard`) integration
 - **Extensions system (upstream compatible)**:
@@ -46,7 +44,7 @@ SuperMark/
 │   ├── 04-roadmap/                           # Phase 1~3 implementation roadmap
 │   └── 05-testing/                           # Test and verification plans
 ├── packages/
-│   └── core-editor/                          # SuperMark CoreEditor (CodeMirror 6 + Fluent Chrome UI)
+│   └── core-editor/                          # MarkEdit CoreEditor (CodeMirror 6 + Fluent Chrome UI)
 ├── src-tauri/                                # Native host (Rust / Tauri v2)
 │   ├── src/bridge/                           # Bidirectional bridge dispatcher, shared DTOs, SecretStorage
 │   ├── src/document/                         # Document session, encoding, TextBundle/TextPack, version history, file watcher
@@ -79,7 +77,8 @@ cargo build --release
 
 ## License & Credits
 
-- Benchmark / inspiration: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) cyanzhong and contributors). SuperMark is independently developed; it benchmarks MarkEdit and stays compatible with MarkEdit themes.
+- Original project: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) cyanzhong and contributors)
+- SuperMark is a Tauri v2 port and extension of MarkEdit.
 - See `LICENSE` for the full license and third-party notices.
 
 EOF
