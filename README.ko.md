@@ -1,13 +1,15 @@
 # SuperMark
 
-**SuperMark**는 macOS용 오픈소스 경량 마크다운 에디터 **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** 를 기반으로, **Tauri v2 (Rust + Microsoft Edge WebView2)** 를 사용해 macOS와 Windows에서 동작하도록 포팅·확장한 마크다운 에디터입니다.
+**SuperMark**는 **Tauri v2 (Rust + WebView2 / WKWebView)** 로 만든 크로스플랫폼(macOS + Windows) 마크다운 에디터입니다.
+
+SuperMark는 MarkEdit의 포팅이 **아닙니다**. MarkEdit을 벤치마킹하고 MarkEdit 테마와 호환되도록 **독자적으로 개발**한 에디터입니다.
 
 SuperMark는 **Markdown Super Set Format** — MultiMarkdown 6, Pandoc, markdown-it, Obsidian의 장점을 모은 통합 마크다운 방언 — 을 시험하고 선보이기 위해 만들어졌습니다. 전체 사양은 [Markdown Super Set Format 저장소](https://github.com/firegong/Markdown-Super-Set-Format)를 참조하세요.
 
 ## 핵심 특징 (Core Highlights)
 
 - **경량 네이티브 셸**: Electron 대신 macOS `WKWebView` / Windows `WebView2`와 Rust(`Tauri v2`) 네이티브 호스트를 결합했습니다.
-- **검증된 에디터 엔진 (`CoreEditor`)**: CodeMirror 6 + Lezer 기반의 GitHub Flavored Markdown 에디터 코어 및 `markedit-api` 확장 런타임을 그대로 구동합니다.
+- **에디터 엔진 (`CoreEditor`)**: SuperMark를 위해 개발한 CodeMirror 6 + Lezer 기반 GitHub Flavored Markdown 에디터와 Fluent Chrome UI입니다. MarkEdit은 벤치마크 참고용이며 코드 의존성이 아닙니다.
 - **크로스플랫폼 Fluent Chrome UI**:
   - 상단 검색 및 바꾸기 바 (`Cmd/Ctrl+F`, `Cmd/Ctrl+H` — 정규식, 대소문자, 단어 단위, 매치 카운터)
   - 실시간 필터링 목차(TOC) 팝오버 (`Cmd/Ctrl+Shift+O`) 및 문서/선택 영역 통계(CJK 단어 수 지원) 팝오버 (`Cmd/Ctrl+Shift+I`)
@@ -18,7 +20,7 @@ SuperMark는 **Markdown Super Set Format** — MultiMarkdown 6, Pandoc, markdown
   - `.textbundle` 디렉터리 및 `.textpack` 압축 아카이브 직접 열기/저장
   - 외부 파일 변경 실시간 감시(`notify`), 자동 저장, 미저장 자동 백업(Hot Exit), 로컬 파일 버전 히스토리(`Versions/`), 닫기 전 저장 확인 가드
 - **로컬 이미지 렌더링**: 마크다운 미리보기에서 문서 폴더 기준 상대 경로 이미지를 렌더링합니다.
-- **확장 생태계 호환 (`%APPDATA%/SuperMark/` 또는 `~/Library/Application Support/SuperMark/`)**:
+- **확장 생태계 호환 (`%APPDATA%/SuperMark/` 또는 `~/Library/Application Support/SuperMark/`)** (MarkEdit 테마 + SuperMark 자체 기능 확장):
   - `scripts/*.js` 및 `styles/*.css` 자동 주입 (`__prepareScriptContexts__` / `__runScriptWithContext__`)
   - `MarkEdit.secretStorage` 영속 저장소 및 시스템 클립보드(`arboard`) 연동
 - **확장 프로그램 시스템 (Extensions, 업스트림 호환)**:
@@ -39,7 +41,7 @@ SuperMark/
 ├── .github/workflows/                        # CI 빌드 및 테스트 파이프라인
 ├── docs/                                     # 소프트웨어 공학 개발 산출물 (SDLC Artifacts)
 ├── packages/
-│   └── core-editor/                          # MarkEdit CoreEditor (CodeMirror 6 + Fluent Chrome UI)
+│   └── core-editor/                          # SuperMark CoreEditor (CodeMirror 6 + Fluent Chrome UI)
 ├── src-tauri/                                # 네이티브 호스트 (Rust / Tauri v2)
 └── scripts/                                  # 코드 생성 및 빌드 자동화 스크립트
 ```
@@ -67,6 +69,5 @@ cargo build --release
 
 ## 라이선스 및 출처
 
-- 원작 프로젝트: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) cyanzhong and contributors)
-- SuperMark는 MarkEdit을 기반으로 Tauri v2로 포팅·확장한 프로젝트입니다.
+- 벤치마크 / 참고: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) cyanzhong and contributors). SuperMark는 독자적으로 개발되었으며 MarkEdit을 벤치마킹하고 MarkEdit 테마와 호환됩니다.
 - See `LICENSE` for the full license and third-party notices.
