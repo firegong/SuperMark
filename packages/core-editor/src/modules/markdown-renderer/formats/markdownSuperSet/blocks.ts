@@ -50,7 +50,7 @@ const calloutStyles: Record<string, string> = {
   caution: 'caution', danger: 'caution', error: 'caution', failure: 'caution', fail: 'caution', missing: 'caution', bug: 'caution',
 };
 
-const diagramLanguages = new Set(['mermaid', 'plantuml', 'puml', 'graphviz', 'dot', 'd2', 'ditaa']);
+const diagramLanguages = new Set(['mermaid', 'plantuml', 'puml', 'graphviz', 'dot', 'd2', 'ditaa', 'drawio', 'diagramsnet', 'mxgraph']);
 
 // The preview markup contract (data-line, checkboxes, code blocks, tables), shared by all parsers.
 export { blockAttributes };
@@ -327,7 +327,8 @@ function renderDiagram(lang: string, code: string, options: Map<string, string>,
   if (custom !== null) {
     return custom;
   }
-  if (context.options.enableMermaid === false) {
+  const isMermaid = lang === 'mermaid' || lang === 'mmd';
+  if (isMermaid && context.options.enableMermaid === false) {
     return null;
   }
   return renderDiagramWithPlugin(lang, code, options);
