@@ -104,6 +104,14 @@ function parseInlineDestination(text: string, start: number): { href: string; ti
     }
     href = text.slice(index + 1, close);
     index = close + 1;
+  } else if (text[index] === '"' || text[index] === "'") {
+    const quote = text[index];
+    const close = text.indexOf(quote, index + 1);
+    if (close === -1) {
+      return null;
+    }
+    href = text.slice(index + 1, close);
+    index = close + 1;
   } else {
     let depth = 0;
     const begin = index;
