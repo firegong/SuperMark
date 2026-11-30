@@ -911,7 +911,8 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
             "openSettings",
             Some(json!("editor")),
         )),
-        "file.new" => Some(WebBridge::reset_editor("")),
+        "file.new" => Some(WebBridge::reset_editor("")), 
+        "file.close" => Some(format!("{}; {}; {}", WebBridge::reset_editor(""), WebBridge::set_document_path(None), WebBridge::mark_content_clean())),
         "file.save" => Some(
             "window.__TAURI_INTERNALS__?.invoke('save_document_content', { text: window.webModules?.core?.getEditorText?.() ?? '', saveAs: false });"
                 .to_string(),
@@ -1524,13 +1525,6 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
                 .set_level(MessageLevel::Info)
                 .set_buttons(MessageButtons::Ok)
                 .show();
-        }
-        return;
-    }
-
-    if menu_id == "file.close" {
-        if let Some(webview) = focused_webview(app) {
-            let _ = webview.close();
         }
         return;
     }

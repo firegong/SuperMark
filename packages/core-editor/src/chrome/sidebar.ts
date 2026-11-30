@@ -135,6 +135,10 @@ const ICONS = {
     <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
       <path d="M1.75 2.5a.75.75 0 0 0-.75.75v10.5c0 .414.336.75.75.75h12.5a.75.75 0 0 0 .75-.75v-8.5a.75.75 0 0 0-.75-.75h-5.5a.25.25 0 0 1-.2-.1l-.9-1.2a.75.75 0 0 0-.6-.3H1.75Z"></path>
     </svg>`,
+  newFile: `
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+      <path d="M9 1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5L9 1Zm0 1.5L11.5 5H9V2.5ZM8 7v2H6v1h2v2h1v-2h2V9H9V7H8Z"></path>
+    </svg>`,
   chevronRight: `
     <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
       <path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z"></path>
@@ -315,6 +319,14 @@ function registerDefaultTabs(): void {
         },
       });
       if (currentFolderTree !== null) {
+        actions.push({
+          id: 'new-file',
+          title: 'New File',
+          iconSvg: ICONS.newFile,
+          onClick: () => {
+            void createNewFile();
+          },
+        });
         actions.push({
           id: 'collapse-all',
           title: 'Collapse All',
@@ -798,6 +810,88 @@ export async function refreshFolder(): Promise<void> {
   }
 }
 
+async function createNewFile(): Promise<void> {
+  if (currentFolderPath === null) {
+    return;
+  }
+  const inv = invoke();
+  if (inv === undefined) {
+    return;
+  }
+  let path = `${currentFolderPath}/Untitled.md`;
+  let attempts = 0;
+  while (attempts < 100) {
+    attempts += 1;
+    const ok = await inv('createFile', { options: { path, isDirectory: false, content: '' } });
+    if (ok === true) {
+      break;
+    }
+    path = `${currentFolderPath}/Untitled ${attempts + 1}.md`;
+  }
+  expandedPaths.add(currentFolderPath);
+  await refreshFolder();
+  startRenameFileItem(path);
+}
+
+function startRenameFileItem(filePath: string): void {
+  const item = document.querySelector(`.markedit-filetree-file[data-path="${CSS.escape(filePath)}"]`) as HTMLElement | null;
+  if (item === null) {
+    return;
+  }
+  const label = item.querySelector('.markedit-filetree-label') as HTMLElement | null;
+  if (label === null) {
+    return;
+  }
+  label.contentEditable = 'true';
+  label.focus();
+  const range = document.createRange();
+  range.selectNodeContents(label);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+
+  let committed = false;
+  const commit = async (): Promise<void> => {
+    if (committed) {
+      return;
+    }
+    committed = true;
+    label.contentEditable = 'false';
+    const newName = label.textContent.trim();
+    const oldName = filePath.split('/').pop() ?? '';
+    if (newName === '' || newName === oldName) {
+      label.textContent = oldName;
+      return;
+    }
+    const parent = filePath.substring(0, filePath.lastIndexOf('/'));
+    const newPath = `${parent}/${newName}`;
+    const inv = invoke();
+    if (inv !== undefined) {
+      const ok = await inv('moveFile', { options: { from: filePath, to: newPath, overwrite: false } });
+      if (ok === true) {
+        await refreshFolder();
+        return;
+      }
+    }
+    label.textContent = oldName;
+  };
+
+  label.addEventListener('keydown', (event: KeyboardEvent) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      void commit();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      label.contentEditable = 'false';
+      label.textContent = filePath.split('/').pop() ?? '';
+    }
+  }, { once: true });
+
+  label.addEventListener('blur', () => {
+    void commit();
+  }, { once: true });
+}
+
 function renderFolderTree(rootNode: FolderNode, container: HTMLElement): void {
   container.innerHTML = '';
 
@@ -923,6 +1017,7 @@ function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number):
 
   const fileItem = document.createElement('div');
   fileItem.className = `markedit-filetree-item markedit-filetree-file${isActive ? ' is-active' : ''}`;
+  fileItem.dataset.path = node.path;
   fileItem.style.paddingLeft = `${depth * 14 + 12}px`;
   fileItem.title = node.path;
 
