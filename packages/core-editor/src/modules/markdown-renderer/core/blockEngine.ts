@@ -280,7 +280,7 @@ function renderFencedCode(lines: Line[], context: RenderContext): { html: string
   const rawCode = content.join('\n');
 
   // Diagram plugins (mermaid, plantuml, d2, drawio, …), see plugins/registry.ts
-  if (context.options.enableMermaid && hasDiagramPlugin(start.lang)) {
+  if ((context.options.enableMermaid !== false || ['drawio', 'diagramsnet', 'mxgraph'].includes(start.lang.toLowerCase())) && hasDiagramPlugin(start.lang)) {
     const rendered = renderDiagramWithPlugin(start.lang, rawCode);
     if (rendered !== null) {
       return { html: `<div ${blockAttributes(startLine)}>${diagramBlockHtml(start.lang.toLowerCase(), rawCode, rendered)}</div>`, consumed };
