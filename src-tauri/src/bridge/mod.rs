@@ -172,7 +172,9 @@ fn handle_core_module(
                 // Auto-save to disk when the document already has a file path.
                 let script = "window.__TAURI_INTERNALS__?.invoke('save_document_content', { text: window.webModules?.core?.getEditorText?.() ?? '', saveAs: false });".to_string();
                 Ok((Value::Null, Some(script)))
-            } else if is_dirty {
+            } else if is_dirty && autosave {
+                // Only keep hot-exit backups while Auto Save is enabled, so typing
+                // stays responsive when Auto Save is turned off.
                 let script = "window.__TAURI_INTERNALS__?.invoke('save_idle_backup', { text: window.webModules?.core?.getEditorText?.() ?? '' });".to_string();
                 Ok((Value::Null, Some(script)))
             } else {

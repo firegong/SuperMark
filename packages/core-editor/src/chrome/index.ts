@@ -10,6 +10,7 @@ import { createStatisticsPopover } from './statisticsPopover';
 import { createGotoLinePrompt } from './gotoLine';
 import { createPromptModal } from './promptModal';
 import { showContextMenu } from './contextMenu';
+import { setupEditorContextMenu } from './editorContextMenu';
 import { createExtensionsModal, ExtensionsManagerTab } from './extensionsModal';
 import { createSettingsModal, SettingsTab } from './settingsModal';
 import { createVersionHistoryModal } from './versionHistoryModal';
@@ -275,6 +276,7 @@ export function initChromeUI(): void {
   };
 
   window.chromeUI = chromeUI;
+  setupEditorContextMenu();
 
   // Restore the saved parser choice (`preview.markdownRenderer`) injected with the user settings.
   const savedSettings = (MarkEdit as unknown as { userSettings?: Record<string, unknown> } | undefined)?.userSettings;
