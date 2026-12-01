@@ -39,6 +39,8 @@ export interface UserSettings {
   indentUnit: string;
   suggestWhileTyping: boolean;
   autoCharacterPairs: boolean;
+  autoArrows: boolean;
+  arrowReplacements: string;
   smartQuotesEnabled: boolean;
   insertFinalNewline: boolean;
   trimTrailingWhitespace: boolean;
@@ -114,6 +116,8 @@ export function normalizeUserSettings(
     indentUnit: '    ',
     suggestWhileTyping: false,
     autoCharacterPairs: true,
+    autoArrows: true,
+    arrowReplacements: '{"->":"→","=>":"⇒"}',
     smartQuotesEnabled: true,
     insertFinalNewline: true,
     trimTrailingWhitespace: false,
@@ -168,6 +172,12 @@ export function normalizeUserSettings(
     ),
     autoCharacterPairs: Boolean(
       pickValue(raw, ['autoCharacterPairs', 'assistant.autoCharacterPairs'], base.autoCharacterPairs),
+    ),
+    autoArrows: Boolean(
+      pickValue(raw, ['autoArrows', 'editor.autoArrows'], base.autoArrows),
+    ),
+    arrowReplacements: String(
+      pickValue(raw, ['arrowReplacements', 'editor.arrowReplacements'], base.arrowReplacements),
     ),
     smartQuotesEnabled: Boolean(
       pickValue(raw, ['smartQuotesEnabled', 'assistant.smartQuotes'], base.smartQuotesEnabled),
@@ -873,6 +883,12 @@ export function createSettingsModal(
       case 'smartQuotesEnabled':
         configModule?.setSmartQuotesEnabled?.({ enabled: Boolean(value) });
         break;
+      case 'autoArrows':
+        settings = { ...settings, autoArrows: Boolean(value) };
+        break;
+      case 'arrowReplacements':
+        settings = { ...settings, arrowReplacements: String(value) };
+        break;
       case 'defaultLineBreak':
         configModule?.setDefaultLineBreak?.({ lineBreak: String(value) });
         break;
@@ -1103,6 +1119,15 @@ export function createSettingsModal(
     wordsSection.appendChild(createToggle('Smart Quotes', settings.smartQuotesEnabled, value => {
       void updateSetting('smartQuotesEnabled', value);
     }));
+    wordsSection.appendChild(createToggle('Auto Arrows (-> →, => ⇒)', settings.autoArrows, value => {
+      void updateSetting('autoArrows', value);
+    }));
+    const arrowsArea = createElement('textarea', 'markedit-chrome-settings-textarea', wordsSection) as HTMLTextAreaElement;
+    arrowsArea.value = settings.arrowReplacements;
+    arrowsArea.rows = 3;
+    arrowsArea.addEventListener('change', () => {
+      void updateSetting('arrowReplacements', arrowsArea.value);
+    });
   }
 
   function renderGeneralTab(): void {

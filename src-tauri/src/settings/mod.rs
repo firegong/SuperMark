@@ -132,6 +132,14 @@ pub struct UserSettings {
     #[serde(rename = "editor.autosave")]
     pub autosave: bool,
 
+    #[serde(rename = "editor.autoArrows")]
+    #[serde(default)]
+    pub auto_arrows: bool,
+
+    #[serde(rename = "editor.arrowReplacements")]
+    #[serde(default)]
+    pub arrow_replacements: String,
+
     #[serde(rename = "assistant.insertFinalNewline")]
     pub insert_final_newline: bool,
     #[serde(rename = "assistant.trimTrailingWhitespace")]
@@ -247,6 +255,8 @@ impl Default for UserSettings {
             tab_key_behavior: 0,
             indent_unit: "  ".to_string(),
             autosave: true,
+            auto_arrows: true,
+            arrow_replacements: "{\"->\":\"→\",\"=>\":\"⇒\"}".to_string(),
             insert_final_newline: false,
             trim_trailing_whitespace: false,
             suggest_while_typing: false,
