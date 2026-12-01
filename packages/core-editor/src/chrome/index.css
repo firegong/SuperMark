@@ -1697,6 +1697,16 @@ body > .markedit-preview-resizer {
   margin-bottom: 0;
 }
 
+.markedit-preview-alert strong,
+.markedit-preview-alert b {
+  color: inherit;
+}
+
+.markedit-preview-body blockquote strong,
+.markedit-preview-body blockquote b {
+  color: var(--pv-quote-text, inherit);
+}
+
 .markedit-preview-alert.is-note {
   background: rgba(9, 105, 218, 0.08);
   border-color: rgba(9, 105, 218, 0.3);
