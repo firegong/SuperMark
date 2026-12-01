@@ -1669,6 +1669,11 @@ body > .markedit-preview-resizer {
   margin-bottom: 0;
 }
 
+.markedit-preview-body blockquote strong,
+.markedit-preview-body blockquote b {
+  color: var(--pv-quote-text, inherit);
+}
+
 .markedit-preview-alert {
   margin: 16px 0;
   padding: 12px 16px;
