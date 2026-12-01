@@ -630,6 +630,7 @@ describe('Settings Modal', () => {
     plantumlCommand: 'plantuml',
     d2Command: 'd2',
     previewThemeStyles: {},
+    keybindings: '{}',
   };
 
   const tick = () => new Promise(resolve => { setTimeout(resolve, 0); });
@@ -1521,6 +1522,7 @@ describe('Settings Modal Window Controls', () => {
     plantumlCommand: 'plantuml',
     d2Command: 'd2',
     previewThemeStyles: {},
+    keybindings: '{}',
   };
 
   beforeEach(() => {

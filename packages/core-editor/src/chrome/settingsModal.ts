@@ -50,6 +50,7 @@ export interface UserSettings {
   /** Look for a new release at startup (desktop app, see src-tauri/src/updates.rs). */
   checkForUpdates: boolean;
   reduceTransparency: boolean;
+  keybindings: string;
   markdownRenderer: string;
   diagramServer: string;
   diagramRendering: 'auto' | 'local' | 'server';
@@ -123,6 +124,7 @@ export function normalizeUserSettings(
     startupBehavior: 'newDocument',
     checkForUpdates: true,
     reduceTransparency: true,
+    keybindings: '{}',
     markdownRenderer: 'extended',
     diagramServer: 'https://kroki.io',
     diagramRendering: 'auto',
@@ -192,6 +194,9 @@ export function normalizeUserSettings(
     checkForUpdates: Boolean(pickValue(raw, ['checkForUpdates', 'general.checkForUpdates'], base.checkForUpdates)),
     reduceTransparency: Boolean(
       pickValue(raw, ['reduceTransparency', 'window.reduceTransparency'], base.reduceTransparency),
+    ),
+    keybindings: String(
+      pickValue(raw, ['keybindings', 'keyboard.keybindings'], base.keybindings),
     ),
     markdownRenderer: String(
       pickValue(raw, ['markdownRenderer', 'preview.markdownRenderer'], base.markdownRenderer),
@@ -891,6 +896,9 @@ export function createSettingsModal(
         }
         break;
       }
+      case 'keybindings':
+        settings = { ...settings, keybindings: String(value) };
+        break;
       case 'reduceTransparency': {
         const reduced = Boolean(value);
         document.documentElement.dataset.reduceTransparency = String(reduced);
@@ -1172,6 +1180,16 @@ export function createSettingsModal(
     } catch (error) {
       status.textContent = `Could not check local tools: ${String(error)}`;
     }
+    const kbSection = createSection('Keyboard Shortcuts');
+    createElement('p', 'markedit-chrome-settings-help', kbSection, 'JSON map of key combo to action, e.g. {"Ctrl+Shift+P":"toggleSplitPreview"}.');
+    const kbArea = createElement('textarea', 'markedit-chrome-settings-textarea', kbSection) as HTMLTextAreaElement;
+    kbArea.value = settings.keybindings;
+    kbArea.rows = 8;
+    kbArea.addEventListener('change', () => {
+      void updateSetting('keybindings', kbArea.value);
+    });
+    body.appendChild(kbSection);
+
   }
 
   function renderWindowTab(): void {

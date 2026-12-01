@@ -1,6 +1,7 @@
 import { getDocumentPath } from '../common/documentPath';
 import { renderSearch } from './searchPanel';
 import { renderGit } from './gitPanel';
+import { EditorView } from '@codemirror/view';
 
 export type SidebarTab = 'files' | 'outline' | string;
 
@@ -776,6 +777,11 @@ export async function openFolder(path: string): Promise<void> {
     return;
   }
 
+  // Reset cached state so reopening (or switching) a folder always re-renders.
+  currentFolderPath = null;
+  currentFolderTree = null;
+  expandedPaths.clear();
+
   try {
     const tree = (await inv('list_folder_tree', { folder: path })) as FolderNode;
     currentFolderPath = path;
@@ -784,6 +790,7 @@ export async function openFolder(path: string): Promise<void> {
     expandedPaths.add(path);
 
     const pane = getOrCreatePane('files');
+    pane.innerHTML = '';
     renderFolderTree(tree, pane);
     setActiveTab('files');
     setSidebarVisible(true);
@@ -804,6 +811,7 @@ export async function refreshFolder(): Promise<void> {
     const tree = (await inv('list_folder_tree', { folder: currentFolderPath })) as FolderNode;
     currentFolderTree = tree;
     const pane = getOrCreatePane('files');
+    pane.innerHTML = '';
     renderFolderTree(tree, pane);
   } catch (error) {
     console.error('[MarkEdit] Failed to refresh folder:', error);
@@ -1135,7 +1143,7 @@ function renderOutline(container: HTMLElement): void {
       // 1. Move editor cursor & scroll into view
       const view = (window as unknown as { editor?: { dispatch?: (spec: unknown) => void; focus?: () => void } }).editor;
       if (view !== undefined && typeof view.dispatch === 'function') {
-        view.dispatch({ selection: { anchor: h.pos }, scrollIntoView: true });
+        view.dispatch({ selection: { anchor: h.pos }, effects: EditorView.scrollIntoView(h.pos, { y: 'start' }) });
         view.focus?.();
       }
 
