@@ -2872,3 +2872,22 @@ li.markedit-preview-task-item > p {
 .markedit-preview-body a.wiki-link {
   text-decoration: underline dotted;
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .markedit-markdown-preview-pane,
+  .markedit-markdown-preview-pane * {
+    visibility: visible;
+  }
+  .markedit-markdown-preview-pane {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+  .markedit-preview-context-menu {
+    display: none !important;
+  }
+}

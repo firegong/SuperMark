@@ -166,6 +166,9 @@ function showPreviewContextMenu(x: number, y: number): void {
     menu.appendChild(makeItem('Reload', () => {
       updateContent(true);
     }));
+    menu.appendChild(makeItem('Export as PDF', () => {
+      window.print();
+    }));
 
     document.body.appendChild(menu);
     previewContextMenu = menu;
