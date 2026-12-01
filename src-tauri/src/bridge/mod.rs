@@ -170,7 +170,7 @@ fn handle_core_module(
             let autosave = crate::settings::SettingsManager::new().load_user_settings().autosave;
             if is_dirty && has_path && autosave {
                 // Auto-save to disk when the document already has a file path.
-                let script = "window.__TAURI_INTERNALS__?.invoke('save_document_content', { text: window.webModules?.core?.getEditorText?.() ?? '', saveAs: false });".to_string();
+                let script = "window.__TAURI_INTERNALS__?.invoke('save_document_content', { text: window.webModules?.core?.getEditorText?.() ?? '', saveAs: false, silent: true });".to_string();
                 Ok((Value::Null, Some(script)))
             } else if is_dirty && autosave {
                 // Only keep hot-exit backups while Auto Save is enabled, so typing
@@ -225,7 +225,7 @@ fn handle_api_module(
             }
         }
         "saveDocument" => {
-            let script = "window.__TAURI_INTERNALS__?.invoke('save_document_content', { text: window.webModules?.core?.getEditorText?.() ?? '', saveAs: false });".to_string();
+            let script = "window.__TAURI_INTERNALS__?.invoke('save_document_content', { text: window.webModules?.core?.getEditorText?.() ?? '', saveAs: false, silent: true });".to_string();
             Ok((json!(true), Some(script)))
         }
         "closeDocument" => {

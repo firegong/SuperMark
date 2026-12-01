@@ -167,6 +167,10 @@ pub struct UserSettings {
     #[serde(rename = "window.reduceTransparency")]
     pub reduce_transparency: bool,
 
+    #[serde(rename = "keyboard.keybindings")]
+    #[serde(default)]
+    pub keybindings: String,
+
     /// Markdown parser used by the preview: `extended`, `super`, `gfm`, `commonmark` or a
     /// renderer registered by an extension.
     #[serde(rename = "preview.markdownRenderer")]
@@ -256,6 +260,7 @@ impl Default for UserSettings {
             check_for_updates: true,
             skipped_update_version: String::new(),
             reduce_transparency: true,
+            keybindings: "{}".to_string(),
             markdown_renderer: "extended".to_string(),
             diagram_server: "https://kroki.io".to_string(),
             diagram_rendering: "auto".to_string(),

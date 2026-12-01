@@ -292,6 +292,12 @@ export function initChromeUI(): void {
   if (typeof savedRenderer === 'string' && savedRenderer.length > 0) {
     setMarkdownRenderer(savedRenderer);
   }
+  const reducedTransparency = savedSettings?.reduceTransparency ?? savedSettings?.['window.reduceTransparency'];
+  if (reducedTransparency !== undefined) {
+    const reduced = Boolean(reducedTransparency);
+    document.documentElement.dataset.reduceTransparency = String(reduced);
+    document.body.classList.toggle('markedit-reduce-transparency', reduced);
+  }
   initPreviewThemeStyles(savedSettings?.previewThemeStyles ?? savedSettings?.['preview.themeStyles']);
   // Preview code blocks use the code languages extensions add to the editor.
   setUserCodeLanguages(userCodeLanguages);
@@ -324,7 +330,41 @@ export function initChromeUI(): void {
   if (chromeKeydownHandler !== undefined) {
     window.removeEventListener('keydown', chromeKeydownHandler, true);
   }
+  const keybindingActions: Record<string, () => void> = {
+    openFind: () => chromeUI.openFindBar(false),
+    openReplace: () => chromeUI.openFindBar(true),
+    gotoLine: () => chromeUI.openGotoLine(),
+    toggleToc: () => chromeUI.toggleToc(),
+    toggleStatistics: () => chromeUI.toggleStatistics(),
+    toggleSplitPreview: () => chromeUI.toggleMarkdownPreview('split'),
+    togglePreview: () => chromeUI.toggleMarkdownPreview('preview'),
+    searchInFiles: () => { if (!isSidebarVisible()) toggleSidebar(true); setActiveTab('search', true); },
+    openFiles: () => { if (!isSidebarVisible()) toggleSidebar(true); setActiveTab('files', true); },
+    toggleSidebar: () => toggleSidebar(),
+  };
+
   chromeKeydownHandler = (event: KeyboardEvent) => {
+    const modifier = event.ctrlKey || event.metaKey;
+    // User-configurable keybindings (Settings -> Keyboard) take priority.
+    try {
+      const settings = (MarkEdit as unknown as { userSettings?: { keybindings?: string } }).userSettings;
+      const raw = settings?.keybindings;
+      if (typeof raw === 'string' && raw.trim().length > 0 && modifier) {
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        const keyName = event.key.length === 1 ? event.key.toUpperCase() : event.key;
+        const combo = ['Ctrl', event.shiftKey ? 'Shift' : '', event.altKey ? 'Alt' : '', keyName].filter(Boolean).join('+');
+        const actionId = parsed[combo];
+        if (typeof actionId === 'string' && typeof keybindingActions[actionId] === 'function') {
+          keybindingActions[actionId]();
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+      }
+    } catch {
+      // ignore malformed keybindings
+    }
+
     if (event.key === 'Escape') {
       // An open drop-down inside a dialog closes first; the dialog stays.
       const popup = document.querySelector('.markedit-theme-picker.is-open');
@@ -339,7 +379,6 @@ export function initChromeUI(): void {
       return;
     }
 
-    const modifier = event.ctrlKey || event.metaKey;
     if (!modifier) {
       return;
     }
@@ -362,10 +401,12 @@ export function initChromeUI(): void {
     } else if (event.shiftKey && !event.altKey && (event.key === 'P' || event.key === 'p')) {
       chromeUI.toggleMarkdownPreview('split');
       event.preventDefault();
+      event.stopPropagation();
     } else if (event.shiftKey && !event.altKey && (event.key === 'V' || event.key === 'v')) {
       // Ctrl+Shift+V (as in VS Code). Ctrl+Alt+P was avoided: Ctrl+Alt is AltGr on many layouts.
       chromeUI.toggleMarkdownPreview('preview');
       event.preventDefault();
+      event.stopPropagation();
     } else if (event.shiftKey && !event.altKey && (event.key === 'F' || event.key === 'f')) {
       // Ctrl+Shift+F: search in files sidebar.
       if (!isSidebarVisible()) toggleSidebar(true);

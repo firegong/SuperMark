@@ -169,9 +169,11 @@ async fn save_document_content(
     doc_mgr: State<'_, DocumentManager>,
     text: String,
     save_as: bool,
+    silent: Option<bool>,
 ) -> Result<bool, String> {
     let label = window.label().to_string();
     let existing_path = doc_mgr.with_session(&label, |s| s.file_path.clone());
+    let silent = silent.unwrap_or(false);
     let user_settings = SettingsManager::new().load_user_settings();
 
     let target_path = if save_as || existing_path.is_none() {
@@ -224,9 +226,13 @@ async fn save_document_content(
     let _ = doc_mgr.versions().record_version(&path, &formatted_text);
     doc_mgr.push_recent(path);
     doc_mgr.clear_backup_snapshot(&label);
-    menu::refresh_app_menu(window.app_handle());
-    let _ = window.set_title(&new_title);
-    persist_last_session(window.app_handle(), None);
+    if !silent {
+        menu::refresh_app_menu(window.app_handle());
+        let _ = window.set_title(&new_title);
+    }
+    if !silent {
+        persist_last_session(window.app_handle(), None);
+    }
     // Only mark the buffer clean if it still holds exactly what was saved; edits made while the
     // save was in progress must keep the document dirty so closing still prompts.
     let saved_json = serde_json::to_string(&saved_editor_text).unwrap_or_else(|_| "null".to_string());

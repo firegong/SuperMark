@@ -230,10 +230,12 @@ let externalChangePromptOpen = false;
     }
 
     // Unsaved changes present: warn and offer to back them up before reloading.
-    const reload = window.confirm(
-      'The file changed on disk while you have unsaved changes. ' +
-        'Back up your changes and reload from disk? (Cancel keeps your changes.)',
-    );
+    const reloadResult = await (window as unknown as { MarkEdit?: { showAlert?: (spec: unknown) => Promise<number> } }).MarkEdit?.showAlert?.({
+      title: 'SuperMark',
+      message: 'The file changed on disk while you have unsaved changes. Back up your changes and reload from disk? (Cancel keeps your changes.)',
+      buttons: ['Reload', 'Cancel'],
+    });
+    const reload = reloadResult === 0;
     if (reload) {
       try {
         const invoke = invokeHost();
@@ -268,7 +270,7 @@ export async function reloadDocumentFromHost(): Promise<void> {
       setDocumentPath((reply.filePath as string | null) ?? null);
     }
     if (typeof reply.text === 'string') {
-      await resetEditor(reply.text);
+      await resetEditor(reply.text, undefined, false);
       markContentClean();
     }
   }
