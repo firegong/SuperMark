@@ -396,6 +396,10 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
                 .accelerator("CmdOrCtrl+P")
                 .build(app)?,
         )
+        .item(
+            &MenuItemBuilder::with_id("file.exportPdf", "Export as PDF...")
+                .build(app)?,
+        )
         .separator()
         .item(&MenuItemBuilder::with_id("file.exit", "Exit").build(app)?)
         .build()?;
@@ -1227,7 +1231,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         return;
     }
 
-    if menu_id == "file.print" {
+    if menu_id == "file.print" || menu_id == "file.exportPdf" {
         if let Some(webview) = focused_webview(app) {
             let _ = webview.print();
         }
@@ -2186,6 +2190,7 @@ mod tests {
         }
         // Print is handled natively (window.print is stubbed in release builds).
         assert!(menu_id_to_web_script("file.print").is_none());
+        assert!(menu_id_to_web_script("file.exportPdf").is_none());
         // View toggles are persisted.
         assert!(menu_id_to_web_script("view.line_numbers")
             .expect("line numbers")
