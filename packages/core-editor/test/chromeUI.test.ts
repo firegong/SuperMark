@@ -614,6 +614,8 @@ describe('Settings Modal', () => {
     indentUnit: '    ',
     suggestWhileTyping: true,
     autoCharacterPairs: true,
+    autoArrows: true,
+    arrowReplacements: '{"->":"→","=>":"⇒"}',
     smartQuotesEnabled: true,
     insertFinalNewline: true,
     trimTrailingWhitespace: false,
@@ -963,7 +965,7 @@ describe('Settings Modal', () => {
 
     const toggles = document.querySelectorAll('.markedit-settings-toggle input');
     // Order on Assistant tab: insertFinalNewline (0), trimTrailingWhitespace (1), suggestWhileTyping (2), autoCharacterPairs (3), smartQuotesEnabled (4)
-    expect(toggles.length).toBe(5);
+    expect(toggles.length).toBe(6);
     (toggles[3] as HTMLInputElement).click();
     await tick();
 
@@ -1506,6 +1508,8 @@ describe('Settings Modal Window Controls', () => {
     indentUnit: '    ',
     suggestWhileTyping: true,
     autoCharacterPairs: true,
+    autoArrows: true,
+    arrowReplacements: '{"->":"→","=>":"⇒"}',
     smartQuotesEnabled: true,
     insertFinalNewline: true,
     trimTrailingWhitespace: false,
