@@ -1285,6 +1285,95 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
   margin-top: 12px;
 }
 
+/* Keyboard Shortcuts settings table */
+
+.markedit-keybindings-search {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.markedit-keybindings {
+  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.25));
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.markedit-keybindings-header,
+.markedit-keybindings-row {
+  display: grid;
+  grid-template-columns: 1fr 150px 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+}
+
+.markedit-keybindings-header {
+  height: 30px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--chrome-text-secondary);
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.08));
+}
+
+.markedit-keybindings-group {
+  padding: 10px 12px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chrome-text-secondary);
+}
+
+.markedit-keybindings-row {
+  height: 34px;
+}
+
+.markedit-keybindings-row:hover {
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.08));
+}
+
+.markedit-keybindings-command {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markedit-keybindings-combo {
+  min-width: 120px;
+  font-family: var(--chrome-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  justify-content: center;
+}
+
+.markedit-keybindings-combo.markedit-keybindings-recording {
+  color: var(--chrome-accent, #0a84ff);
+  border-color: var(--chrome-accent, #0a84ff);
+}
+
+.markedit-keybindings-reset {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.markedit-keybindings-reset:disabled {
+  opacity: 0.35;
+}
+
+.markedit-keybindings-note,
+.markedit-keybindings-empty {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--chrome-text-secondary);
+}
+
+.markedit-keybindings-empty {
+  padding: 12px;
+}
+
 /* Version history modal */
 
 .markedit-chrome-versions-backdrop {
@@ -1702,6 +1791,18 @@ body > .markedit-preview-resizer {
   color: inherit;
 }
 
+/* Code inside a callout follows the callout's own tint instead of the neutral block colour. */
+.markedit-preview-alert pre,
+.markedit-preview-alert .markedit-preview-code-block {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-color: color-mix(in srgb, currentColor 24%, transparent);
+}
+
+.markedit-preview-alert code {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+}
+
 .markedit-preview-body blockquote strong,
 .markedit-preview-body blockquote b {
   color: var(--pv-quote-text, inherit);
@@ -1890,7 +1991,7 @@ li.markedit-preview-task-item > p {
   margin: 16px 0;
   border: 1px solid var(--chrome-border);
   border-radius: 6px;
-  background: var(--chrome-bg-solid);
+  background: #ffffff;
   overflow: auto;
 }
 
@@ -2348,6 +2449,14 @@ li.markedit-preview-task-item > p {
 
 .markedit-preview-body .markedit-diagram-output {
   overflow-x: auto;
+  background: #ffffff;
+  border-radius: 4px;
+  padding: 8px;
+}
+
+.markedit-preview-body .markedit-diagram.is-rendered {
+  background: #ffffff;
+  border-radius: 4px;
 }
 
 .markedit-preview-body .markedit-diagram-image,
@@ -2360,13 +2469,13 @@ li.markedit-preview-task-item > p {
 
 /* Diagrams blend with the preview theme background. */
 .markedit-preview-body .markedit-diagram-image {
-  background: var(--preview-background, Canvas);
+  background: #ffffff;
   border-radius: 4px;
 }
 
 .markedit-preview-body svg.markedit-drawio {
-  --drawio-label-bg: var(--preview-background, Canvas);
-  background: var(--preview-background, Canvas);
+  --drawio-label-bg: #ffffff;
+  background: #ffffff;
   border-radius: 4px;
 }
 

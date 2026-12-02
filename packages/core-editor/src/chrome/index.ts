@@ -14,6 +14,7 @@ import { setupEditorContextMenu } from './editorContextMenu';
 import { createExtensionsModal, ExtensionsManagerTab } from './extensionsModal';
 import { createSettingsModal, SettingsTab } from './settingsModal';
 import { createVersionHistoryModal } from './versionHistoryModal';
+import { resolveKeybinding } from './keybindings';
 import { toggleSidebar, setActiveTab, isSidebarVisible } from './sidebar';
 import {
   getMarkdownPreviewMode,
@@ -344,25 +345,18 @@ export function initChromeUI(): void {
   };
 
   chromeKeydownHandler = (event: KeyboardEvent) => {
-    const modifier = event.ctrlKey || event.metaKey;
-    // User-configurable keybindings (Settings -> Keyboard) take priority.
-    try {
-      const settings = (MarkEdit as unknown as { userSettings?: { keybindings?: string } }).userSettings;
-      const raw = settings?.keybindings;
-      if (typeof raw === 'string' && raw.trim().length > 0 && modifier) {
-        const parsed = JSON.parse(raw) as Record<string, string>;
-        const keyName = event.key.length === 1 ? event.key.toUpperCase() : event.key;
-        const combo = ['Ctrl', event.shiftKey ? 'Shift' : '', event.altKey ? 'Alt' : '', keyName].filter(Boolean).join('+');
-        const actionId = parsed[combo];
-        if (typeof actionId === 'string' && typeof keybindingActions[actionId] === 'function') {
-          keybindingActions[actionId]();
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
+    // One lookup for defaults and user overrides (Settings -> Assistant -> Keyboard Shortcuts).
+    // The map never runs two actions for one combo, so no default path can fire alongside it.
+    const settings = (MarkEdit as unknown as { userSettings?: { keybindings?: string } }).userSettings;
+    const actionId = resolveKeybinding(settings?.keybindings, event);
+    if (actionId !== undefined) {
+      const run = keybindingActions[actionId];
+      if (typeof run === 'function') {
+        run();
+        event.preventDefault();
+        event.stopPropagation();
+        return;
       }
-    } catch {
-      // ignore malformed keybindings
     }
 
     if (event.key === 'Escape') {
@@ -377,45 +371,6 @@ export function initChromeUI(): void {
       webModules.core.restoreFocus();
       event.preventDefault();
       return;
-    }
-
-    if (!modifier) {
-      return;
-    }
-
-    if (!event.shiftKey && !event.altKey && event.key === 'f') {
-      chromeUI.openFindBar(false);
-      event.preventDefault();
-    } else if (!event.shiftKey && !event.altKey && event.key === 'h') {
-      chromeUI.openFindBar(true);
-      event.preventDefault();
-    } else if (!event.shiftKey && !event.altKey && event.key === 'g') {
-      chromeUI.openGotoLine();
-      event.preventDefault();
-    } else if (event.shiftKey && !event.altKey && event.key === 'O') {
-      chromeUI.toggleToc();
-      event.preventDefault();
-    } else if (event.shiftKey && !event.altKey && event.key === 'I') {
-      chromeUI.toggleStatistics();
-      event.preventDefault();
-    } else if (event.shiftKey && !event.altKey && (event.key === 'P' || event.key === 'p')) {
-      chromeUI.toggleMarkdownPreview('split');
-      event.preventDefault();
-      event.stopPropagation();
-    } else if (event.shiftKey && !event.altKey && (event.key === 'V' || event.key === 'v')) {
-      // Ctrl+Shift+V (as in VS Code). Ctrl+Alt+P was avoided: Ctrl+Alt is AltGr on many layouts.
-      chromeUI.toggleMarkdownPreview('preview');
-      event.preventDefault();
-      event.stopPropagation();
-    } else if (event.shiftKey && !event.altKey && (event.key === 'F' || event.key === 'f')) {
-      // Ctrl+Shift+F: search in files sidebar.
-      if (!isSidebarVisible()) toggleSidebar(true);
-      setActiveTab('search', true);
-      event.preventDefault();
-    } else if (event.shiftKey && !event.altKey && (event.key === 'E' || event.key === 'e')) {
-      if (!isSidebarVisible()) toggleSidebar(true);
-      setActiveTab('files', true);
-      event.preventDefault();
     }
   };
   window.addEventListener('keydown', chromeKeydownHandler, true);
