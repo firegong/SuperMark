@@ -349,6 +349,9 @@ impl UserSettings {
             obj.insert("tabKeyBehavior".to_string(), json!(self.tab_key_behavior));
             obj.insert("indentUnit".to_string(), json!(self.indent_unit));
             obj.insert("autosave".to_string(), json!(self.autosave));
+            obj.insert("autoArrows".to_string(), json!(self.auto_arrows));
+            obj.insert("arrowReplacements".to_string(), json!(self.arrow_replacements));
+            obj.insert("keybindings".to_string(), json!(self.keybindings));
             obj.insert(
                 "insertFinalNewline".to_string(),
                 json!(self.insert_final_newline),
@@ -453,6 +456,10 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         "general.checkForUpdates" | "checkForUpdates" => Some("general.checkForUpdates"),
         "general.skippedUpdateVersion" | "skippedUpdateVersion" => Some("general.skippedUpdateVersion"),
         "window.reduceTransparency" | "reduceTransparency" => Some("window.reduceTransparency"),
+        "editor.autosave" | "autosave" => Some("editor.autosave"),
+        "editor.autoArrows" | "autoArrows" => Some("editor.autoArrows"),
+        "editor.arrowReplacements" | "arrowReplacements" => Some("editor.arrowReplacements"),
+        "keyboard.keybindings" | "keybindings" => Some("keyboard.keybindings"),
         "preview.markdownRenderer" | "markdownRenderer" => Some("preview.markdownRenderer"),
         "preview.diagramServer" | "diagramServer" => Some("preview.diagramServer"),
         "preview.diagramRendering" | "diagramRendering" => Some("preview.diagramRendering"),
@@ -794,6 +801,27 @@ mod tests {
         assert_eq!(mgr.load_user_settings().markdown_renderer, "super");
         assert_eq!(with_renderer.to_frontend_value()["markdownRenderer"], "super");
         assert_eq!(with_renderer.to_frontend_value()["preview.markdownRenderer"], "super");
+        // Assistant / keyboard settings patch through their flat UI keys.
+        let with_shortcuts = mgr
+            .update_user_settings(&json!({
+                "keybindings": "{\"Ctrl+Shift+K\":\"openFind\"}",
+                "autoArrows": false,
+                "arrowReplacements": "{\"->\":\"→\"}"
+            }))
+            .expect("update keyboard and arrow settings");
+        assert_eq!(with_shortcuts.keybindings, "{\"Ctrl+Shift+K\":\"openFind\"}");
+        assert!(!with_shortcuts.auto_arrows);
+        assert_eq!(with_shortcuts.arrow_replacements, "{\"->\":\"→\"}");
+        let reloaded = mgr.load_user_settings();
+        assert_eq!(reloaded.keybindings, with_shortcuts.keybindings);
+        assert!(!reloaded.auto_arrows);
+        let frontend_shortcuts = reloaded.to_frontend_value();
+        assert_eq!(frontend_shortcuts["keyboard.keybindings"], with_shortcuts.keybindings);
+        assert_eq!(frontend_shortcuts["keybindings"], with_shortcuts.keybindings);
+        assert_eq!(frontend_shortcuts["autoArrows"], false);
+        assert_eq!(frontend_shortcuts["arrowReplacements"], "{\"->\":\"→\"}");
+        assert_eq!(frontend_shortcuts["editor.autoArrows"], false);
+        assert_eq!(frontend_shortcuts["editor.arrowReplacements"], "{\"->\":\"→\"}");
         assert_eq!(with_renderer.diagram_server, "https://kroki.io");
         assert_eq!(with_renderer.diagram_rendering, "auto");
         assert_eq!(with_renderer.plantuml_command, "plantuml");
