@@ -93,6 +93,7 @@ declare global {
     setPreviewThemeStyles(styles: unknown): void;
     toggleEditorLivePreview(): void;
     copyPreviewHtml(): void;
+    exportPdf(): void;
     closeAll(): void;
   }
 }

@@ -28,6 +28,7 @@ import {
   publishViewState,
   togglePreviewSyncScroll,
   copyPreviewHtml,
+  exportMarkdownPdf,
   MarkdownPreviewMode,
 } from './markdownPreview';
 import { isEditorLivePreview, setEditorLivePreview } from './liveEditorPreview';
@@ -269,6 +270,9 @@ export function initChromeUI(): void {
     },
     copyPreviewHtml() {
       void copyPreviewHtml();
+    },
+    exportPdf() {
+      void exportMarkdownPdf();
     },
     setDiagramRendering(mode) {
       setDiagramRendering(mode);

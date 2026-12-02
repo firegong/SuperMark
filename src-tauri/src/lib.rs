@@ -7,6 +7,7 @@ pub mod git;
 pub mod licenses;
 pub mod menu;
 pub mod links;
+pub mod pdf;
 pub mod settings;
 pub mod search;
 pub mod updates;
@@ -492,6 +493,92 @@ async fn settings_reset(app: AppHandle) -> Result<Value, String> {
         let _ = webview.eval(&sync_js);
     }
     Ok(defaults.to_frontend_value())
+}
+
+/// Asks where to save an exported PDF. The dialog starts in the Markdown file's folder and the
+/// name defaults to the Markdown file's name; `None` means the user cancelled.
+#[tauri::command]
+async fn choose_pdf_path(
+    default_directory: Option<String>,
+    file_name: Option<String>,
+) -> Result<Option<String>, String> {
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .add_filter("PDF", &["pdf"])
+        .set_file_name(file_name.unwrap_or_else(|| "Untitled.pdf".to_string()));
+    if let Some(directory) = default_directory {
+        if !directory.is_empty() {
+            let dir_path = std::path::Path::new(&directory);
+            if dir_path.is_dir() {
+                dialog = dialog.set_directory(dir_path);
+            }
+        }
+    }
+
+    let Some(handle) = dialog.save_file().await else {
+        return Ok(None);
+    };
+    let mut path = handle.path().to_path_buf();
+    if path.extension().is_none() {
+        path.set_extension("pdf");
+    }
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Paginates the full document rendered in the webview into a temporary PDF and returns its page count & thumbnails.
+#[tauri::command]
+async fn prepare_pdf_export(
+    window: WebviewWindow,
+    pdf_store: State<'_, pdf::PdfExportStore>,
+    paper_size: Option<String>,
+    orientation: Option<String>,
+) -> Result<pdf::PdfPrepareResponse, String> {
+    pdf::prepare_webview_pdf(
+        &window,
+        &pdf_store,
+        paper_size.as_deref(),
+        orientation.as_deref(),
+    )
+    .await
+}
+
+/// Renders additional page thumbnails for large documents.
+#[tauri::command]
+async fn render_pdf_thumbnails(
+    pdf_store: State<'_, pdf::PdfExportStore>,
+    export_id: String,
+    start_page: usize,
+    count: usize,
+) -> Result<Vec<Option<String>>, String> {
+    pdf::render_pdf_thumbnails(&pdf_store, &export_id, start_page, count).await
+}
+
+/// Writes the selected 1-based pages from a prepared PDF export to `path`.
+#[tauri::command]
+async fn save_pdf_pages(
+    window: WebviewWindow,
+    pdf_store: State<'_, pdf::PdfExportStore>,
+    export_id: String,
+    path: String,
+    pages: Vec<usize>,
+) -> Result<(), String> {
+    pdf::save_selected_pdf_pages(
+        &window,
+        &pdf_store,
+        &export_id,
+        std::path::Path::new(&path),
+        &pages,
+    )
+    .await
+}
+
+/// Releases the temporary PDF held for an export session.
+#[tauri::command]
+async fn discard_pdf_export(
+    pdf_store: State<'_, pdf::PdfExportStore>,
+    export_id: String,
+) -> Result<(), String> {
+    pdf_store.discard(&export_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -1132,6 +1219,7 @@ pub fn run() {
         // In-app updates from the public releases repository (updates.rs).
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(DocumentManager::new())
+        .manage(pdf::PdfExportStore::default())
         .setup(move |app| {
             let app_handle = app.handle();
             let app_menu = menu::build_app_menu(app_handle)?;
@@ -1477,6 +1565,11 @@ pub fn run() {
             settings_update,
             settings_reset,
             settings_open_file,
+            choose_pdf_path,
+            prepare_pdf_export,
+            render_pdf_thumbnails,
+            save_pdf_pages,
+            discard_pdf_export,
             versions_list,
             versions_get_content,
             versions_restore,

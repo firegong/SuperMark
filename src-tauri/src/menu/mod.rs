@@ -926,6 +926,9 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
                 .to_string(),
         ),
         "file.versions.browse" => Some(WebBridge::format_chrome_call("openVersionHistory", None)),
+        // The preview pane scrolls inside the window, so the native print would capture only the
+        // visible part. The frontend lays the whole document out and asks the webview for a PDF.
+        "file.exportPdf" => Some("window.chromeUI?.exportPdf?.();".to_string()),
         "edit.undo" => Some(WebBridge::format_call("history", "undo", None)),
         "edit.redo" => Some(WebBridge::format_call("history", "redo", None)),
         "edit.find" => Some(WebBridge::format_chrome_call("openFindBar", Some(json!(false)))),
@@ -1231,7 +1234,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         return;
     }
 
-    if menu_id == "file.print" || menu_id == "file.exportPdf" {
+    if menu_id == "file.print" {
         if let Some(webview) = focused_webview(app) {
             let _ = webview.print();
         }
@@ -2190,7 +2193,10 @@ mod tests {
         }
         // Print is handled natively (window.print is stubbed in release builds).
         assert!(menu_id_to_web_script("file.print").is_none());
-        assert!(menu_id_to_web_script("file.exportPdf").is_none());
+        // Export as PDF renders the whole document in the frontend, then captures the page.
+        assert!(menu_id_to_web_script("file.exportPdf")
+            .expect("export pdf")
+            .contains("exportPdf"));
         // View toggles are persisted.
         assert!(menu_id_to_web_script("view.line_numbers")
             .expect("line numbers")
