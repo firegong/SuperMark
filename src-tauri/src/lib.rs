@@ -661,7 +661,7 @@ struct FolderNode {
 }
 
 
-fn build_folder_tree(root: &std::path::Path) -> FolderNode {
+fn folder_children(root: &std::path::Path) -> Vec<FolderNode> {
     let mut children = Vec::new();
     if let Ok(entries) = std::fs::read_dir(root) {
         let mut dirs: Vec<std::path::PathBuf> = Vec::new();
@@ -681,7 +681,12 @@ fn build_folder_tree(root: &std::path::Path) -> FolderNode {
         dirs.sort();
         files.sort();
         for d in dirs {
-            children.push(build_folder_tree(&d));
+            children.push(FolderNode {
+                name: d.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                path: d.to_string_lossy().into_owned(),
+                is_dir: true,
+                children: Vec::new(),
+            });
         }
         for f in files {
             children.push(FolderNode {
@@ -692,11 +697,18 @@ fn build_folder_tree(root: &std::path::Path) -> FolderNode {
             });
         }
     }
+    children
+}
+
+/// Builds only the root's immediate children. Subdirectories are loaded on demand by
+/// `list_folder_children`, so opening a large folder is instant instead of walking the
+/// whole tree up front.
+fn build_folder_tree(root: &std::path::Path) -> FolderNode {
     FolderNode {
         name: root.file_name().unwrap_or_default().to_string_lossy().into_owned(),
         path: root.to_string_lossy().into_owned(),
         is_dir: true,
-        children,
+        children: folder_children(root),
     }
 }
 
@@ -710,6 +722,15 @@ async fn list_folder_tree(folder: String) -> Result<FolderNode, String> {
         return Err(format!("not a directory: {}", folder));
     }
     Ok(build_folder_tree(&root))
+}
+
+#[tauri::command]
+async fn list_folder_children(folder: String) -> Result<Vec<FolderNode>, String> {
+    let root = std::path::PathBuf::from(&folder);
+    if !root.is_dir() {
+        return Err(format!("not a directory: {}", folder));
+    }
+    Ok(folder_children(&root))
 }
 
 #[tauri::command]
@@ -1428,6 +1449,7 @@ pub fn run() {
             pick_file,
             watch_document,
             list_folder_tree,
+            list_folder_children,
             search_in_folder,
             replace_in_files,
             git_status,
