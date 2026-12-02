@@ -43,7 +43,7 @@ import { initSidebar } from './src/chrome/sidebar';
 const defaultConfig = {
   host: Host.mainApp,
   text: pseudoDocument,
-  theme: 'github-light',
+  theme: 'supermark-light',
   fontFace: { family: 'D2Coding' },
   fontSize: 17,
   showLineNumbers: true,

@@ -1,5 +1,7 @@
 import { EditorTheme } from '../types';
 
+import SuperMarkLight from './supermark-light';
+import SuperMarkDark from './supermark-dark';
 import GitHubLight from './github-light';
 import GitHubDark from './github-dark';
 import XcodeLight from './xcode-light';
@@ -18,6 +20,8 @@ import SolarizedLight from './solarized-light';
 import SolarizedDark from './solarized-dark';
 
 const themes: { [key: string]: (() => EditorTheme) | undefined } = {
+  'supermark-light': SuperMarkLight,
+  'supermark-dark': SuperMarkDark,
   'github-light': GitHubLight,
   'github-dark': GitHubDark,
   'xcode-light': XcodeLight,
@@ -37,7 +41,7 @@ const themes: { [key: string]: (() => EditorTheme) | undefined } = {
 };
 
 export function loadTheme(name: string): EditorTheme {
-  return (themes[name] ?? GitHubLight)();
+  return (themes[name] ?? SuperMarkLight)();
 }
 
 export type { EditorTheme };

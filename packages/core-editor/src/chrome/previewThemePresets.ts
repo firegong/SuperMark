@@ -664,6 +664,13 @@ export const previewThemePresets: Record<string, PreviewThemePreset> = {
   },
 };
 
+// The default SuperMark themes are copies of the GitHub theme (styling/themes/supermark-*.ts);
+// their preview presets mirror GitHub's so both stay pixel-identical.
+for (const [source, copy] of [['github-light', 'supermark-light'], ['github-dark', 'supermark-dark']] as const) {
+  const preset = previewThemePresets[source];
+  previewThemePresets[copy] = { ...preset, colors: { ...preset.colors } };
+}
+
 export function previewThemePreset(themeKey: string): PreviewThemePreset | undefined {
   return Object.prototype.hasOwnProperty.call(previewThemePresets, themeKey) ? previewThemePresets[themeKey] : undefined;
 }

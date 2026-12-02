@@ -110,7 +110,7 @@ export function normalizeUserSettings(
   const fontFace = (typeof raw.fontFace === 'object' && raw.fontFace !== null ? raw.fontFace : {}) as Record<string, unknown>;
 
   const base: UserSettings = fallback ?? {
-    theme: 'github-light',
+    theme: 'supermark-light',
     themeExtension: '',
     fontFamily: 'D2Coding',
     fontSize: 16,
@@ -232,6 +232,8 @@ export function normalizeUserSettings(
 }
 
 const builtInThemes: { id: string; label: string; colors: string }[] = [
+  { id: 'supermark-light', label: 'SuperMark (Light)', colors: '#ffffff,#24292e,#f2f8fa,#d73a49,#005cc5,#6f42c1' },
+  { id: 'supermark-dark', label: 'SuperMark (Dark)', colors: '#0d1117,#c9d1d9,#131d2e,#ff7b72,#79c0ff,#d2a8ff' },
   { id: 'github-light', label: 'GitHub (Light)', colors: '#ffffff,#24292e,#f2f8fa,#d73a49,#005cc5,#6f42c1' },
   { id: 'github-dark', label: 'GitHub (Dark)', colors: '#0d1117,#c9d1d9,#131d2e,#ff7b72,#79c0ff,#d2a8ff' },
   { id: 'xcode-light', label: 'Xcode (Light)', colors: '#ffffff,#262626,#e4f0ff,#aa0d91,#1c00cf,#3f6e74' },

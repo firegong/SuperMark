@@ -3,7 +3,7 @@ import { buildPreviewPresetCss, previewPresetVariables, previewThemePreset, prev
 import { applyPreviewThemeStyles, setPreviewThemeStyles } from '../src/chrome/previewThemeStyles';
 
 const builtInThemeIds = [
-  'github-light', 'github-dark', 'xcode-light', 'xcode-dark', 'dracula', 'cobalt',
+  'supermark-light', 'supermark-dark', 'github-light', 'github-dark', 'xcode-light', 'xcode-dark', 'dracula', 'cobalt',
   'winter-is-coming-light', 'winter-is-coming-dark', 'minimal-light', 'minimal-dark',
   'synthwave84', 'night-owl', 'rose-pine-dawn', 'rose-pine', 'solarized-light', 'solarized-dark',
 ];
@@ -29,6 +29,7 @@ describe('Preview theme presets', () => {
   test('every table header has a background that stands out from the page', () => {
     // The editor background of each theme (styling/themes), which the preview uses.
     const pageBackgrounds: Record<string, string> = {
+      'supermark-light': '#ffffff', 'supermark-dark': '#0d1117',
       'github-light': '#ffffff', 'github-dark': '#0d1117', 'xcode-light': '#ffffff', 'xcode-dark': '#1f1f24',
       dracula: '#282a36', cobalt: '#193549', 'winter-is-coming-light': '#ffffff', 'winter-is-coming-dark': '#282822',
       'minimal-light': '#ffffff', 'minimal-dark': '#1e1e1e', synthwave84: '#262335', 'night-owl': '#011627',
@@ -49,6 +50,11 @@ describe('Preview theme presets', () => {
       const header = previewThemePreset(id)?.colors.tableHeaderBackground ?? '';
       expect(`${id}: ${contrast(header, pageBackgrounds[id]).toFixed(2)}`).not.toMatch(/: 1\.0\d$/);
     }
+  });
+
+  test('SuperMark themes are copies of the GitHub theme', () => {
+    expect(previewThemePresets['supermark-light']).toEqual(previewThemePresets['github-light']);
+    expect(previewThemePresets['supermark-dark']).toEqual(previewThemePresets['github-dark']);
   });
 
   test('themes keep their own character', () => {
