@@ -9,6 +9,14 @@ import {
   type ScrollAnchor,
 } from './scrollSync';
 import { globalState } from '../common/store';
+import { getDocumentPath, resolvePreviewImages } from '../common/documentPath';
+import {
+  createPdfExportModal,
+  type PdfExportModalController,
+  type PdfOrientation,
+  type PdfPaperSize,
+  type PdfPrepareResult,
+} from './pdfExportModal';
 import {
   renderMarkdownAsync,
   getActiveMarkdownRenderer,
@@ -53,8 +61,13 @@ let liveSyncRaf: number | null = null;
 const contextMenuAttachedFrames = new WeakSet<Document>();
 
 let previewContextMenu: HTMLElement | null = null;
+let previewContextMenuCleanup: (() => void) | null = null;
 
 function hidePreviewContextMenu(): void {
+  if (previewContextMenuCleanup !== null) {
+    previewContextMenuCleanup();
+    previewContextMenuCleanup = null;
+  }
   if (previewContextMenu !== null) {
     previewContextMenu.remove();
     previewContextMenu = null;
@@ -167,7 +180,7 @@ function showPreviewContextMenu(x: number, y: number): void {
       updateContent(true);
     }));
     menu.appendChild(makeItem('Export as PDF', () => {
-      window.print();
+      void exportMarkdownPdf();
     }));
 
     document.body.appendChild(menu);
@@ -182,9 +195,33 @@ function showPreviewContextMenu(x: number, y: number): void {
       menu.style.top = `${Math.max(4, window.innerHeight - rect.height - 4)}px`;
     }
 
-    setTimeout(() => {
-      document.addEventListener('click', hidePreviewContextMenu, { once: true });
+    const onDocumentClick = (event: MouseEvent): void => {
+      if (event.target instanceof Node && menu.contains(event.target)) {
+        return;
+      }
+      hidePreviewContextMenu();
+    };
+    const onEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        hidePreviewContextMenu();
+      }
+    };
+    const frameDoc = previewState.pane
+      ?.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame')
+      ?.contentDocument ?? null;
+
+    const timer = setTimeout(() => {
+      document.addEventListener('click', onDocumentClick, true);
+      document.addEventListener('keydown', onEscape, true);
+      frameDoc?.addEventListener('click', hidePreviewContextMenu, true);
     }, 0);
+
+    previewContextMenuCleanup = () => {
+      clearTimeout(timer);
+      document.removeEventListener('click', onDocumentClick, true);
+      document.removeEventListener('keydown', onEscape, true);
+      frameDoc?.removeEventListener('click', hidePreviewContextMenu, true);
+    };
   } catch (error) {
     console.error('preview context menu failed', error);
   }
@@ -197,17 +234,18 @@ function attachPreviewFrameContextMenu(): void {
   }
   const frame = pane.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame');
   const doc = frame?.contentDocument ?? null;
-  if (doc === null || contextMenuAttachedFrames.has(doc)) {
+  if (frame === null || doc === null || contextMenuAttachedFrames.has(doc)) {
     return;
   }
   contextMenuAttachedFrames.add(doc);
   const handler = (event: MouseEvent): void => {
     event.preventDefault();
     event.stopPropagation();
-    showPreviewContextMenu(event.clientX, event.clientY);
+    const rect = frame.getBoundingClientRect();
+    showPreviewContextMenu(rect.left + event.clientX, rect.top + event.clientY);
   };
   doc.addEventListener('contextmenu', handler, true);
-  doc.body.addEventListener('contextmenu', handler, true);
+  doc.body?.addEventListener('contextmenu', handler, true);
   if (doc.defaultView !== null) {
     doc.defaultView.addEventListener('contextmenu', handler, true);
   }
@@ -1308,6 +1346,184 @@ export async function copyPreviewHtml(): Promise<void> {
   } catch (error) {
     console.error('Failed to copy preview HTML:', error);
   }
+}
+
+/** The PDF's default name: the Markdown file's name, so an export sits next to its source. */
+export function pdfFileNameFor(documentPath: string | null): string {
+  if (documentPath === null) {
+    return 'Untitled.pdf';
+  }
+  const name = documentPath.split(/[\\/]/).pop() ?? '';
+  const stem = name.replace(/\.[^.]+$/, '');
+  return `${stem.length > 0 ? stem : 'Untitled'}.pdf`;
+}
+
+/** The folder the PDF dialog should start in: the Markdown file's folder. */
+export function pdfDirectoryFor(documentPath: string | null): string | null {
+  if (documentPath === null) {
+    return null;
+  }
+  const directory = documentPath.replace(/[\\/][^\\/]*$/, '');
+  return directory === documentPath || directory.length === 0 ? null : directory;
+}
+
+let activePdfModal: PdfExportModalController | null = null;
+let pdfCaptureInFlight = false;
+
+/**
+ * File → Export as PDF (and the preview context menu): paginates the full document into a PDF
+ * preview where the user can choose specific pages, and saves next to the Markdown file.
+ */
+export async function exportMarkdownPdf(): Promise<void> {
+  hidePreviewContextMenu();
+
+  const invoke = window.__TAURI_INTERNALS__?.invoke;
+  if (invoke === undefined) {
+    console.warn('[MarkEdit] PDF export is available in the desktop app only.');
+    return;
+  }
+  if (pdfCaptureInFlight) {
+    return;
+  }
+  if (activePdfModal !== null) {
+    activePdfModal.focus();
+    return;
+  }
+
+  const documentPath = getDocumentPath();
+  const defaultDirectory = pdfDirectoryFor(documentPath);
+  const defaultFileName = pdfFileNameFor(documentPath);
+
+  const capturePaginatedPdf = async (
+    paperSize: PdfPaperSize,
+    orientation: PdfOrientation,
+  ): Promise<PdfPrepareResult> => {
+    if (pdfCaptureInFlight) {
+      throw new Error('PDF capture already in progress.');
+    }
+    pdfCaptureInFlight = true;
+
+    const root = createElement('div', 'markedit-markdown-preview-pane markedit-pdf-export');
+    // The pane normally receives these from the editor theme (syncEditorStyles).
+    const colors = globalState.colors;
+    const bodyStyle = getComputedStyle(document.body);
+    root.style.setProperty('--preview-bg', colors?.background ?? bodyStyle.backgroundColor);
+    root.style.setProperty('--preview-fg', colors?.text ?? bodyStyle.color);
+    const body = createElement('div', 'markedit-preview-body', root);
+    document.body.appendChild(root);
+    document.documentElement.classList.add('markedit-exporting-pdf');
+    document.body.classList.add('markedit-exporting-pdf');
+
+    try {
+      await renderPdfBody(body);
+      const prepared = await invoke('prepare_pdf_export', { paperSize, orientation }) as PdfPrepareResult;
+      return prepared;
+    } finally {
+      document.documentElement.classList.remove('markedit-exporting-pdf');
+      document.body.classList.remove('markedit-exporting-pdf');
+      root.remove();
+      pdfCaptureInFlight = false;
+    }
+  };
+
+  try {
+    const initialPrepare = await capturePaginatedPdf('a4', 'portrait');
+    const modal = createPdfExportModal({
+      defaultDirectory,
+      defaultFileName,
+      initialPrepare,
+      prepareCapture: capturePaginatedPdf,
+      onClose: () => {
+        activePdfModal = null;
+      },
+    });
+    activePdfModal = modal;
+    const hostRoot = document.querySelector('.markedit-chrome-root') ?? document.body;
+    hostRoot.appendChild(modal.element);
+    modal.focus();
+  } catch (error) {
+    console.error('[MarkEdit] Failed to prepare PDF export:', error);
+  }
+}
+
+/** Renders the active format into the export page and waits until it can be captured. */
+async function renderPdfBody(body: HTMLElement): Promise<void> {
+  let hydration: Promise<void> = Promise.resolve();
+  const host: PreviewHost = {
+    // Includes that arrive late are already in the cache; a re-render would restart the export.
+    rerender() {},
+    didRenderHtml(target) {
+      hydration = hydrateDiagrams(target);
+    },
+    didLoadFrame() {},
+    didChangeLayout() {},
+  };
+
+  const engine = getActiveMarkdownRenderer();
+  previewFor(engine).render(body, getEditorText(), engine, host);
+
+  // An extension parser renders a complete document into a frame asynchronously; folding its
+  // styles and body into the page makes the capture span the whole document.
+  const adoptedFrame = await adoptPreviewFrame(body);
+  if (adoptedFrame) {
+    resolvePreviewImages(body);
+    await hydrateDiagrams(body);
+  }
+  await hydration;
+  await settleExportResources(body);
+}
+
+async function adoptPreviewFrame(body: HTMLElement): Promise<boolean> {
+  const deadline = Date.now() + 5000;
+  let frame = previewFrame(body);
+  while (frame === null && body.childElementCount === 0 && Date.now() < deadline) {
+    await new Promise<void>(resolve => setTimeout(resolve, 50));
+    frame = previewFrame(body);
+  }
+  if (frame === null) {
+    return false;
+  }
+
+  if (frame.contentDocument?.readyState !== 'complete') {
+    await new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, 5000);
+      frame?.addEventListener('load', () => {
+        clearTimeout(timer);
+        resolve();
+      }, { once: true });
+    });
+  }
+  const frameDocument = frame.contentDocument;
+  if (frameDocument === null) {
+    return false;
+  }
+  const styles = Array.from(frameDocument.head.querySelectorAll('style, link[rel="stylesheet"]'))
+    .map(node => node.outerHTML)
+    .join('\n');
+  const content = frameDocument.body.innerHTML;
+  if (content.trim().length > 0) {
+    body.innerHTML = `${styles}${content}`;
+    return true;
+  }
+  return false;
+}
+
+async function settleExportResources(root: HTMLElement): Promise<void> {
+  const images = Array.from(root.querySelectorAll('img'));
+  await Promise.race([
+    Promise.all(images.map(image => image.complete ? Promise.resolve() : new Promise<void>(resolve => {
+      image.addEventListener('load', () => resolve(), { once: true });
+      image.addEventListener('error', () => resolve(), { once: true });
+    }))),
+    new Promise<void>(resolve => setTimeout(resolve, 3000)),
+  ]);
+  try {
+    await document.fonts.ready;
+  } catch {
+    // Font loading is best effort; the capture still shows the document.
+  }
+  // Two frames let new fonts and diagram sizes settle before the host captures the page.
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
 
 /**

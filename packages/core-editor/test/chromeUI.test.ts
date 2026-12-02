@@ -2,7 +2,15 @@ import { describe, expect, test, beforeEach, afterEach, jest } from '@jest/globa
 import { EditorView } from '@codemirror/view';
 import type { ExtensionUpdateBehavior, ExtensionsManagerState } from '../src/chrome/extensionsModal';
 import type { UserSettings } from '../src/chrome/settingsModal';
-import { setMarkdownPreviewMode, syncScroll } from '../src/chrome/markdownPreview';
+import {
+  exportMarkdownPdf,
+  pdfDirectoryFor,
+  pdfFileNameFor,
+  setMarkdownPreviewMode,
+  syncScroll,
+} from '../src/chrome/markdownPreview';
+import { formatPageSelection, parsePageSelection } from '../src/chrome/pdfExportModal';
+import { setDocumentPath } from '../src/common/documentPath';
 import { KEYBINDING_ACTIONS } from '../src/chrome/keybindings';
 import { createLivePreviewExtension, livePreviewExtension } from '../src/chrome/liveEditorPreview';
 import { beginExtensionScript, endExtensionScript, resetThemeContributions } from '../src/chrome/themeExtensions';
@@ -1671,5 +1679,143 @@ describe('Live Editor Preview Extension', () => {
     expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
 
     view.destroy();
+  });
+});
+
+describe('PDF Export & Page Selection', () => {
+  const flushAsync = async (rounds = 8) => {
+    for (let i = 0; i < rounds; i += 1) {
+      await Promise.resolve();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  };
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    editor.setUp('# Chapter 1\n\nFirst paragraph.\n\n## Chapter 2\n\nSecond paragraph.');
+    setDocumentPath('/Users/alice/Notes/Design Doc.md');
+    window.webModules = {
+      core: {
+        getEditorText: () => '# Chapter 1\n\nFirst paragraph.\n\n## Chapter 2\n\nSecond paragraph.',
+        restoreFocus: jest.fn(),
+      },
+    } as unknown as typeof window.webModules;
+  });
+
+  afterEach(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    setMarkdownPreviewMode('editor');
+    setDocumentPath(null);
+    delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  });
+
+  test('derives default PDF directory and file name from the Markdown path', () => {
+    expect(pdfFileNameFor('/Users/alice/Notes/Design Doc.md')).toBe('Design Doc.pdf');
+    expect(pdfFileNameFor('C:\\Users\\alice\\readme.markdown')).toBe('readme.pdf');
+    expect(pdfFileNameFor(null)).toBe('Untitled.pdf');
+
+    expect(pdfDirectoryFor('/Users/alice/Notes/Design Doc.md')).toBe('/Users/alice/Notes');
+    expect(pdfDirectoryFor('C:\\Users\\alice\\readme.md')).toBe('C:\\Users\\alice');
+    expect(pdfDirectoryFor(null)).toBeNull();
+  });
+
+  test('parses and formats page range selections', () => {
+    expect(parsePageSelection('1-3, 5', 6)).toEqual([1, 2, 3, 5]);
+    expect(parsePageSelection('all', 4)).toEqual([1, 2, 3, 4]);
+    expect(parsePageSelection('3, 1, 2, 2', 5)).toEqual([1, 2, 3]);
+    expect(parsePageSelection('0-2', 5)).toBeNull();
+    expect(parsePageSelection('2-7', 5)).toBeNull();
+    expect(parsePageSelection('4-2', 5)).toBeNull();
+    expect(parsePageSelection('abc', 5)).toBeNull();
+    expect(formatPageSelection([1, 2, 3, 5, 7, 8])).toBe('1-3, 5, 7-8');
+  });
+
+  test('exports full document, lets user select pages, and defaults save path to Markdown folder and name', async () => {
+    const invoke = jest.fn(async (cmd: string) => {
+      if (cmd === 'prepare_pdf_export') {
+        expect(document.documentElement.classList.contains('markedit-exporting-pdf')).toBe(true);
+        expect(document.body.classList.contains('markedit-exporting-pdf')).toBe(true);
+        const exportPane = document.querySelector('.markedit-pdf-export');
+        expect(exportPane?.textContent).toContain('Chapter 1');
+        expect(exportPane?.textContent).toContain('Chapter 2');
+        return {
+          exportId: 'pdf-1',
+          pageCount: 3,
+          thumbnails: ['data:image/png;base64,p1', 'data:image/png;base64,p2', 'data:image/png;base64,p3'],
+        };
+      }
+      if (cmd === 'choose_pdf_path') {
+        return '/Users/alice/Notes/Design Doc.pdf';
+      }
+      if (cmd === 'save_pdf_pages') {
+        return null;
+      }
+      if (cmd === 'discard_pdf_export') {
+        return null;
+      }
+      return null;
+    });
+
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    initChromeUI();
+
+    const exportPromise = exportMarkdownPdf();
+    await flushAsync();
+    await exportPromise;
+
+    // Restores normal layout before showing the page selection modal.
+    expect(document.documentElement.classList.contains('markedit-exporting-pdf')).toBe(false);
+    expect(document.body.classList.contains('markedit-exporting-pdf')).toBe(false);
+
+    const modal = document.querySelector('.markedit-pdf-modal');
+    expect(modal).not.toBeNull();
+    expect(modal?.querySelectorAll('.markedit-pdf-page-card').length).toBe(3);
+
+    // Deselect page 2 by clicking its page card, leaving pages [1, 3].
+    const page2Card = modal?.querySelector('.markedit-pdf-page-card[data-page="2"]') as HTMLButtonElement;
+    page2Card.click();
+
+    const rangeInput = modal?.querySelector('.markedit-pdf-range-input') as HTMLInputElement;
+    expect(rangeInput.value).toBe('1, 3');
+
+    const saveBtn = modal?.querySelector('[data-action="export-pdf-save"]') as HTMLButtonElement;
+    saveBtn.click();
+    await flushAsync();
+
+    expect(invoke).toHaveBeenCalledWith('choose_pdf_path', {
+      defaultDirectory: '/Users/alice/Notes',
+      fileName: 'Design Doc.pdf',
+    });
+    expect(invoke).toHaveBeenCalledWith('save_pdf_pages', {
+      exportId: 'pdf-1',
+      path: '/Users/alice/Notes/Design Doc.pdf',
+      pages: [1, 3],
+    });
+    expect(document.querySelector('.markedit-pdf-modal')).toBeNull();
+  });
+
+  test('preview right-click context menu triggers Export as PDF', async () => {
+    const invoke = jest.fn(async (cmd: string) => {
+      if (cmd === 'prepare_pdf_export') {
+        return { exportId: 'pdf-ctx', pageCount: 2, thumbnails: [null, null] };
+      }
+      return null;
+    });
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    initChromeUI();
+    setMarkdownPreviewMode('split');
+
+    const previewBody = document.querySelector('.markedit-preview-body') as HTMLElement;
+    previewBody.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 40, clientY: 60 }));
+
+    const menuItems = Array.from(document.querySelectorAll('.markedit-preview-context-menu > div'));
+    const exportItem = menuItems.find(item => item.textContent === 'Export as PDF') as HTMLElement | undefined;
+    expect(exportItem).toBeDefined();
+
+    exportItem?.click();
+    await flushAsync();
+
+    expect(invoke).toHaveBeenCalledWith('prepare_pdf_export', { paperSize: 'a4', orientation: 'portrait' });
+    expect(document.querySelector('.markedit-pdf-modal')).not.toBeNull();
   });
 });
