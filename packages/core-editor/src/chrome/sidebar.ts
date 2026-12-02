@@ -27,6 +27,8 @@ export interface FolderNode {
   path: string;
   is_dir: boolean;
   children: FolderNode[];
+  /** Set once a directory's children have been fetched lazily. */
+  loaded?: boolean;
 }
 
 // -----------------------------------------------------------------------------
@@ -1002,7 +1004,7 @@ function renderDirectoryNode(node: FolderNode, parentEl: HTMLElement, depth: num
   childrenContainer.style.display = isExpanded ? 'block' : 'none';
   parentEl.appendChild(childrenContainer);
 
-  dirItem.addEventListener('click', (e) => {
+  dirItem.addEventListener('click', async (e) => {
     e.stopPropagation();
     const nextState = !expandedPaths.has(node.path);
     if (nextState) {
@@ -1014,6 +1016,23 @@ function renderDirectoryNode(node: FolderNode, parentEl: HTMLElement, depth: num
     icon.innerHTML = nextState ? ICONS.folderOpen : ICONS.folderClosed;
     dirItem.classList.toggle('is-expanded', nextState);
     childrenContainer.style.display = nextState ? 'block' : 'none';
+
+    // Children are not part of the initial tree: fetch a directory only when it opens.
+    if (nextState && node.loaded !== true && node.children.length === 0) {
+      node.loaded = true;
+      const inv = invoke();
+      if (inv !== undefined) {
+        try {
+          const children = await inv('list_folder_children', { folder: node.path });
+          node.children = children as FolderNode[];
+          childrenContainer.innerHTML = '';
+          renderNodeChildren(node.children, childrenContainer, depth + 1);
+        } catch (error) {
+          node.loaded = false;
+          console.error('[MarkEdit] Failed to list folder children:', error);
+        }
+      }
+    }
   });
 
   renderNodeChildren(node.children, childrenContainer, depth + 1);
@@ -1148,10 +1167,13 @@ function renderOutline(container: HTMLElement): void {
       }
 
       // 2. Also scroll preview if visible (Split or Preview mode)
-      const previewBody = document.querySelector('.markedit-preview-body');
+      const previewBody = document.querySelector<HTMLElement>('.markedit-preview-body');
       if (previewBody !== null) {
-        const previewHeadings = Array.from(previewBody.querySelectorAll('h1, h2, h3, h4, h5, h6'));
-        const target = previewHeadings.find((el) => el.textContent.trim() === h.text.trim());
+        const frame = previewBody.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame');
+        const previewRoot = frame?.contentDocument?.body ?? previewBody;
+        // Prefer the rendered block's source line: heading text can differ from the raw source
+        // because of inline markup, and the old text match failed silently in those cases.
+        const target = previewRoot.querySelector<HTMLElement>(`[data-line="${h.line}"]`);
         target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     });

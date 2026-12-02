@@ -858,10 +858,32 @@ function handleEditorScroll(): void {
   syncScroll();
 }
 
+function previewHasFocus(): boolean {
+  const pane = previewState.pane;
+  const active = document.activeElement;
+  if (pane !== null && active !== null && pane.contains(active)) {
+    return true;
+  }
+  const body = previewState.body;
+  const frame = body === null ? null : previewFrame(body);
+  try {
+    return frame?.contentDocument?.hasFocus() === true;
+  } catch {
+    return false;
+  }
+}
+
 function handlePreviewScroll(): void {
   const surface = previewSurface();
   if (surface === null || isScrollEcho('preview', surface.scroller.scrollTop)) {
     return;
+  }
+
+  // Keyboard scrolling (PageDown/PageUp/Space) does not always emit a key event we see,
+  // especially inside the preview frame on Windows. The focused preview owning the scroll is
+  // enough evidence that the user, not a re-render, moved it.
+  if (previewHasFocus()) {
+    scrollSyncState.lastInput.preview = now();
   }
 
   // Only scrolling the user started in the preview moves the editor (not re-rendering).

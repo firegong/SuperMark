@@ -55,7 +55,7 @@ pub fn status(folder: &str) -> Result<GitStatus, String> {
             is_repo: false,
         });
     }
-    let out = run_git(folder, &["status", "--porcelain=v2", "--branch"])?;
+    let out = run_git(folder, &["status", "--porcelain=v2", "--branch", "--", "."])?;
     let mut branch = String::new();
     let mut upstream = None;
     let mut ahead = 0usize;
@@ -169,7 +169,7 @@ pub fn commit(folder: &str, message: &str) -> Result<String, String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(folder)
-        .args(["commit", "-m", message])
+        .args(["commit", "-m", message, "--", "."])
         .output()
         .map_err(|e| format!("git commit failed: {}", e))?;
     if !out.status.success() {

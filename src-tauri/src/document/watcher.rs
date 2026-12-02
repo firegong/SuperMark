@@ -36,7 +36,7 @@ impl ExternalFileWatcher {
         let watcher = RecommendedWatcher::new(
             move |res: Result<Event, notify::Error>| {
                 if let Ok(event) = res {
-                    if event.kind.is_modify() || event.kind.is_create() {
+                    if event.kind.is_modify() || event.kind.is_create() || event.kind.is_remove() {
                         for path in event.paths {
                             let norm = normalize_path(&path);
                             // First filter: ignore self-saves.
@@ -69,6 +69,12 @@ impl ExternalFileWatcher {
         let target = normalize_path(path.as_ref());
         let mut guard = self.watcher.lock().expect("watcher lock");
         if let Some(watcher) = guard.as_mut() {
+            // Watch the parent directory as well as the file. Atomic saves replace the file
+            // (rename), which would leave a watch on the old inode silent; directory events
+            // still reach us when that happens.
+            if let Some(parent) = path.as_ref().parent() {
+                let _ = watcher.watch(parent, RecursiveMode::NonRecursive);
+            }
             watcher
                 .watch(path.as_ref(), RecursiveMode::NonRecursive)
                 .map_err(|e| e.to_string())?;
