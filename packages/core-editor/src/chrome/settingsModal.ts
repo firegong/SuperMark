@@ -18,6 +18,16 @@ import {
   PreviewThemeStyles,
 } from './previewThemeStyles';
 import { buildPreviewPresetCss, previewThemePreset, PreviewThemePreset } from './previewThemePresets';
+import {
+  KEYBINDING_ACTIONS,
+  actionForCombo,
+  displayKeyCombo,
+  effectiveKeybindings,
+  keyComboFromEvent,
+  normalizeKeyCombo,
+  parseKeybindings,
+  userComboForAction,
+} from './keybindings';
 
 export type SettingsTab = 'editor' | 'preview' | 'assistant' | 'general' | 'window';
 
@@ -773,6 +783,10 @@ export function createSettingsModal(
 
   const body = createElement('div', 'markedit-chrome-settings-body', dialog);
 
+  /** Active shortcut recorder, cleared when the settings modal closes. */
+  let endKeyboardRecording: (() => void) | undefined;
+  let keyboardFilter = '';
+
   async function refreshState(): Promise<void> {
     const versionAtStart = mutationVersion;
     try {
@@ -982,6 +996,8 @@ export function createSettingsModal(
   }
 
   function close(): void {
+    endKeyboardRecording?.();
+    endKeyboardRecording = undefined;
     backdrop.remove();
     onClose();
     core?.restoreFocus();
@@ -1128,6 +1144,8 @@ export function createSettingsModal(
     arrowsArea.addEventListener('change', () => {
       void updateSetting('arrowReplacements', arrowsArea.value);
     });
+
+    renderKeyboardSection();
   }
 
   function renderGeneralTab(): void {
@@ -1205,16 +1223,192 @@ export function createSettingsModal(
     } catch (error) {
       status.textContent = `Could not check local tools: ${String(error)}`;
     }
-    const kbSection = createSection('Keyboard Shortcuts');
-    createElement('p', 'markedit-chrome-settings-help', kbSection, 'JSON map of key combo to action, e.g. {"Ctrl+Shift+P":"toggleSplitPreview"}.');
-    const kbArea = createElement('textarea', 'markedit-chrome-settings-textarea', kbSection) as HTMLTextAreaElement;
-    kbArea.value = settings.keybindings;
-    kbArea.rows = 8;
-    kbArea.addEventListener('change', () => {
-      void updateSetting('keybindings', kbArea.value);
-    });
-    body.appendChild(kbSection);
+  }
 
+  /**
+   * VS Code-style shortcut editor: one row per command with a click-to-record key field.
+   * The values still live in settings.json (`editor.keybindings`), so editing the file by hand
+   * and using this table are interchangeable.
+   */
+  function renderKeyboardSection(): void {
+    const section = createSection('Keyboard Shortcuts');
+    createElement(
+      'p',
+      'markedit-chrome-settings-help',
+      section,
+      'Click a shortcut and press the new keys. Esc cancels, Backspace clears. Shortcuts are saved as JSON in settings.json.',
+    );
+
+    const search = createElement('input', 'markedit-chrome-input markedit-keybindings-search') as HTMLInputElement;
+    search.type = 'search';
+    search.placeholder = 'Filter commands';
+    search.value = keyboardFilter;
+    search.spellcheck = false;
+    section.appendChild(search);
+
+    const table = createElement('div', 'markedit-keybindings', section);
+    const note = createElement('div', 'markedit-keybindings-note', section);
+
+    function finishRecording(): void {
+      endKeyboardRecording?.();
+      endKeyboardRecording = undefined;
+    }
+
+    function assignBinding(actionId: string, combo: string): void {
+      const normalized = normalizeKeyCombo(combo);
+      const action = KEYBINDING_ACTIONS.find(candidate => candidate.id === actionId);
+      if (normalized === '' || action === undefined) {
+        return;
+      }
+
+      const map = parseKeybindings(settings.keybindings);
+      // One shortcut per action: drop whatever this action had before.
+      for (const [existingCombo, existingAction] of Object.entries(map)) {
+        if (existingAction === actionId) {
+          delete map[existingCombo];
+        }
+      }
+
+      const conflict = actionForCombo(settings.keybindings, normalized);
+      delete map[normalized];
+
+      // Storing the default is unnecessary; the build-time default already covers it.
+      if (normalizeKeyCombo(action.defaultCombo) !== normalized) {
+        map[normalized] = actionId;
+      }
+
+      const conflictAction = conflict !== undefined && conflict !== actionId
+        ? KEYBINDING_ACTIONS.find(candidate => candidate.id === conflict)
+        : undefined;
+      if (conflictAction !== undefined) {
+        note.textContent = `${displayKeyCombo(normalized)} was reassigned from ${conflictAction.label}.`;
+      } else {
+        note.textContent = `${action.label} is now ${displayKeyCombo(normalized)}.`;
+      }
+      void updateSetting('keybindings', JSON.stringify(map, null, 2));
+    }
+
+    function clearBinding(actionId: string): void {
+      const map = parseKeybindings(settings.keybindings);
+      let changed = false;
+      for (const [combo, action] of Object.entries(map)) {
+        if (action === actionId) {
+          delete map[combo];
+          changed = true;
+        }
+      }
+      if (!changed) {
+        return;
+      }
+      note.textContent = 'Shortcut reset to its default.';
+      void updateSetting('keybindings', JSON.stringify(map, null, 2));
+    }
+
+    function startRecording(actionId: string, button: HTMLButtonElement): void {
+      finishRecording();
+      button.textContent = 'Press keys…';
+      button.classList.add('markedit-keybindings-recording');
+      note.textContent = 'Press a key combination. Esc cancels, Backspace clears.';
+
+      const handler = (event: KeyboardEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (event.key === 'Escape') {
+          finishRecording();
+          renderRows();
+          return;
+        }
+        if ((event.key === 'Backspace' || event.key === 'Delete')
+          && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+          finishRecording();
+          clearBinding(actionId);
+          return;
+        }
+        if (event.key === 'Control' || event.key === 'Meta' || event.key === 'Alt' || event.key === 'Shift') {
+          const held: string[] = [];
+          if (event.ctrlKey || event.metaKey) {
+            held.push(displayKeyCombo('Ctrl'));
+          }
+          if (event.altKey) {
+            held.push(displayKeyCombo('Alt'));
+          }
+          if (event.shiftKey) {
+            held.push(displayKeyCombo('Shift'));
+          }
+          button.textContent = held.length > 0 ? `${held.join('+')}+…` : 'Press keys…';
+          return;
+        }
+
+        const combo = keyComboFromEvent(event);
+        if (combo === null) {
+          note.textContent = 'Add a modifier (Ctrl/Cmd, Alt or Shift) to the shortcut.';
+          return;
+        }
+        finishRecording();
+        assignBinding(actionId, combo);
+      };
+
+      endKeyboardRecording = () => {
+        window.removeEventListener('keydown', handler, true);
+      };
+      window.addEventListener('keydown', handler, true);
+    }
+
+    function renderRows(): void {
+      table.replaceChildren();
+      const header = createElement('div', 'markedit-keybindings-header', table);
+      createElement('span', '', header, 'Command');
+      createElement('span', '', header, 'Keybinding');
+      createElement('span', '', header, '');
+
+      const effective = effectiveKeybindings(settings.keybindings);
+      const filter = keyboardFilter.trim().toLowerCase();
+      let shown = 0;
+
+      for (const category of [...new Set(KEYBINDING_ACTIONS.map(action => action.category))]) {
+        const actions = KEYBINDING_ACTIONS.filter(action => action.category === category && (
+          filter === ''
+          || action.label.toLowerCase().includes(filter)
+          || action.id.toLowerCase().includes(filter)
+        ));
+        if (actions.length === 0) {
+          continue;
+        }
+
+        createElement('div', 'markedit-keybindings-group', table, category);
+        for (const action of actions) {
+          shown += 1;
+          const row = createElement('div', 'markedit-keybindings-row', table);
+          createElement('span', 'markedit-keybindings-command', row, action.label);
+
+          const combo = Object.keys(effective).find(key => effective[key] === action.id);
+          const button = createElement('button', 'markedit-chrome-button markedit-keybindings-combo') as HTMLButtonElement;
+          button.type = 'button';
+          button.textContent = combo === undefined ? 'Unassigned' : displayKeyCombo(combo);
+          button.title = 'Click, then press the new keys';
+          button.addEventListener('click', () => startRecording(action.id, button));
+          row.appendChild(button);
+
+          const reset = createElement('button', 'markedit-chrome-button markedit-keybindings-reset', row, '↺') as HTMLButtonElement;
+          reset.type = 'button';
+          reset.title = 'Reset to default';
+          reset.disabled = userComboForAction(settings.keybindings, action.id) === undefined;
+          reset.addEventListener('click', () => clearBinding(action.id));
+        }
+      }
+
+      if (shown === 0) {
+        createElement('div', 'markedit-keybindings-empty', table, 'No matching commands.');
+      }
+    }
+
+    search.addEventListener('input', () => {
+      keyboardFilter = search.value;
+      renderRows();
+    });
+
+    renderRows();
   }
 
   function renderWindowTab(): void {

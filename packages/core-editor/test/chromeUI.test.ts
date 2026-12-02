@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view';
 import type { ExtensionUpdateBehavior, ExtensionsManagerState } from '../src/chrome/extensionsModal';
 import type { UserSettings } from '../src/chrome/settingsModal';
 import { setMarkdownPreviewMode, syncScroll } from '../src/chrome/markdownPreview';
+import { KEYBINDING_ACTIONS } from '../src/chrome/keybindings';
 import { createLivePreviewExtension, livePreviewExtension } from '../src/chrome/liveEditorPreview';
 import { beginExtensionScript, endExtensionScript, resetThemeContributions } from '../src/chrome/themeExtensions';
 import {
@@ -808,6 +809,52 @@ describe('Settings Modal', () => {
     expect(toggles.length).toBeGreaterThanOrEqual(3);
     expect(document.body.textContent).toContain('Insert Final Newline');
     expect(document.body.textContent).toContain('Smart Quotes');
+  });
+
+  test('Assistant tab edits shortcuts in a UI table and stores JSON', async () => {
+    (window.chromeUI as ChromeUI).openSettings('assistant');
+    await tick();
+
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.markedit-keybindings-row'));
+    expect(rows.length).toBe(KEYBINDING_ACTIONS.length);
+
+    const findRow = rows.find(row => row.querySelector('.markedit-keybindings-command')?.textContent === 'Find');
+    expect(findRow).toBeDefined();
+    const comboButton = findRow?.querySelector<HTMLButtonElement>('.markedit-keybindings-combo');
+    expect(comboButton?.textContent).toBe('Ctrl+F');
+
+    comboButton?.click();
+    expect(comboButton?.textContent).toBe('Press keys…');
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, shiftKey: true }));
+
+    const update = settingsInvokeMock.mock.calls.find(([cmd]) => cmd === 'settings_update');
+    expect(update?.[1]).toEqual({ patch: { keybindings: JSON.stringify({ 'Ctrl+Shift+K': 'openFind' }, null, 2) } });
+  });
+
+  test('keyboard shortcuts resolve from settings and reset to defaults', async () => {
+    let saved: UserSettings = { ...sampleSettings, keybindings: JSON.stringify({ 'Ctrl+Shift+K': 'openFind' }) };
+    settingsInvokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'settings_update') {
+        saved = { ...saved, ...(args?.patch as Partial<UserSettings>) };
+      }
+      return saved;
+    });
+
+    (window.chromeUI as ChromeUI).openSettings('assistant');
+    await tick();
+
+    const findRow = Array.from(document.querySelectorAll<HTMLElement>('.markedit-keybindings-row'))
+      .find(row => row.querySelector('.markedit-keybindings-command')?.textContent === 'Find');
+    const comboButton = findRow?.querySelector<HTMLButtonElement>('.markedit-keybindings-combo');
+    expect(comboButton?.textContent).toBe('Ctrl+Shift+K');
+
+    const reset = findRow?.querySelector<HTMLButtonElement>('.markedit-keybindings-reset');
+    expect(reset?.disabled).toBe(false);
+    reset?.click();
+
+    const update = settingsInvokeMock.mock.calls.find(([cmd]) => cmd === 'settings_update');
+    expect(update?.[1]).toEqual({ patch: { keybindings: '{}' } });
   });
 
   test('General tab renders controls and Reset to Defaults invokes settings_reset', async () => {
