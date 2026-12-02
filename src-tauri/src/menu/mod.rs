@@ -1156,7 +1156,7 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
                 .to_string(),
         ),
         "view.theme" => Some(
-            "window.config.theme = /-dark$/.test(window.config.theme) ? window.config.theme.replace(/-dark$/, '-light') : (/-light$/.test(window.config.theme) ? window.config.theme.replace(/-light$/, '-dark') : 'github-dark'); window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme } });"
+            "window.config.theme = /-dark$/.test(window.config.theme) ? window.config.theme.replace(/-dark$/, '-light') : (/-light$/.test(window.config.theme) ? window.config.theme.replace(/-light$/, '-dark') : 'supermark-dark'); window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme } });"
                 .to_string(),
         ),
         "view.le_crlf" => Some(WebBridge::format_call(

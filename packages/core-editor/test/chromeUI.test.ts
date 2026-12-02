@@ -705,7 +705,7 @@ describe('Settings Modal', () => {
     // A drop-down whose button and options show each theme's colors.
     expect(themeButton().dataset.value).toBe(sampleSettings.theme);
     expect(themeButton().querySelector('.markedit-theme-swatch')).not.toBeNull();
-    expect(themeOptions().length).toBe(16);
+    expect(themeOptions().length).toBe(18);
     expect(themeOptions().every(option => option.querySelector('.markedit-theme-swatch') !== null)).toBe(true);
     expect(themeOptions().find(option => option.getAttribute('aria-selected') === 'true')?.dataset.value).toBe(sampleSettings.theme);
 
@@ -719,7 +719,7 @@ describe('Settings Modal', () => {
     themeButton().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     expect(themeButton().getAttribute('aria-expanded')).toBe('true');
     const list = document.querySelector('.markedit-theme-picker-list') as HTMLElement;
-    expect(list.getAttribute('aria-activedescendant')).toBe(themeOptions()[0].id);
+    expect(list.getAttribute('aria-activedescendant')).toBe(themeOptions().find(option => option.getAttribute('aria-selected') === 'true')?.id);
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(themeButton().getAttribute('aria-expanded')).toBe('false');

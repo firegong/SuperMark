@@ -212,7 +212,9 @@ pub struct UserSettings {
 ///    only because every field is saved, so they are switched once.
 /// 3: the editor font defaults to D2Coding; the old default (never offered in Settings, so never
 ///    chosen by hand) is switched once.
-pub const SETTINGS_REVISION: u32 = 3;
+/// 4: SuperMark has its own copy of the GitHub theme; an untouched GitHub light/dark pair moves
+///    to the SuperMark pair.
+pub const SETTINGS_REVISION: u32 = 4;
 
 /// Default editor font, bundled with the editor.
 pub const DEFAULT_FONT_FAMILY: &str = "D2Coding";
@@ -232,6 +234,14 @@ fn migrate_settings(settings: &mut UserSettings, stored: &serde_json::Map<String
     if revision < 3 && settings.font_family == PREVIOUS_DEFAULT_FONT_FAMILY {
         settings.font_family = DEFAULT_FONT_FAMILY.to_string();
     }
+    if revision < 4
+        && settings.light_theme == "github-light"
+        && settings.dark_theme == "github-dark"
+        && settings.theme_extension.is_empty()
+    {
+        settings.light_theme = "supermark-light".to_string();
+        settings.dark_theme = "supermark-dark".to_string();
+    }
     settings.settings_revision = SETTINGS_REVISION;
 }
 
@@ -241,8 +251,8 @@ impl Default for UserSettings {
             // Bundled with the editor (dist/fonts): Hangul is exactly two columns wide.
             font_family: DEFAULT_FONT_FAMILY.to_string(),
             font_size: 15.0,
-            light_theme: "github-light".to_string(),
-            dark_theme: "github-dark".to_string(),
+            light_theme: "supermark-light".to_string(),
+            dark_theme: "supermark-dark".to_string(),
             theme_extension: String::new(),
             show_line_numbers: true,
             show_active_line_indicator: true,
@@ -889,6 +899,29 @@ mod tests {
             .expect("turn transparency back on");
         assert!(!chosen.reduce_transparency);
         assert!(!mgr.load_user_settings().reduce_transparency);
+    }
+
+    #[test]
+    fn the_default_github_theme_pair_migrates_to_supermark_once() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = SettingsManager::with_dir(tmp.path());
+        fs::write(
+            mgr.settings_file_path(),
+            r#"{ "editor.lightTheme": "github-light", "editor.darkTheme": "github-dark", "meta.settingsRevision": 3 }"#,
+        )
+        .expect("write old settings");
+
+        let migrated = mgr.load_user_settings();
+        assert_eq!(migrated.light_theme, "supermark-light");
+        assert_eq!(migrated.dark_theme, "supermark-dark");
+        assert_eq!(migrated.settings_revision, SETTINGS_REVISION);
+
+        // A deliberate choice made after the migration is kept.
+        let chosen = mgr
+            .update_user_settings(&json!({ "lightTheme": "github-light", "darkTheme": "github-dark" }))
+            .expect("choose github again");
+        assert_eq!(chosen.light_theme, "github-light");
+        assert_eq!(mgr.load_user_settings().light_theme, "github-light");
     }
 
     #[test]
