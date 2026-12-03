@@ -1683,11 +1683,14 @@ describe('Live Editor Preview Extension', () => {
 });
 
 describe('PDF Export & Page Selection', () => {
+  // The export settles inside two animation frames before reporting to the host; give the
+  // event loop enough real time to run them, not just microtasks.
   const flushAsync = async (rounds = 8) => {
     for (let i = 0; i < rounds; i += 1) {
       await Promise.resolve();
       await new Promise(resolve => setTimeout(resolve, 0));
     }
+    await new Promise(resolve => setTimeout(resolve, 60));
   };
 
   beforeEach(() => {

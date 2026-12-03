@@ -1,4 +1,5 @@
 import { createElement } from './utils';
+import { renderedPreviewCopy } from './previewClipboard';
 import { isEditorLivePreview } from './liveEditorPreview';
 import {
   buildAnchors,
@@ -9,7 +10,7 @@ import {
   type ScrollAnchor,
 } from './scrollSync';
 import { globalState } from '../common/store';
-import { getDocumentPath, resolvePreviewImages } from '../common/documentPath';
+import { bumpPreviewAssetVersion, getDocumentPath, resolvePreviewImages } from '../common/documentPath';
 import {
   createPdfExportModal,
   type PdfExportModalController,
@@ -75,35 +76,32 @@ function hidePreviewContextMenu(): void {
 }
 
 async function copyPreviewContent(): Promise<void> {
-  const pane = previewState.pane;
-  if (pane === null) {
+  const body = previewState.body;
+  if (body === null) {
     return;
   }
-  const frame = pane.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame');
-  let html = '';
-  let text = '';
-  try {
-    const doc = frame?.contentDocument ?? null;
-    const selection = doc?.getSelection() ?? null;
-    if (selection !== null && selection.rangeCount > 0 && !selection.isCollapsed) {
-      const container = document.createElement('div');
-      container.appendChild(selection.getRangeAt(0).cloneContents());
-      html = container.innerHTML;
-      text = selection.toString();
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    } else if (doc?.body !== null && doc?.body !== undefined) {
-      html = doc.body.innerHTML;
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-      text = doc.body.textContent ?? '';
+  const frame = previewFrame(body);
+  const frameDoc = frame?.contentDocument ?? null;
+  let source: { root: HTMLElement; doc: Document; range: Range | null };
+  if (frameDoc !== null) {
+    const selection = frameDoc.getSelection();
+    const range = selection !== null && !selection.isCollapsed && selection.rangeCount > 0
+      ? selection.getRangeAt(0)
+      : null;
+    source = { root: frameDoc.body, doc: frameDoc, range };
+  } else {
+    const selection = document.getSelection();
+    let range = selection !== null && !selection.isCollapsed && selection.rangeCount > 0
+      ? selection.getRangeAt(0)
+      : null;
+    // A selection in the editor is not preview content.
+    if (range !== null && !body.contains(range.commonAncestorContainer)) {
+      range = null;
     }
-  } catch {
-    // Fall through to pane-level fallback below.
+    source = { root: body, doc: document, range };
   }
-  if (html === '') {
-    html = pane.innerHTML;
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    text = pane.textContent ?? '';
-  }
+
+  const { html, text } = await renderedPreviewCopy(source);
   try {
     const item = new ClipboardItem({
       'text/html': new Blob([html], { type: 'text/html' }),
@@ -177,6 +175,9 @@ function showPreviewContextMenu(x: number, y: number): void {
       void copyPreviewContent();
     }));
     menu.appendChild(makeItem('Reload', () => {
+      // Rendered images point at the asset protocol, which caches by URL. Bump the version so
+      // the new render fetches the current bytes from disk instead of the cached copy.
+      bumpPreviewAssetVersion();
       updateContent(true);
     }));
     menu.appendChild(makeItem('Export as PDF', () => {
@@ -1185,7 +1186,64 @@ function stopLiveSync(): void {
   mutationObserver = null;
 }
 
+function assetFileName(value: string): string {
+  try {
+    const url = new URL(value, window.location.href);
+    const name = url.pathname.split('/').pop() ?? '';
+    return decodeURIComponent(name).toLowerCase();
+  } catch {
+    const name = value.split(/[\\/]/).pop() ?? '';
+    try {
+      return decodeURIComponent(name).toLowerCase();
+    } catch {
+      return name.toLowerCase();
+    }
+  }
+}
+
+/** Whether an image currently shown in the preview comes from `path`. */
+function previewShowsAsset(path: string): boolean {
+  const name = assetFileName(path);
+  if (name === '') {
+    return false;
+  }
+  const images = previewState.body?.querySelectorAll('img') ?? [];
+  const frameDoc = previewState.body === null ? null : previewFrame(previewState.body)?.contentDocument ?? null;
+  const frameImages = frameDoc?.querySelectorAll('img') ?? [];
+  return [...images, ...frameImages].some(image => assetFileName(image.currentSrc || image.src) === name);
+}
+
+let externalAssetTimer: ReturnType<typeof setTimeout> | null = null;
+
+function setupExternalAssetRefresh(): void {
+  (window as unknown as { __markeditPreviewAssetChanged?: (path: string) => void }).__markeditPreviewAssetChanged = (path: string) => {
+    if (typeof path !== 'string' || previewState.body === null) {
+      return;
+    }
+    if (!previewShowsAsset(path)) {
+      return;
+    }
+    if (previewState.mode === 'editor') {
+      // Hidden preview: let the next switch render it with the new bytes.
+      bumpPreviewAssetVersion();
+      previewState.lastContent = '';
+      return;
+    }
+    // A save can produce several events; refresh once the writes settle.
+    if (externalAssetTimer !== null) {
+      clearTimeout(externalAssetTimer);
+    }
+    externalAssetTimer = setTimeout(() => {
+      externalAssetTimer = null;
+      bumpPreviewAssetVersion();
+      updateContent(true);
+    }, 200);
+  };
+}
+
 function setupGlobalListeners(): void {
+  setupExternalAssetRefresh();
+
   // Which pane the user works in decides the direction of scroll sync.
   for (const name of inputEvents) {
     window.addEventListener(name, noteInput, { capture: true, passive: true });
@@ -1522,8 +1580,12 @@ async function settleExportResources(root: HTMLElement): Promise<void> {
   } catch {
     // Font loading is best effort; the capture still shows the document.
   }
-  // Two frames let new fonts and diagram sizes settle before the host captures the page.
-  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  // Two frames let new fonts and diagram sizes settle before the host captures the page. A
+  // hidden or occluded window may never run animation frames, so do not wait forever.
+  await Promise.race([
+    new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    new Promise<void>(resolve => setTimeout(resolve, 1000)),
+  ]);
 }
 
 /**

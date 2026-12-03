@@ -52,6 +52,9 @@ export const framePreview: PreviewRenderer = {
       // Same styles as before: swap the body in place so scroll position and styles stay put.
       if (frame !== null && frameDocument !== null && frame.dataset.head === headSignature) {
         frameDocument.body.innerHTML = parsed.body.innerHTML;
+        // The swapped-in markup holds the original relative sources again, so resolve them
+        // (including the cache-busting version) before measuring the new layout.
+        resolvePreviewImages(frameDocument);
         host.didChangeLayout();
         return;
       }

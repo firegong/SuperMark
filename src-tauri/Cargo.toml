@@ -1,6 +1,6 @@
 [package]
 name = "supermark"
-version = "0.4.8"
+version = "0.4.9"
 description = "SuperMark — Markdown editor for Windows (Tauri v2 + WebView2 + CodeMirror 6 CoreEditor)"
 authors = ["SuperMark Contributors"]
 license = "MIT"
@@ -34,6 +34,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 arboard = "3"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 sha2 = { version = "0.10" }
+base64 = "0.22"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 

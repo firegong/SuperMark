@@ -15,6 +15,19 @@ pub fn normalize_path(path: &Path) -> PathBuf {
     PathBuf::from(s.replace('\\', "/"))
 }
 
+/// Image files the preview can show; changes to these refresh the open previews.
+pub fn is_preview_image(path: &Path) -> bool {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        extension.as_str(),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "avif" | "ico" | "tif" | "tiff"
+    )
+}
+
 pub struct ExternalFileWatcher {
     watcher: Mutex<Option<RecommendedWatcher>>,
     watched_paths: Arc<Mutex<std::collections::HashSet<PathBuf>>>,
@@ -126,8 +139,16 @@ impl ExternalFileWatcher {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_path;
+    use super::{is_preview_image, normalize_path};
     use std::path::PathBuf;
+
+    #[test]
+    fn preview_images_are_recognized_case_insensitively() {
+        assert!(is_preview_image(std::path::Path::new("/tmp/photo.PNG")));
+        assert!(is_preview_image(std::path::Path::new("/tmp/diagram.svg")));
+        assert!(!is_preview_image(std::path::Path::new("/tmp/notes.md")));
+        assert!(!is_preview_image(std::path::Path::new("/tmp/no-extension")));
+    }
 
     #[test]
     fn normalize_strips_unc_prefix() {
