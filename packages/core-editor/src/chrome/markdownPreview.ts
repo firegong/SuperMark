@@ -245,7 +245,7 @@ function attachPreviewFrameContextMenu(): void {
     showPreviewContextMenu(rect.left + event.clientX, rect.top + event.clientY);
   };
   doc.addEventListener('contextmenu', handler, true);
-  doc.body?.addEventListener('contextmenu', handler, true);
+  doc.body.addEventListener('contextmenu', handler, true);
   if (doc.defaultView !== null) {
     doc.defaultView.addEventListener('contextmenu', handler, true);
   }
@@ -1487,7 +1487,7 @@ async function adoptPreviewFrame(body: HTMLElement): Promise<boolean> {
   if (frame.contentDocument?.readyState !== 'complete') {
     await new Promise<void>(resolve => {
       const timer = setTimeout(resolve, 5000);
-      frame?.addEventListener('load', () => {
+      frame.addEventListener('load', () => {
         clearTimeout(timer);
         resolve();
       }, { once: true });

@@ -31,6 +31,14 @@ async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Prom
   return await invoke(cmd, args) as T;
 }
 
+async function discardExportSilently(exportId: string): Promise<void> {
+  try {
+    await invokeTauri('discard_pdf_export', { exportId });
+  } catch {
+    // Ignore cleanup errors when an export session has already been discarded.
+  }
+}
+
 /**
  * Parses a human page range specification like `"1-3, 5, 7-9"` against `1..totalPages`.
  * Returns `null` if the string is empty, malformed, or references out-of-range pages.
@@ -284,7 +292,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
 
     try {
       const next = await options.prepareCapture(paperSize, orientation);
-      void invokeTauri('discard_pdf_export', { exportId: previousId }).catch(() => {});
+      void discardExportSilently(previousId);
       exportId = next.exportId;
       pageCount = next.pageCount;
       thumbnails = [...next.thumbnails];
@@ -486,7 +494,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     }
     closed = true;
     document.removeEventListener('keydown', handleKeyDown, true);
-    void invokeTauri('discard_pdf_export', { exportId }).catch(() => {});
+    void discardExportSilently(exportId);
     backdrop.remove();
     options.onClose();
     core?.restoreFocus?.();
