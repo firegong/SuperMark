@@ -23,6 +23,14 @@ use tauri::{
     WindowEvent,
 };
 
+/// Whether a file on disk is the text the session already has in memory. The session keeps
+/// newline-normalized text without a BOM, while the file uses the document's line endings
+/// (CRLF by default), so a byte comparison would treat our own saves as external edits.
+fn same_document_text(disk: &str, cached: &str) -> bool {
+    let normalized = disk.replace("\r\n", "\n").replace('\r', "\n");
+    normalized.strip_prefix('\u{feff}').unwrap_or(&normalized) == cached
+}
+
 /// Opens a clicked link safely (see links.rs): web and mail links in the system, documents in the
 /// app (or the window that already has them), other files only revealed, unsafe links ignored.
 /// Async: dialogs are shown with rfd's async API, which is safe off the main thread on macOS.
@@ -969,6 +977,26 @@ async fn watch_document(app: AppHandle, path: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Reads a local file the preview shows, for copying it into the clipboard as a data URL.
+#[tauri::command]
+async fn read_file_base64(path: String) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+/// Watches images the preview shows (they may live in subfolders, not next to the document),
+/// so changing one refreshes the preview.
+#[tauri::command]
+async fn watch_preview_assets(app: AppHandle, paths: Vec<String>) -> Result<(), String> {
+    if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+        for path in paths {
+            let _ = watcher.watch(std::path::PathBuf::from(path));
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn document_content(window: WebviewWindow, doc_mgr: State<'_, DocumentManager>) -> Result<Value, String> {
     let label = window.label().to_string();
@@ -1279,13 +1307,29 @@ pub fn run() {
                             })
                     });
                 let Some(label) = target_label else {
+                    // Not an open document: an image next to one may have changed. Refresh the
+                    // previews that show it (the frontend checks whether it is on screen).
+                    if !crate::document::watcher::is_preview_image(&path) {
+                        return;
+                    }
+                    let path_json = serde_json::to_string(&path.to_string_lossy().into_owned())
+                        .unwrap_or_else(|_| "null".to_string());
+                    let script = format!("window.__markeditPreviewAssetChanged?.({path_json});");
+                    for (label, window) in app.webview_windows() {
+                        let has_document = doc_mgr.with_session(&label, |s| s.file_path.is_some());
+                        if has_document {
+                            let _ = window.eval(&script);
+                        }
+                    }
                     return;
                 };
 
-                // Ignore changes that match what we last saved (our own writes).
+                // Ignore changes that match what we last saved (our own writes). The cache is
+                // newline-normalized and has no BOM, while the file uses the document's line
+                // endings (CRLF by default), so compare normalized text.
                 let cached = doc_mgr.with_session(&label, |s| s.content_cache.clone());
                 if let Ok(disk) = std::fs::read_to_string(&path) {
-                    if disk == cached {
+                    if same_document_text(&disk, &cached) {
                         return;
                     }
                 }
@@ -1536,6 +1580,8 @@ pub fn run() {
             pick_folder,
             pick_file,
             watch_document,
+            watch_preview_assets,
+            read_file_base64,
             list_folder_tree,
             list_folder_children,
             search_in_folder,
@@ -1600,6 +1646,15 @@ fn handle_opened_files<R: Runtime>(_app_handle: &AppHandle<R>, _event: RunEvent)
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn saved_text_matches_the_cache_across_line_endings_and_bom() {
+        use super::same_document_text;
+        assert!(same_document_text("a\r\nb\r\n", "a\nb\n"));
+        assert!(same_document_text("\u{feff}a\nb", "a\nb"));
+        assert!(same_document_text("a\nb\r\n", "a\nb\n"));
+        assert!(!same_document_text("a\nb\n", "a\nb\n\n"));
+        assert!(!same_document_text("a\nb", "a\nc"));
+    }
 
     #[test]
     fn window_size_follows_the_screen_work_area() {

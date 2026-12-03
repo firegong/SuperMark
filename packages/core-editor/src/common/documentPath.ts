@@ -37,9 +37,8 @@ function parentDir(filePath: string): string {
   return idx >= 0 ? filePath.slice(0, idx + 1) : '';
 }
 
-/** Resolves a possibly-relative image src against the current document's folder and converts it
- *  to a loadable asset URL. Returns null when no conversion is needed or possible. */
-export function resolveImageUrl(src: string): string | null {
+/** The file a possibly-relative image src points at, normalized for the asset protocol. */
+function resolveImagePath(src: string): string | null {
   const path = getDocumentPath();
   if (path === null) {
     return null;
@@ -63,7 +62,15 @@ export function resolveImageUrl(src: string): string | null {
     ? decoded
     : base + decoded;
   // Normalize separators to forward slashes for Tauri's asset protocol (Windows).
-  const normalized = absolute.replace(/\\/g, '/');
+  return absolute.replace(/\\/g, '/');
+}
+
+/** Resolves a possibly-relative image src and converts it to a loadable asset URL. */
+export function resolveImageUrl(src: string): string | null {
+  const normalized = resolveImagePath(src);
+  if (normalized === null) {
+    return null;
+  }
   const conv = (window as unknown as { __TAURI_INTERNALS__?: { convertFileSrc?: (p: string, protocol?: string) => string } }).__TAURI_INTERNALS__?.convertFileSrc;
   if (typeof conv !== 'function') {
     return null;
@@ -75,19 +82,69 @@ export function resolveImageUrl(src: string): string | null {
   }
 }
 
+/** Bumped when an asset changed on disk: appended to asset URLs so the webview drops its cache. */
+let previewAssetVersion = 0;
+
+export function bumpPreviewAssetVersion(): number {
+  previewAssetVersion += 1;
+  return previewAssetVersion;
+}
+
+export function previewAssetQuery(): string {
+  return previewAssetVersion === 0 ? '' : `?smv=${previewAssetVersion}`;
+}
+
+/** Image files already registered with the host watcher (per document). */
+const watchedPreviewAssets = new Set<string>();
+
+/** Asks the host to watch image folders so edits to those files refresh the preview. */
+function watchPreviewAssets(paths: string[]): void {
+  const fresh = paths.filter(path => {
+    if (watchedPreviewAssets.has(path)) {
+      return false;
+    }
+    watchedPreviewAssets.add(path);
+    return true;
+  });
+  if (fresh.length === 0) {
+    return;
+  }
+  const invoke = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__?.invoke;
+  if (typeof invoke !== 'function') {
+    return;
+  }
+  void (async () => {
+    try {
+      await invoke('watch_preview_assets', { paths: fresh });
+    } catch {
+      // ignore
+    }
+  })();
+}
+
 /** Walks `container` and rewrites relative `<img src>` to asset URLs. */
 export function resolvePreviewImages(container: ParentNode): void {
   const images = container.querySelectorAll('img');
+  const assetPaths: string[] = [];
   images.forEach(img => {
     const src = img.getAttribute('src');
     if (src === null) {
       return;
     }
+    const assetPath = resolveImagePath(src);
     const resolved = resolveImageUrl(src);
-    if (resolved !== null) {
-      img.setAttribute('src', resolved);
+    if (resolved === null) {
+      return;
     }
+    if (assetPath !== null) {
+      assetPaths.push(assetPath);
+      // Remembered so copying the preview can read the original bytes without the webview's
+      // custom-protocol fetch rules.
+      img.setAttribute('data-sm-asset-path', assetPath);
+    }
+    img.setAttribute('src', resolved + previewAssetQuery());
   });
+  watchPreviewAssets(assetPaths);
 }
 
 // Register the global setter used by the desktop host.

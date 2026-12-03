@@ -630,7 +630,7 @@ async fn export_webview_pdf_inner(
     use std::time::Duration;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Environment6, ICoreWebView2PrintSettings, ICoreWebView2PrintSettings2,
-        ICoreWebView2_7,
+        ICoreWebView2_2, ICoreWebView2_7,
     };
     use webview2_com::PrintToPdfCompletedHandler;
     use windows::core::{Interface, PCWSTR};
@@ -649,7 +649,8 @@ async fn export_webview_pdf_inner(
                 let webview: ICoreWebView2_7 = core.cast().map_err(|error| error.to_string())?;
 
                 let settings: Option<ICoreWebView2PrintSettings> = if let Some(ref range_str) = ranges {
-                    let env = unsafe { core.Environment() }.map_err(|e| e.to_string())?;
+                    let core2: ICoreWebView2_2 = core.cast().map_err(|e| e.to_string())?;
+                    let env = unsafe { core2.Environment() }.map_err(|e| e.to_string())?;
                     let env6: ICoreWebView2Environment6 = env.cast().map_err(|e| e.to_string())?;
                     let s = unsafe { env6.CreatePrintSettings() }.map_err(|e| e.to_string())?;
                     if let Ok(s2) = s.cast::<ICoreWebView2PrintSettings2>() {
@@ -681,7 +682,7 @@ async fn export_webview_pdf_inner(
                 // SAFETY: the webview lives on this thread, `wide` outlives the call, and
                 // WebView2 copies the path before returning.
                 unsafe {
-                    webview.PrintToPdf(&PCWSTR::from_raw(wide.as_ptr()), settings.as_ref(), &handler)
+                    webview.PrintToPdf(PCWSTR::from_raw(wide.as_ptr()), settings.as_ref(), &handler)
                 }
                 .map_err(|error| error.to_string())
             })();
