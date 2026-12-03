@@ -1731,7 +1731,7 @@ describe('PDF Export & Page Selection', () => {
   });
 
   test('exports full document, lets user select pages, and defaults save path to Markdown folder and name', async () => {
-    const invoke = jest.fn(async (cmd: string) => {
+    const invoke = jest.fn(async (cmd: string, _args?: Record<string, unknown>) => {
       if (cmd === 'prepare_pdf_export') {
         expect(document.documentElement.classList.contains('markedit-exporting-pdf')).toBe(true);
         expect(document.body.classList.contains('markedit-exporting-pdf')).toBe(true);
@@ -1795,7 +1795,7 @@ describe('PDF Export & Page Selection', () => {
   });
 
   test('preview right-click context menu triggers Export as PDF', async () => {
-    const invoke = jest.fn(async (cmd: string) => {
+    const invoke = jest.fn(async (cmd: string, _args?: Record<string, unknown>) => {
       if (cmd === 'prepare_pdf_export') {
         return { exportId: 'pdf-ctx', pageCount: 2, thumbnails: [null, null] };
       }
