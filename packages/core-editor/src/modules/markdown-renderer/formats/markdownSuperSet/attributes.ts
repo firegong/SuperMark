@@ -102,6 +102,13 @@ export function parseCodeInfo(info: string): CodeInfo {
     };
   }
 
+  const braceAttach = /^([^\s{]+)\s*\{(.*)\}\s*$/.exec(trimmed);
+  if (braceAttach !== null) {
+    const lang = braceAttach[1];
+    const attributes = parseAttributes(braceAttach[2]);
+    return { lang, rawFormat: null, braced: false, run: false, render: false, attributes };
+  }
+
   const firstSpace = trimmed.search(/\s/);
   const lang = firstSpace === -1 ? trimmed : trimmed.slice(0, firstSpace);
   const attributes = firstSpace === -1 ? emptyAttributes() : parseAttributes(trimmed.slice(firstSpace));

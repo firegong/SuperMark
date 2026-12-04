@@ -91,9 +91,13 @@ declare global {
     setThemeExtension(capability: string): void;
     /** Preview typography per theme (`preview.themeStyles`). */
     setPreviewThemeStyles(styles: unknown): void;
+    setGmarkdownGuidelines(enabled: boolean): void;
     toggleEditorLivePreview(): void;
     copyPreviewHtml(): void;
     exportPdf(): void;
+    exportPng(): void;
+    exportJpg(): void;
+    exportHtml(): void;
     closeAll(): void;
   }
 }

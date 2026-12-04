@@ -277,19 +277,26 @@ function captureSnapshots(root: HTMLElement, doc: Document): void {
   if (view === null) {
     return;
   }
-  let index = 0;
   const elements = [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))];
-  for (const element of elements) {
-    const token = String(index);
-    index += 1;
-    element.setAttribute(copyTokenAttribute, token);
+  // Batch all geometry and style reads before mutating attributes to avoid layout thrashing.
+  const measured = elements.map(element => {
+    const style = view.getComputedStyle(element);
     const rect = element.getBoundingClientRect();
-    snapshots.set(token, {
-      style: view.getComputedStyle(element),
-      width: rect.width,
-      height: rect.height,
-      display: view.getComputedStyle(element).display,
-    });
+    return {
+      element,
+      snapshot: {
+        style,
+        width: rect.width,
+        height: rect.height,
+        display: style.display,
+      },
+    };
+  });
+  for (let index = 0; index < measured.length; index += 1) {
+    const token = String(index);
+    const { element, snapshot } = measured[index];
+    element.setAttribute(copyTokenAttribute, token);
+    snapshots.set(token, snapshot);
   }
 }
 

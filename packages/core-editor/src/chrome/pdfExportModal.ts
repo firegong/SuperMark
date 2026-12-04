@@ -2,6 +2,7 @@ import { createButton, createElement, setupModalTitleBar } from './utils';
 
 export type PdfPaperSize = 'a4' | 'letter';
 export type PdfOrientation = 'portrait' | 'landscape';
+export type PaginatedExportFormat = 'pdf' | 'png' | 'jpg';
 
 export interface PdfPrepareResult {
   exportId: string;
@@ -10,6 +11,7 @@ export interface PdfPrepareResult {
 }
 
 export interface PdfExportModalOptions {
+  initialFormat?: PaginatedExportFormat;
   defaultDirectory: string | null;
   defaultFileName: string;
   initialPrepare: PdfPrepareResult;
@@ -110,12 +112,20 @@ export function formatPageSelection(pages: number[]): string {
   return parts.join(', ');
 }
 
+function replaceFileExtension(fileName: string, extension: string): string {
+  const stem = fileName.replace(/\.[^.]+$/, '');
+  return `${stem.length > 0 ? stem : 'Untitled'}.${extension}`;
+}
+
 export function createPdfExportModal(options: PdfExportModalOptions): PdfExportModalController {
   let exportId = options.initialPrepare.exportId;
   let pageCount = options.initialPrepare.pageCount;
   let thumbnails: (string | null)[] = [...options.initialPrepare.thumbnails];
   let paperSize: PdfPaperSize = 'a4';
   let orientation: PdfOrientation = 'portrait';
+  let outputFormat: PaginatedExportFormat = options.initialFormat ?? 'pdf';
+  let imageScale = 2;
+  let jpegQuality = 0.9;
   let rangeMode: 'all' | 'custom' = 'all';
   let selectedPages = new Set<number>(Array.from({ length: pageCount }, (_, i) => i + 1));
   let rangeText = formatPageSelection(Array.from(selectedPages));
@@ -202,6 +212,37 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
 
   const rangeHint = createElement('div', 'markedit-pdf-option-hint', pagesSection);
 
+  // Format section (PDF vs per-page PNG / JPG)
+  const formatSection = createElement('div', 'markedit-pdf-option-group', sidebar);
+  createElement('div', 'markedit-pdf-option-title', formatSection, 'Format');
+
+  const formatRow = createElement('label', 'markedit-pdf-select-row', formatSection);
+  createElement('span', '', formatRow, 'Export as');
+  const formatSelect = createElement('select', 'markedit-pdf-select', formatRow) as HTMLSelectElement;
+  formatSelect.innerHTML = [
+    '<option value="pdf">PDF Document (.pdf)</option>',
+    '<option value="png">PNG Pages (.png)</option>',
+    '<option value="jpg">JPG Pages (.jpg)</option>',
+  ].join('');
+  formatSelect.dataset.control = 'pdf-output-format';
+
+  const scaleRow = createElement('label', 'markedit-pdf-select-row', formatSection);
+  createElement('span', '', scaleRow, 'Resolution');
+  const scaleSelect = createElement('select', 'markedit-pdf-select', scaleRow) as HTMLSelectElement;
+  scaleSelect.innerHTML = '<option value="1">1x (72 DPI)</option><option value="2">2x (144 DPI)</option><option value="3">3x (216 DPI)</option>';
+  scaleSelect.value = '2';
+
+  const qualityRow = createElement('label', 'markedit-pdf-select-row', formatSection);
+  createElement('span', '', qualityRow, 'JPEG quality');
+  const qualitySelect = createElement('select', 'markedit-pdf-select', qualityRow) as HTMLSelectElement;
+  qualitySelect.innerHTML = [
+    '<option value="1">100% (Maximum)</option>',
+    '<option value="0.9">90% (High)</option>',
+    '<option value="0.75">75% (Balanced)</option>',
+    '<option value="0.6">60% (Compact)</option>',
+  ].join('');
+  qualitySelect.value = '0.9';
+
   // Layout section (Paper Size & Orientation)
   const layoutSection = createElement('div', 'markedit-pdf-option-group', sidebar);
   createElement('div', 'markedit-pdf-option-title', layoutSection, 'Layout');
@@ -219,13 +260,14 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   // Destination info section
   const destSection = createElement('div', 'markedit-pdf-option-group', sidebar);
   createElement('div', 'markedit-pdf-option-title', destSection, 'Default Destination');
-  createElement('div', 'markedit-pdf-dest-file', destSection, options.defaultFileName);
+  const destFileEl = createElement('div', 'markedit-pdf-dest-file', destSection);
   createElement(
     'div',
     'markedit-pdf-dest-dir',
     destSection,
     options.defaultDirectory ?? 'Choose save location on export',
   );
+  const destNoteEl = createElement('div', 'markedit-pdf-option-hint', destSection);
 
   const errorBanner = createElement('div', 'markedit-pdf-modal-error', dialog);
 
@@ -315,6 +357,19 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     }
   }
 
+  formatSelect.addEventListener('change', () => {
+    outputFormat = formatSelect.value as PaginatedExportFormat;
+    render();
+  });
+
+  scaleSelect.addEventListener('change', () => {
+    imageScale = Number(scaleSelect.value);
+  });
+
+  qualitySelect.addEventListener('change', () => {
+    jpegQuality = Number(qualitySelect.value);
+  });
+
   paperSelect.addEventListener('change', () => {
     paperSize = paperSelect.value as PdfPaperSize;
     void regenerateLayout();
@@ -365,20 +420,40 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     render();
 
     try {
-      const target = await invokeTauri<string | null>('choose_pdf_path', {
+      const targetName = replaceFileExtension(options.defaultFileName, outputFormat);
+      const filterConfig: Record<PaginatedExportFormat, { filterName: string; extensions: string[] }> = {
+        pdf: { filterName: 'PDF Document', extensions: ['pdf'] },
+        png: { filterName: 'PNG Image', extensions: ['png'] },
+        jpg: { filterName: 'JPEG Image', extensions: ['jpg', 'jpeg'] },
+      };
+      const { filterName, extensions } = filterConfig[outputFormat];
+      const target = await invokeTauri<string | null>('choose_export_path', {
+        filterName,
+        extensions,
         defaultDirectory: options.defaultDirectory,
-        fileName: options.defaultFileName,
+        fileName: targetName,
       });
       if (typeof target !== 'string' || target.length === 0) {
         return;
       }
 
       const pages = Array.from(selectedPages).sort((a, b) => a - b);
-      await invokeTauri('save_pdf_pages', {
-        exportId,
-        path: target,
-        pages,
-      });
+      if (outputFormat === 'pdf') {
+        await invokeTauri('save_pdf_pages', {
+          exportId,
+          path: target,
+          pages,
+        });
+      } else {
+        await invokeTauri('save_pdf_pages_as_images', {
+          exportId,
+          path: target,
+          pages,
+          format: outputFormat,
+          scale: imageScale,
+          quality: jpegQuality,
+        });
+      }
       busy = false;
       close();
     } catch (error) {
@@ -441,6 +516,9 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     rangeHint.textContent = rangeError.length > 0 ? rangeError : 'Click pages or enter ranges like 1-3, 5.';
     rangeHint.classList.toggle('is-error', rangeError.length > 0);
     exportButton.disabled = busy || rangeError.length > 0 || selectedPages.size === 0;
+    destNoteEl.textContent = outputFormat !== 'pdf' && selectedPages.size > 1
+      ? `Multiple pages save as <name>-page-N.${outputFormat}.`
+      : '';
 
     pageGrid.querySelectorAll<HTMLButtonElement>('.markedit-pdf-page-card').forEach(card => {
       const page = Number(card.dataset.page ?? '0');
@@ -455,14 +533,21 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
 
   function render(): void {
     allRadioText.textContent = pageCount === 1 ? 'All pages (1)' : `All pages (1–${pageCount})`;
+    formatSelect.value = outputFormat;
+    scaleRow.style.display = outputFormat === 'pdf' ? 'none' : 'flex';
+    qualityRow.style.display = outputFormat === 'jpg' ? 'flex' : 'none';
     paperSelect.value = paperSize;
     orientSelect.value = orientation;
+    destFileEl.textContent = replaceFileExtension(options.defaultFileName, outputFormat);
     if (document.activeElement !== rangeInput) {
       rangeInput.value = rangeText;
     }
     rangeInput.disabled = busy;
     allRadio.disabled = busy;
     customRadio.disabled = busy;
+    formatSelect.disabled = busy;
+    scaleSelect.disabled = busy;
+    qualitySelect.disabled = busy;
     paperSelect.disabled = busy;
     orientSelect.disabled = busy;
     selectAllBtn.disabled = busy || selectedPages.size === pageCount;
@@ -471,7 +556,12 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
 
     errorBanner.textContent = errorMessage;
     errorBanner.style.display = errorMessage.length > 0 ? 'block' : 'none';
-    exportButton.textContent = busy ? 'Working...' : 'Export PDF...';
+    const labelMap: Record<PaginatedExportFormat, string> = {
+      pdf: 'Export PDF...',
+      png: 'Export PNG...',
+      jpg: 'Export JPG...',
+    };
+    exportButton.textContent = busy ? 'Working...' : labelMap[outputFormat];
 
     renderGrid();
     updateSelectionVisuals();

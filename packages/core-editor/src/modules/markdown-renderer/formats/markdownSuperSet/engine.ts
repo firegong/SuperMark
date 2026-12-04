@@ -377,6 +377,15 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
   readonly name = 'Markdown Super Set';
   readonly standard = 'super';
   private readonly blockPlugins: MarkdownBlockPlugin[] = [];
+  private gmarkdownGuidelinesEnabled = true;
+
+  setGmarkdownGuidelines(enabled: boolean): void {
+    this.gmarkdownGuidelinesEnabled = enabled;
+  }
+
+  isGmarkdownGuidelinesEnabled(): boolean {
+    return this.gmarkdownGuidelinesEnabled;
+  }
 
   registerBlockPlugin(plugin: MarkdownBlockPlugin): void {
     this.blockPlugins.push(plugin);
@@ -395,6 +404,7 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
       enableMermaid: true,
       enableCallouts: true,
       enableCodeHighlight: true,
+      enableGmarkdownGuidelines: this.gmarkdownGuidelinesEnabled,
       outputFormat: 'html',
       ...options,
     };

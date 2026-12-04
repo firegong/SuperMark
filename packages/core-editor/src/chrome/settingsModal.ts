@@ -1,8 +1,18 @@
 import { createButton, createElement, setupModalTitleBar } from './utils';
+import {
+  DEFAULT_TEXT_REPLACEMENTS,
+  formatReplacementInput,
+  parseReplacementInput,
+  parseTextReplacements,
+  serializeTextReplacements,
+  type TextReplacementCategory,
+  type TextReplacementMode,
+  type TextReplacementRule,
+} from '../modules/autoArrows';
 import { listThemeExtensions, setThemeExtension } from './themeExtensions';
 import { InvisiblesBehavior } from '../config';
 import { TabKeyBehavior } from '../modules/indentation';
-import { listMarkdownRenderers, setDiagramServer, setDiagramRendering, clearDiagramCache } from '../modules/markdown-renderer';
+import { listMarkdownRenderers, setDiagramServer, setDiagramRendering, clearDiagramCache, superMarkdownEngine } from '../modules/markdown-renderer';
 import {
   activePreviewThemeKey,
   applyPreviewThemeStyles,
@@ -67,9 +77,13 @@ export interface UserSettings {
   diagramServer: string;
   diagramRendering: 'auto' | 'local' | 'server';
   plantumlCommand: string;
+  /** OpenJDK / Java directory or executable path (`""` = auto-detect). */
+  javaHome: string;
   d2Command: string;
   /** Preview typography per theme, see previewThemeStyles.ts. */
   previewThemeStyles: PreviewThemeStyles;
+  /** Apply gMarkdown-Format caption guidelines in Markdown Super Set. */
+  gmarkdownGuidelines: boolean;
 }
 
 interface SettingsModalController {
@@ -143,8 +157,10 @@ export function normalizeUserSettings(
     diagramServer: 'https://kroki.io',
     diagramRendering: 'auto',
     plantumlCommand: 'plantuml',
+    javaHome: '',
     d2Command: 'd2',
     previewThemeStyles: {},
+    gmarkdownGuidelines: true,
   };
 
   const rawFontFamily = pickValue<string>(
@@ -226,8 +242,10 @@ export function normalizeUserSettings(
     ),
     diagramRendering: normalizeDiagramRendering(pickValue(raw, ['diagramRendering', 'preview.diagramRendering'], base.diagramRendering)),
     plantumlCommand: String(pickValue(raw, ['plantumlCommand', 'preview.plantumlCommand'], base.plantumlCommand)),
+    javaHome: String(pickValue(raw, ['javaHome', 'preview.javaHome'], base.javaHome)),
     d2Command: String(pickValue(raw, ['d2Command', 'preview.d2Command'], base.d2Command)),
     previewThemeStyles: normalizePreviewThemeStyles(pickValue<unknown>(raw, ['previewThemeStyles', 'preview.themeStyles'], base.previewThemeStyles)),
+    gmarkdownGuidelines: Boolean(pickValue(raw, ['gmarkdownGuidelines', 'preview.gmarkdownGuidelines'], base.gmarkdownGuidelines)),
   };
 }
 
@@ -788,6 +806,8 @@ export function createSettingsModal(
   /** Active shortcut recorder, cleared when the settings modal closes. */
   let endKeyboardRecording: (() => void) | undefined;
   let keyboardFilter = '';
+  let replacementFilter = '';
+  let replacementCategory: 'all' | TextReplacementCategory = 'all';
 
   async function refreshState(): Promise<void> {
     const versionAtStart = mutationVersion;
@@ -899,12 +919,24 @@ export function createSettingsModal(
       case 'smartQuotesEnabled':
         configModule?.setSmartQuotesEnabled?.({ enabled: Boolean(value) });
         break;
-      case 'autoArrows':
-        settings = { ...settings, autoArrows: Boolean(value) };
+      case 'autoArrows': {
+        const enabled = Boolean(value);
+        settings = { ...settings, autoArrows: enabled };
+        const userSettings = (window as unknown as { MarkEdit?: { userSettings?: Record<string, unknown> } }).MarkEdit?.userSettings;
+        if (userSettings !== undefined) {
+          userSettings.autoArrows = enabled;
+        }
         break;
-      case 'arrowReplacements':
-        settings = { ...settings, arrowReplacements: String(value) };
+      }
+      case 'arrowReplacements': {
+        const serialized = String(value);
+        settings = { ...settings, arrowReplacements: serialized };
+        const userSettings = (window as unknown as { MarkEdit?: { userSettings?: Record<string, unknown> } }).MarkEdit?.userSettings;
+        if (userSettings !== undefined) {
+          userSettings.arrowReplacements = serialized;
+        }
         break;
+      }
       case 'defaultLineBreak':
         configModule?.setDefaultLineBreak?.({ lineBreak: String(value) });
         break;
@@ -940,6 +972,13 @@ export function createSettingsModal(
       case 'markdownRenderer':
         window.chromeUI?.setMarkdownRenderer(String(value));
         break;
+      case 'gmarkdownGuidelines':
+        if (window.chromeUI === undefined) {
+          superMarkdownEngine.setGmarkdownGuidelines(Boolean(value));
+        } else {
+          window.chromeUI.setGmarkdownGuidelines(Boolean(value));
+        }
+        break;
       case 'diagramServer':
         if (window.chromeUI === undefined) {
           setDiagramServer(String(value));
@@ -955,6 +994,7 @@ export function createSettingsModal(
         }
         break;
       case 'plantumlCommand':
+      case 'javaHome':
       case 'd2Command':
         // Rendered results are cached by source; re-render with the new tool.
         clearDiagramCache();
@@ -993,7 +1033,11 @@ export function createSettingsModal(
     applyLocalChange('markdownRenderer', next.markdownRenderer);
     applyLocalChange('diagramServer', next.diagramServer);
     applyLocalChange('diagramRendering', next.diagramRendering);
+    applyLocalChange('plantumlCommand', next.plantumlCommand);
+    applyLocalChange('javaHome', next.javaHome);
+    applyLocalChange('d2Command', next.d2Command);
     applyLocalChange('previewThemeStyles', next.previewThemeStyles);
+    applyLocalChange('gmarkdownGuidelines', next.gmarkdownGuidelines);
     document.documentElement.dataset.appearance = next.appearance;
   }
 
@@ -1137,17 +1181,209 @@ export function createSettingsModal(
     wordsSection.appendChild(createToggle('Smart Quotes', settings.smartQuotesEnabled, value => {
       void updateSetting('smartQuotesEnabled', value);
     }));
-    wordsSection.appendChild(createToggle('Auto Arrows (-> →, => ⇒)', settings.autoArrows, value => {
+
+    renderTextReplacementsSection();
+    renderKeyboardSection();
+  }
+
+  function renderTextReplacementsSection(): void {
+    const section = createSection('Text Replacements & Shortcuts');
+    section.appendChild(createToggle('Enable Text Replacements & Shortcuts', settings.autoArrows, value => {
       void updateSetting('autoArrows', value);
     }));
-    const arrowsArea = createElement('textarea', 'markedit-chrome-settings-textarea', wordsSection) as HTMLTextAreaElement;
-    arrowsArea.value = settings.arrowReplacements;
-    arrowsArea.rows = 3;
-    arrowsArea.addEventListener('change', () => {
-      void updateSetting('arrowReplacements', arrowsArea.value);
+    createElement(
+      'p',
+      'markedit-chrome-settings-help',
+      section,
+      'Replace symbols as you type (-> →, <-> ↔, (c) ©) or expand shortcuts with Space, Tab, or Enter (/date, /todo, /note, /table). Skipped inside code blocks and HTML comments. Tokens: {{date}}, {{time}}, {{datetime}}, {{filename}}, $0 (cursor), \\n (newline).',
+    );
+
+    const toolbar = createElement('div', 'markedit-replacements-toolbar', section);
+    const search = createElement('input', 'markedit-chrome-input markedit-replacements-search') as HTMLInputElement;
+    search.type = 'search';
+    search.placeholder = 'Filter replacements and shortcuts';
+    search.value = replacementFilter;
+    search.spellcheck = false;
+    toolbar.appendChild(search);
+
+    const catSelect = createElement('select', 'markedit-chrome-input markedit-replacements-filter') as HTMLSelectElement;
+    for (const opt of [
+      { value: 'all', label: 'All' },
+      { value: 'symbols', label: 'Symbols' },
+      { value: 'snippets', label: 'Snippets' },
+      { value: 'custom', label: 'Custom' },
+    ]) {
+      const option = createElement('option', '', catSelect, opt.label) as HTMLOptionElement;
+      option.value = opt.value;
+      if (opt.value === replacementCategory) {
+        option.selected = true;
+      }
+    }
+    toolbar.appendChild(catSelect);
+
+    const table = createElement('div', 'markedit-replacements', section);
+    const header = createElement('div', 'markedit-replacements-header', table);
+    createElement('div', '', header, 'On');
+    createElement('div', '', header, 'Trigger');
+    createElement('div', '', header, 'Mode');
+    createElement('div', '', header, 'Replace With');
+    createElement('div', '', header, '');
+    const listBody = createElement('div', 'markedit-replacements-body', table);
+
+    const rules = parseTextReplacements(settings.arrowReplacements);
+    const saveRules = (nextRules: TextReplacementRule[]) => {
+      void updateSetting('arrowReplacements', serializeTextReplacements(nextRules));
+    };
+
+    const renderRows = () => {
+      listBody.replaceChildren();
+      const query = replacementFilter.trim().toLowerCase();
+      const visible = rules.filter(rule => {
+        if (replacementCategory !== 'all' && rule.category !== replacementCategory) {
+          return false;
+        }
+        if (query.length === 0) {
+          return true;
+        }
+        return rule.trigger.toLowerCase().includes(query)
+          || rule.replacement.toLowerCase().includes(query)
+          || (rule.description ?? '').toLowerCase().includes(query);
+      });
+
+      if (visible.length === 0) {
+        createElement('div', 'markedit-keybindings-empty', listBody, 'No matching shortcuts.');
+        return;
+      }
+
+      for (const rule of visible) {
+        const row = createElement('div', 'markedit-replacements-row', listBody);
+        if (rule.description !== undefined) {
+          row.title = rule.description;
+        }
+
+        const enabledBox = createElement('input', 'markedit-replacements-enabled', row) as HTMLInputElement;
+        enabledBox.type = 'checkbox';
+        enabledBox.checked = rule.enabled;
+        enabledBox.ariaLabel = `Enable ${rule.trigger}`;
+        enabledBox.addEventListener('change', () => {
+          rule.enabled = enabledBox.checked;
+          saveRules(rules);
+        });
+
+        const triggerInput = createElement('input', 'markedit-chrome-input markedit-replacements-trigger', row) as HTMLInputElement;
+        triggerInput.type = 'text';
+        triggerInput.value = rule.trigger;
+        triggerInput.spellcheck = false;
+        triggerInput.ariaLabel = 'Trigger';
+        triggerInput.addEventListener('change', () => {
+          const next = triggerInput.value.trim();
+          if (next.length === 0) {
+            triggerInput.value = rule.trigger;
+            return;
+          }
+          rule.trigger = next;
+          saveRules(rules);
+        });
+
+        const modeSelect = createElement('select', 'markedit-chrome-input markedit-replacements-mode', row) as HTMLSelectElement;
+        for (const modeOpt of [
+          { value: 'instant', label: 'Instant' },
+          { value: 'boundary', label: 'Space/Tab' },
+        ]) {
+          const option = createElement('option', '', modeSelect, modeOpt.label) as HTMLOptionElement;
+          option.value = modeOpt.value;
+          if (modeOpt.value === rule.mode) {
+            option.selected = true;
+          }
+        }
+        modeSelect.ariaLabel = `Mode for ${rule.trigger}`;
+        modeSelect.addEventListener('change', () => {
+          rule.mode = modeSelect.value as TextReplacementMode;
+          saveRules(rules);
+        });
+
+        const outputInput = createElement('input', 'markedit-chrome-input markedit-replacements-output', row) as HTMLInputElement;
+        outputInput.type = 'text';
+        outputInput.value = formatReplacementInput(rule.replacement);
+        outputInput.spellcheck = false;
+        outputInput.ariaLabel = `Replacement for ${rule.trigger}`;
+        outputInput.addEventListener('change', () => {
+          const next = parseReplacementInput(outputInput.value);
+          if (next.length === 0) {
+            outputInput.value = formatReplacementInput(rule.replacement);
+            return;
+          }
+          rule.replacement = next;
+          saveRules(rules);
+        });
+
+        const delBtn = createButton('×', () => {
+          const idx = rules.indexOf(rule);
+          if (idx !== -1) {
+            rules.splice(idx, 1);
+            saveRules(rules);
+          }
+        }, 'markedit-chrome-button markedit-keybindings-reset') as HTMLButtonElement;
+        delBtn.title = `Delete ${rule.trigger}`;
+        delBtn.ariaLabel = `Delete ${rule.trigger}`;
+        row.appendChild(delBtn);
+      }
+    };
+
+    search.addEventListener('input', () => {
+      replacementFilter = search.value;
+      renderRows();
+    });
+    catSelect.addEventListener('change', () => {
+      replacementCategory = catSelect.value as 'all' | TextReplacementCategory;
+      renderRows();
     });
 
-    renderKeyboardSection();
+    const addBar = createElement('div', 'markedit-replacements-add', section);
+    const newTrigger = createElement('input', 'markedit-chrome-input markedit-replacements-trigger', addBar) as HTMLInputElement;
+    newTrigger.type = 'text';
+    newTrigger.placeholder = 'Trigger (e.g. /sig)';
+    newTrigger.spellcheck = false;
+
+    const newMode = createElement('select', 'markedit-chrome-input markedit-replacements-mode', addBar) as HTMLSelectElement;
+    for (const modeOpt of [
+      { value: 'boundary', label: 'Space/Tab' },
+      { value: 'instant', label: 'Instant' },
+    ]) {
+      const option = createElement('option', '', newMode, modeOpt.label) as HTMLOptionElement;
+      option.value = modeOpt.value;
+    }
+
+    const newOutput = createElement('input', 'markedit-chrome-input markedit-replacements-output', addBar) as HTMLInputElement;
+    newOutput.type = 'text';
+    newOutput.placeholder = 'Replace with ({{date}}, $0, \\n)';
+    newOutput.spellcheck = false;
+
+    const addAction = () => {
+      const trigger = newTrigger.value.trim();
+      const replacement = parseReplacementInput(newOutput.value);
+      if (trigger.length === 0 || replacement.length === 0) {
+        return;
+      }
+      const nextRules = rules.filter(existing => existing.trigger !== trigger);
+      nextRules.unshift({
+        id: `custom-${Date.now()}-${trigger}`,
+        trigger,
+        replacement,
+        enabled: true,
+        mode: newMode.value as TextReplacementMode,
+        category: 'custom',
+      });
+      saveRules(nextRules);
+    };
+    addBar.appendChild(createButton('Add', addAction, 'markedit-chrome-button'));
+
+    const actions = createElement('div', 'markedit-settings-actions', section);
+    actions.appendChild(createButton('Restore Default Shortcuts', () => {
+      saveRules(DEFAULT_TEXT_REPLACEMENTS.map(rule => ({ ...rule })));
+    }, 'markedit-chrome-button'));
+
+    renderRows();
   }
 
   function renderGeneralTab(): void {
@@ -1196,14 +1432,93 @@ export function createSettingsModal(
     section.appendChild(createTextField('PlantUML Command', settings.plantumlCommand, 'plantuml or C:\\tools\\plantuml.jar', value => {
       void updateSetting('plantumlCommand', value);
     }));
+    const javaField = createTextField('OpenJDK Path (Java)', settings.javaHome, 'Auto-detect OpenJDK (JAVA_HOME / system JDKs)', value => {
+      void updateSetting('javaHome', value);
+    });
+    const javaInput = javaField.querySelector('input') as HTMLInputElement;
+    section.appendChild(javaField);
     section.appendChild(createTextField('D2 Command', settings.d2Command, 'd2', value => {
       void updateSetting('d2Command', value);
     }));
 
     const status = createElement('div', 'markedit-settings-tool-status');
+    const applyJavaHome = (nextPath: string) => {
+      javaInput.value = nextPath;
+      void updateSetting('javaHome', nextPath);
+    };
+
     const actions = createElement('div', 'markedit-settings-actions', section);
     actions.appendChild(createButton('Check Local Tools', () => { void checkLocalTools(status); }, 'markedit-chrome-button'));
+    actions.appendChild(createButton('Find OpenJDK', () => {
+      void findOpenJdkInstallations(status, applyJavaHome);
+    }, 'markedit-chrome-button'));
+    actions.appendChild(createButton('Browse OpenJDK…', () => {
+      void browseOpenJdkFolder(status, applyJavaHome);
+    }, 'markedit-chrome-button'));
     section.appendChild(status);
+  }
+
+  async function browseOpenJdkFolder(status: HTMLElement, onSelect: (path: string) => void): Promise<void> {
+    try {
+      const selected = await invokeTauri<string | null | undefined>('pick_folder');
+      if (typeof selected === 'string' && selected.trim().length > 0) {
+        onSelect(selected.trim());
+        void checkLocalTools(status);
+      }
+    } catch (error) {
+      status.textContent = `Could not browse OpenJDK folder: ${String(error)}`;
+    }
+  }
+
+  async function findOpenJdkInstallations(status: HTMLElement, onSelect: (path: string) => void): Promise<void> {
+    status.textContent = 'Searching for OpenJDK installations…';
+    try {
+      const result = await invokeTauri<{
+        javaHome: string;
+        executable: string;
+        version?: string | null;
+        source: string;
+      }[] | undefined>('find_java_installations');
+      status.replaceChildren();
+      if (result === undefined) {
+        status.textContent = 'OpenJDK discovery is only available in the desktop app.';
+        return;
+      }
+      if (result.length === 0) {
+        const emptyRow = createElement('div', 'is-missing', status);
+        emptyRow.textContent = '✗ No OpenJDK / Java installation found. Install OpenJDK (e.g. brew install openjdk) or use Browse OpenJDK….';
+        return;
+      }
+
+      for (const item of result) {
+        const row = createElement('div', 'markedit-settings-java-item is-available', status);
+        const label = createElement('span', 'markedit-settings-java-label', row);
+        const ver = item.version ?? 'OpenJDK';
+        label.textContent = `✓ ${ver} [${item.source}] — ${item.javaHome}`;
+        const useBtn = createButton(
+          settings.javaHome === item.javaHome ? 'In Use' : 'Use',
+          () => {
+            onSelect(item.javaHome);
+            void findOpenJdkInstallations(status, onSelect);
+          },
+          'markedit-chrome-button markedit-settings-java-use',
+        ) as HTMLButtonElement;
+        if (settings.javaHome === item.javaHome) {
+          useBtn.disabled = true;
+        }
+        row.appendChild(useBtn);
+      }
+
+      if (settings.javaHome.trim().length > 0) {
+        const autoBtn = createButton('Reset to Auto-detect', () => {
+          onSelect('');
+          void findOpenJdkInstallations(status, onSelect);
+        }, 'markedit-chrome-button markedit-settings-java-use');
+        status.appendChild(autoBtn);
+      }
+    } catch (error) {
+      status.textContent = `Could not search for OpenJDK: ${String(error)}`;
+    }
   }
 
   async function checkLocalTools(status: HTMLElement): Promise<void> {
@@ -1213,7 +1528,15 @@ export function createSettingsModal(
       status.replaceChildren();
       for (const tool of result ?? []) {
         const row = createElement('div', tool.available ? 'is-available' : 'is-missing', status);
-        const name = tool.tool === 'plantuml' ? 'PlantUML' : tool.tool === 'd2' ? 'D2' : tool.tool;
+        const name = tool.tool === 'java'
+          ? 'Java (OpenJDK)'
+          : tool.tool === 'plantuml'
+            ? 'PlantUML'
+            : tool.tool === 'd2'
+              ? 'D2'
+              : tool.tool === 'graphviz'
+                ? 'Graphviz'
+                : tool.tool;
         row.textContent = tool.available
           ? `✓ ${name}: ${tool.version ?? 'installed'}`
           : `✗ ${name}: ${(tool.error ?? 'not found').replace(/^(not-installed|failed):\s*/, '')}`;
@@ -1467,6 +1790,13 @@ export function createSettingsModal(
   }
 
   function renderPreviewTab(): void {
+    const guidelinesSection = createSection('Markdown Super Set');
+    guidelinesSection.appendChild(createToggle('gMarkdown Caption Guidelines', settings.gmarkdownGuidelines, value => {
+      void updateSetting('gmarkdownGuidelines', value);
+    }));
+    createElement('div', 'markedit-settings-hint', guidelinesSection,
+      'Applies gMarkdown-Format caption conventions for tables, diagrams, and figures without changing core Markdown Super Set syntax.');
+
     const options = previewStyleThemeOptions();
     const current = options.find(option => option.value === previewStyleThemeKey);
     const sampleColors = previewSampleColors(current?.colors);

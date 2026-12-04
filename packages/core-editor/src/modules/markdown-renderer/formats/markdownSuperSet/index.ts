@@ -1,4 +1,4 @@
-import type { MarkdownFormat, MarkdownRendererEngine } from '../../types';
+import type { MarkdownFormat } from '../../types';
 import { SuperMarkdownEngine } from './engine';
 import { superSetPreview } from './preview';
 
@@ -10,7 +10,7 @@ import { superSetPreview } from './preview';
  * To update or replace this parser, change only this folder: export any MarkdownRendererEngine as
  * `superMarkdownEngine` (keep the id `super`, which is what the settings save).
  */
-export const superMarkdownEngine: MarkdownRendererEngine = new SuperMarkdownEngine();
+export const superMarkdownEngine: SuperMarkdownEngine = new SuperMarkdownEngine();
 
 /** The HTML fragment, plus `@include` files and tab sets (preview.ts). */
 export const superSetFormat: MarkdownFormat = { engine: superMarkdownEngine, preview: superSetPreview };

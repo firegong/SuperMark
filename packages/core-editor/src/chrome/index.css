@@ -1374,6 +1374,82 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
   padding: 12px;
 }
 
+.markedit-replacements-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.markedit-replacements-search {
+  flex: 1;
+}
+
+.markedit-replacements-filter {
+  width: 110px;
+  flex-shrink: 0;
+}
+
+.markedit-replacements {
+  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.25));
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.markedit-replacements-header,
+.markedit-replacements-row {
+  display: grid;
+  grid-template-columns: 28px 92px 96px 1fr 28px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+}
+
+.markedit-replacements-header {
+  height: 30px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--chrome-text-secondary);
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.08));
+}
+
+.markedit-replacements-body {
+  max-height: 250px;
+  overflow-y: auto;
+}
+
+.markedit-replacements-row {
+  padding-top: 4px;
+  padding-bottom: 4px;
+  border-top: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.14));
+}
+
+.markedit-replacements-row:hover {
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.06));
+}
+
+.markedit-replacements-trigger,
+.markedit-replacements-output,
+.markedit-replacements-mode {
+  height: 26px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.markedit-replacements-trigger,
+.markedit-replacements-output {
+  font-family: var(--chrome-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+.markedit-replacements-add {
+  display: grid;
+  grid-template-columns: 110px 96px 1fr auto;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
 /* Version history modal */
 
 .markedit-chrome-versions-backdrop {
@@ -1726,6 +1802,33 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
   border-top: 1px solid var(--chrome-border);
 }
 
+.markedit-image-preview-viewport {
+  flex: 1;
+  overflow: auto;
+  padding: 20px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.markedit-image-preview-img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+  border: 1px solid var(--chrome-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  background: #ffffff;
+}
+
+.markedit-image-preview-fallback {
+  padding: 32px 24px;
+  border: 1px dashed var(--chrome-border);
+  border-radius: 6px;
+  color: var(--chrome-text-secondary);
+  font-size: 13px;
+  text-align: center;
+}
+
 /* Markdown preview */
 
 .markedit-mode-split #editor {
@@ -1806,6 +1909,11 @@ body.markedit-exporting-pdf > *:not(.markedit-pdf-export) {
   overflow: visible !important;
   z-index: auto !important;
   display: block !important;
+}
+
+.markedit-markdown-preview-pane.markedit-pdf-export.markedit-image-export {
+  width: var(--export-width, 900px) !important;
+  min-width: var(--export-width, 900px) !important;
 }
 
 .markedit-pdf-export .markedit-preview-body {
@@ -2816,6 +2924,24 @@ li.markedit-preview-task-item > p {
 
 .markedit-settings-tool-status .is-missing {
   color: #cf222e;
+}
+
+.markedit-settings-java-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.markedit-settings-java-label {
+  overflow-wrap: anywhere;
+}
+
+.markedit-settings-java-use {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  font-size: 11px;
 }
 
 /* Quick offline drawing shown while the full diagram renders. */

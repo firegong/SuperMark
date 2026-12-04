@@ -287,13 +287,18 @@ async fn view_state_changed(
 async fn diagram_render_local(lang: String, source: String) -> Result<String, String> {
     let settings = SettingsManager::new().load_user_settings();
     tauri::async_runtime::spawn_blocking(move || {
-        diagrams::render_local(&lang, &source, |tool| match tool {
-            "plantuml" => settings.plantuml_command.clone(),
-            "d2" => settings.d2_command.clone(),
-            // Graphviz is the `dot` command on PATH.
-            "graphviz" => "dot".to_string(),
-            other => other.to_string(),
-        })
+        diagrams::render_local_with_java(
+            &lang,
+            &source,
+            |tool| match tool {
+                "plantuml" => settings.plantuml_command.clone(),
+                "d2" => settings.d2_command.clone(),
+                // Graphviz is the `dot` command on PATH.
+                "graphviz" => "dot".to_string(),
+                other => other.to_string(),
+            },
+            &settings.java_home,
+        )
         .map_err(|err| err.to_bridge_string())
     })
     .await
@@ -306,13 +311,22 @@ async fn diagram_tools_status() -> Result<Vec<diagrams::ToolStatus>, String> {
     let settings = SettingsManager::new().load_user_settings();
     tauri::async_runtime::spawn_blocking(move || {
         vec![
-            diagrams::tool_status("plantuml", &settings.plantuml_command),
+            diagrams::java_tool_status(&settings.java_home),
+            diagrams::tool_status_with_java("plantuml", &settings.plantuml_command, &settings.java_home),
             diagrams::tool_status("d2", &settings.d2_command),
             diagrams::tool_status("graphviz", "dot"),
         ]
     })
     .await
     .map_err(|err| err.to_string())
+}
+
+/// Searches the system for installed OpenJDK / Java runtimes (Settings → Find OpenJDK).
+#[tauri::command]
+async fn find_java_installations() -> Result<Vec<diagrams::JavaInstallation>, String> {
+    tauri::async_runtime::spawn_blocking(diagrams::discover_java_installations)
+        .await
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -503,16 +517,25 @@ async fn settings_reset(app: AppHandle) -> Result<Value, String> {
     Ok(defaults.to_frontend_value())
 }
 
-/// Asks where to save an exported PDF. The dialog starts in the Markdown file's folder and the
-/// name defaults to the Markdown file's name; `None` means the user cancelled.
+/// Opens a native Save dialog filtered to `extensions`, starting in the Markdown file's folder
+/// and defaulting to `file_name`. Returns `None` when cancelled.
 #[tauri::command]
-async fn choose_pdf_path(
+async fn choose_export_path(
+    filter_name: String,
+    extensions: Vec<String>,
     default_directory: Option<String>,
     file_name: Option<String>,
 ) -> Result<Option<String>, String> {
+    let default_ext = extensions
+        .first()
+        .map(String::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("pdf");
+    let ext_refs: Vec<&str> = extensions.iter().map(String::as_str).collect();
+
     let mut dialog = rfd::AsyncFileDialog::new()
-        .add_filter("PDF", &["pdf"])
-        .set_file_name(file_name.unwrap_or_else(|| "Untitled.pdf".to_string()));
+        .add_filter(&filter_name, &ext_refs)
+        .set_file_name(file_name.unwrap_or_else(|| format!("Untitled.{default_ext}")));
     if let Some(directory) = default_directory {
         if !directory.is_empty() {
             let dir_path = std::path::Path::new(&directory);
@@ -527,9 +550,33 @@ async fn choose_pdf_path(
     };
     let mut path = handle.path().to_path_buf();
     if path.extension().is_none() {
-        path.set_extension("pdf");
+        path.set_extension(default_ext);
     }
     Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Writes a base64 payload (used by the canvas fallback for PNG/JPG exports) to `path`.
+#[tauri::command]
+async fn write_file_base64(path: String, data: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data.as_bytes())
+            .map_err(|error| error.to_string())?;
+        std::fs::write(&path, bytes).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Writes a UTF-8 text document (used by self-contained HTML exports) to `path`.
+#[tauri::command]
+async fn write_file_text(path: String, content: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::write(&path, content.as_bytes()).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Paginates the full document rendered in the webview into a temporary PDF and returns its page count & thumbnails.
@@ -579,7 +626,74 @@ async fn save_pdf_pages(
     .await
 }
 
-/// Releases the temporary PDF held for an export session.
+/// Writes selected pages of a prepared paginated PDF as PNG or JPG image files.
+#[tauri::command]
+async fn save_pdf_pages_as_images(
+    pdf_store: State<'_, pdf::PdfExportStore>,
+    export_id: String,
+    path: String,
+    pages: Vec<usize>,
+    format: Option<String>,
+    scale: Option<f64>,
+    quality: Option<f64>,
+) -> Result<Vec<String>, String> {
+    let parsed_format = pdf::ExportImageFormat::parse(format.as_deref())?;
+    pdf::save_pdf_pages_as_images(
+        &pdf_store,
+        &export_id,
+        std::path::Path::new(&path),
+        &pages,
+        parsed_format,
+        scale.unwrap_or(2.0),
+        quality.unwrap_or(0.9),
+    )
+    .await
+}
+
+/// Captures the full-height webview page natively for crisp continuous PNG/JPG export.
+#[tauri::command]
+async fn prepare_image_export(
+    window: WebviewWindow,
+    pdf_store: State<'_, pdf::PdfExportStore>,
+    width: usize,
+    height: usize,
+    scale: Option<f64>,
+    background: Option<String>,
+) -> Result<pdf::ImagePrepareResponse, String> {
+    pdf::prepare_webview_image(
+        &window,
+        &pdf_store,
+        width,
+        height,
+        scale.unwrap_or(2.0),
+        background.as_deref(),
+    )
+    .await
+}
+
+/// Saves a previously prepared continuous image export to `path` as PNG or JPG.
+#[tauri::command]
+async fn save_image_export(
+    pdf_store: State<'_, pdf::PdfExportStore>,
+    export_id: String,
+    path: String,
+    format: Option<String>,
+    scale: Option<f64>,
+    quality: Option<f64>,
+) -> Result<(), String> {
+    let parsed_format = pdf::ExportImageFormat::parse(format.as_deref())?;
+    pdf::save_prepared_image(
+        &pdf_store,
+        &export_id,
+        std::path::Path::new(&path),
+        parsed_format,
+        scale.unwrap_or(2.0),
+        quality.unwrap_or(0.9),
+    )
+    .await
+}
+
+/// Releases the temporary PDF or image held for an export session.
 #[tauri::command]
 async fn discard_pdf_export(
     pdf_store: State<'_, pdf::PdfExportStore>,
@@ -1582,6 +1696,9 @@ pub fn run() {
             watch_document,
             watch_preview_assets,
             read_file_base64,
+            choose_export_path,
+            write_file_base64,
+            write_file_text,
             list_folder_tree,
             list_folder_children,
             search_in_folder,
@@ -1597,6 +1714,7 @@ pub fn run() {
             git_is_repo,
             extensions_bootstrap,
             diagram_tools_status,
+            find_java_installations,
             install_extension_from_url,
             extensions_get_state,
             extensions_install,
@@ -1611,10 +1729,12 @@ pub fn run() {
             settings_update,
             settings_reset,
             settings_open_file,
-            choose_pdf_path,
             prepare_pdf_export,
             render_pdf_thumbnails,
             save_pdf_pages,
+            save_pdf_pages_as_images,
+            prepare_image_export,
+            save_image_export,
             discard_pdf_export,
             versions_list,
             versions_get_content,
