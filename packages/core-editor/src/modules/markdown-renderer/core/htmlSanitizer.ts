@@ -116,7 +116,7 @@ export function filterHtmlTag(tag: string): string | null {
  * restyling the app chrome, and engines without `@scope` ignore the block instead of leaking it.
  * The rules themselves never become visible text.
  */
-function scopedDocumentStyle(css: string): string {
+export function scopedDocumentStyle(css: string): string {
   const safe = css
     .replace(/@import[^;]*;?/gi, '')
     .replace(/expression\s*\(/gi, '')

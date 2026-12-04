@@ -1,5 +1,5 @@
 import { escapeHtml } from '../../utils';
-import { filterHtmlTag, htmlTagPattern, isSafeUrl } from '../../core/htmlSanitizer';
+import { filterHtmlTag, htmlTagPattern, isSafeUrl, scopedDocumentStyle } from '../../core/htmlSanitizer';
 import { parseAttributes, safeClassNames, sanitizeSize } from './attributes';
 import { normalizeLabel, placeholderEnd, placeholderStart, slugifyUnicode, type SuperContext } from './context';
 
@@ -372,6 +372,14 @@ function scan(text: string, state: InlineState): string {
 
         const tag = htmlTagPattern.exec(rest);
         if (tag !== null) {
+          if (tag[1] === '' && tag[2].toLowerCase() === 'style') {
+            const close = text.toLowerCase().indexOf('</style>', index + tag[0].length);
+            if (close !== -1) {
+              out += scopedDocumentStyle(text.slice(index + tag[0].length, close));
+              index = close + '</style>'.length;
+              continue;
+            }
+          }
           out += filterHtmlTag(tag[0]) ?? escapeHtml(tag[0]);
           index += tag[0].length;
           continue;
