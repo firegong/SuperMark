@@ -355,12 +355,10 @@ mod macos {
                     "letter" => (612.0, 792.0),
                     _ => (595.28, 841.89),
                 };
-                let (w, h) = if landscape {
-                    (base_h, base_w)
-                } else {
-                    (base_w, base_h)
-                };
-                let target_size = NSSize::new(w, h);
+                // Keep the paper size in portrait dimensions: AppKit rotates the page for the
+                // orientation. Swapping the size as well rotates it twice, which produced a
+                // portrait PDF with the content squeezed into the middle.
+                let target_size = NSSize::new(base_w, base_h);
                 print_info.setPaperSize(target_size);
                 print_info.setOrientation(if landscape {
                     NSPaperOrientation::Landscape
