@@ -384,7 +384,8 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
 
   private createContext(options?: SuperMarkdownOptions): SuperContext {
     const merged: SuperMarkdownOptions = {
-      enableFrontmatter: true,
+      // Front matter is metadata, not content: use its values but keep the block out of the preview.
+      enableFrontmatter: false,
       enableTables: true,
       enableTaskLists: true,
       enableStrikethrough: true,
