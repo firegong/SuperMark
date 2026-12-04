@@ -1186,6 +1186,74 @@ export function createSettingsModal(
     renderKeyboardSection();
   }
 
+  function startComboRecorder(options: {
+    button: HTMLButtonElement;
+    note: HTMLElement;
+    onCancel: () => void;
+    onClear: () => void;
+    onAssign: (combo: string) => void;
+  }): void {
+    endKeyboardRecording?.();
+    endKeyboardRecording = undefined;
+
+    const { button, note, onCancel, onClear, onAssign } = options;
+    button.textContent = 'Press keys…';
+    button.classList.add('markedit-keybindings-recording');
+    note.textContent = 'Press a key combination. Esc cancels, Backspace clears.';
+
+    const finish = () => {
+      endKeyboardRecording?.();
+      endKeyboardRecording = undefined;
+    };
+
+    const handler = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (event.key === 'Escape') {
+        finish();
+        button.classList.remove('markedit-keybindings-recording');
+        onCancel();
+        return;
+      }
+      if ((event.key === 'Backspace' || event.key === 'Delete')
+        && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+        finish();
+        button.classList.remove('markedit-keybindings-recording');
+        onClear();
+        return;
+      }
+      if (event.key === 'Control' || event.key === 'Meta' || event.key === 'Alt' || event.key === 'Shift') {
+        const held: string[] = [];
+        if (event.ctrlKey || event.metaKey) {
+          held.push(displayKeyCombo('Ctrl'));
+        }
+        if (event.altKey) {
+          held.push(displayKeyCombo('Alt'));
+        }
+        if (event.shiftKey) {
+          held.push(displayKeyCombo('Shift'));
+        }
+        button.textContent = held.length > 0 ? `${held.join('+')}+…` : 'Press keys…';
+        return;
+      }
+
+      const combo = keyComboFromEvent(event);
+      if (combo === null) {
+        note.textContent = 'Add a modifier (Ctrl/Cmd, Alt or Shift) to the shortcut.';
+        return;
+      }
+      finish();
+      button.classList.remove('markedit-keybindings-recording');
+      onAssign(combo);
+    };
+
+    endKeyboardRecording = () => {
+      window.removeEventListener('keydown', handler, true);
+    };
+    window.addEventListener('keydown', handler, true);
+  }
+
   function renderTextReplacementsSection(): void {
     const section = createSection('Text Replacements & Shortcuts');
     section.appendChild(createToggle('Enable Text Replacements & Shortcuts', settings.autoArrows, value => {
@@ -1195,7 +1263,7 @@ export function createSettingsModal(
       'p',
       'markedit-chrome-settings-help',
       section,
-      'Replace symbols as you type (-> →, <-> ↔, (c) ©) or expand shortcuts with Space, Tab, or Enter (/date, /todo, /note, /table). Skipped inside code blocks and HTML comments. Tokens: {{date}}, {{time}}, {{datetime}}, {{filename}}, $0 (cursor), \\n (newline).',
+      'Replace symbols as you type (-> →, != ≠, +- ±, ~= ≈, ... …, (c) ©), expand with Space/Tab/Enter (/date, /todo, /table, ;check, ;deg), or bind a keyboard shortcut to any symbol/snippet. Tokens: {{date}}, {{time}}, {{datetime}}, {{filename}}, $0 (cursor), \\n.',
     );
 
     const toolbar = createElement('div', 'markedit-replacements-toolbar', section);
@@ -1226,13 +1294,38 @@ export function createSettingsModal(
     createElement('div', '', header, 'On');
     createElement('div', '', header, 'Trigger');
     createElement('div', '', header, 'Mode');
+    createElement('div', '', header, 'Shortcut');
     createElement('div', '', header, 'Replace With');
     createElement('div', '', header, '');
     const listBody = createElement('div', 'markedit-replacements-body', table);
+    const note = createElement('div', 'markedit-keybindings-note', section);
 
     const rules = parseTextReplacements(settings.arrowReplacements);
     const saveRules = (nextRules: TextReplacementRule[]) => {
       void updateSetting('arrowReplacements', serializeTextReplacements(nextRules));
+    };
+
+    const assignRuleShortcut = (targetRule: TextReplacementRule, combo: string) => {
+      const normalized = normalizeKeyCombo(combo);
+      if (normalized === '') {
+        return;
+      }
+      for (const existing of rules) {
+        if (existing !== targetRule && existing.shortcut !== undefined && normalizeKeyCombo(existing.shortcut) === normalized) {
+          delete existing.shortcut;
+        }
+      }
+      targetRule.shortcut = normalized;
+      const appConflict = actionForCombo(settings.keybindings, normalized);
+      const conflictAction = appConflict === undefined
+        ? undefined
+        : KEYBINDING_ACTIONS.find(candidate => candidate.id === appConflict);
+      if (conflictAction !== undefined) {
+        note.textContent = `Note: ${displayKeyCombo(normalized)} is also used by "${conflictAction.label}".`;
+      } else {
+        note.textContent = `Shortcut ${displayKeyCombo(normalized)} assigned to ${targetRule.trigger || targetRule.replacement}.`;
+      }
+      saveRules(rules);
     };
 
     const renderRows = () => {
@@ -1247,6 +1340,7 @@ export function createSettingsModal(
         }
         return rule.trigger.toLowerCase().includes(query)
           || rule.replacement.toLowerCase().includes(query)
+          || (rule.shortcut ?? '').toLowerCase().includes(query)
           || (rule.description ?? '').toLowerCase().includes(query);
       });
 
@@ -1255,7 +1349,11 @@ export function createSettingsModal(
         return;
       }
 
+      const ruleLabel = (rule: TextReplacementRule): string =>
+        rule.trigger !== '' ? rule.trigger : (rule.shortcut ?? rule.replacement);
+
       for (const rule of visible) {
+        const label = ruleLabel(rule);
         const row = createElement('div', 'markedit-replacements-row', listBody);
         if (rule.description !== undefined) {
           row.title = rule.description;
@@ -1264,7 +1362,7 @@ export function createSettingsModal(
         const enabledBox = createElement('input', 'markedit-replacements-enabled', row) as HTMLInputElement;
         enabledBox.type = 'checkbox';
         enabledBox.checked = rule.enabled;
-        enabledBox.ariaLabel = `Enable ${rule.trigger}`;
+        enabledBox.ariaLabel = `Enable ${label}`;
         enabledBox.addEventListener('change', () => {
           rule.enabled = enabledBox.checked;
           saveRules(rules);
@@ -1273,11 +1371,12 @@ export function createSettingsModal(
         const triggerInput = createElement('input', 'markedit-chrome-input markedit-replacements-trigger', row) as HTMLInputElement;
         triggerInput.type = 'text';
         triggerInput.value = rule.trigger;
+        triggerInput.placeholder = '-';
         triggerInput.spellcheck = false;
         triggerInput.ariaLabel = 'Trigger';
         triggerInput.addEventListener('change', () => {
           const next = triggerInput.value.trim();
-          if (next.length === 0) {
+          if (next.length === 0 && (rule.shortcut === undefined || rule.shortcut.length === 0)) {
             triggerInput.value = rule.trigger;
             return;
           }
@@ -1296,17 +1395,37 @@ export function createSettingsModal(
             option.selected = true;
           }
         }
-        modeSelect.ariaLabel = `Mode for ${rule.trigger}`;
+        modeSelect.ariaLabel = `Mode for ${rule.trigger || rule.replacement}`;
         modeSelect.addEventListener('change', () => {
           rule.mode = modeSelect.value as TextReplacementMode;
           saveRules(rules);
         });
 
+        const shortcutBtn = createButton(
+          rule.shortcut !== undefined ? displayKeyCombo(rule.shortcut) : 'Set key',
+          () => {
+            startComboRecorder({
+              button: shortcutBtn,
+              note,
+              onCancel: () => renderRows(),
+              onClear: () => {
+                delete rule.shortcut;
+                saveRules(rules);
+              },
+              onAssign: combo => assignRuleShortcut(rule, combo),
+            });
+          },
+          'markedit-chrome-button markedit-replacements-hotkey',
+        ) as HTMLButtonElement;
+        shortcutBtn.title = rule.shortcut !== undefined ? `Shortcut: ${displayKeyCombo(rule.shortcut)}` : 'Click to record a shortcut key';
+        shortcutBtn.ariaLabel = `Shortcut for ${rule.trigger || rule.replacement}`;
+        row.appendChild(shortcutBtn);
+
         const outputInput = createElement('input', 'markedit-chrome-input markedit-replacements-output', row) as HTMLInputElement;
         outputInput.type = 'text';
         outputInput.value = formatReplacementInput(rule.replacement);
         outputInput.spellcheck = false;
-        outputInput.ariaLabel = `Replacement for ${rule.trigger}`;
+        outputInput.ariaLabel = `Replacement for ${rule.trigger || rule.replacement}`;
         outputInput.addEventListener('change', () => {
           const next = parseReplacementInput(outputInput.value);
           if (next.length === 0) {
@@ -1324,8 +1443,8 @@ export function createSettingsModal(
             saveRules(rules);
           }
         }, 'markedit-chrome-button markedit-keybindings-reset') as HTMLButtonElement;
-        delBtn.title = `Delete ${rule.trigger}`;
-        delBtn.ariaLabel = `Delete ${rule.trigger}`;
+        delBtn.title = `Delete ${rule.trigger || rule.replacement}`;
+        delBtn.ariaLabel = `Delete ${rule.trigger || rule.replacement}`;
         row.appendChild(delBtn);
       }
     };
@@ -1354,6 +1473,26 @@ export function createSettingsModal(
       option.value = modeOpt.value;
     }
 
+    let pendingShortcut: string | undefined;
+    const newShortcutBtn = createButton('Set key', () => {
+      startComboRecorder({
+        button: newShortcutBtn,
+        note,
+        onCancel: () => {
+          newShortcutBtn.textContent = pendingShortcut !== undefined ? displayKeyCombo(pendingShortcut) : 'Set key';
+        },
+        onClear: () => {
+          pendingShortcut = undefined;
+          newShortcutBtn.textContent = 'Set key';
+        },
+        onAssign: combo => {
+          pendingShortcut = normalizeKeyCombo(combo) || undefined;
+          newShortcutBtn.textContent = pendingShortcut !== undefined ? displayKeyCombo(pendingShortcut) : 'Set key';
+        },
+      });
+    }, 'markedit-chrome-button markedit-replacements-hotkey') as HTMLButtonElement;
+    addBar.appendChild(newShortcutBtn);
+
     const newOutput = createElement('input', 'markedit-chrome-input markedit-replacements-output', addBar) as HTMLInputElement;
     newOutput.type = 'text';
     newOutput.placeholder = 'Replace with ({{date}}, $0, \\n)';
@@ -1362,21 +1501,27 @@ export function createSettingsModal(
     const addAction = () => {
       const trigger = newTrigger.value.trim();
       const replacement = parseReplacementInput(newOutput.value);
-      if (trigger.length === 0 || replacement.length === 0) {
+      if ((trigger.length === 0 && pendingShortcut === undefined) || replacement.length === 0) {
+        note.textContent = 'Enter a replacement and either a trigger or a shortcut key.';
         return;
       }
-      const nextRules = rules.filter(existing => existing.trigger !== trigger);
+      const nextRules = rules.filter(existing =>
+        (trigger.length === 0 || existing.trigger !== trigger)
+        && (pendingShortcut === undefined || existing.shortcut !== pendingShortcut),
+      );
+      const idSuffix = trigger !== '' ? trigger : (pendingShortcut ?? 'rule');
       nextRules.unshift({
-        id: `custom-${Date.now()}-${trigger}`,
+        id: `custom-${Date.now()}-${idSuffix}`,
         trigger,
         replacement,
         enabled: true,
         mode: newMode.value as TextReplacementMode,
         category: 'custom',
+        ...(pendingShortcut !== undefined ? { shortcut: pendingShortcut } : {}),
       });
       saveRules(nextRules);
     };
-    addBar.appendChild(createButton('Add', addAction, 'markedit-chrome-button'));
+    addBar.appendChild(createButton('Add', addAction, 'markedit-chrome-button markedit-replacements-add-btn'));
 
     const actions = createElement('div', 'markedit-settings-actions', section);
     actions.appendChild(createButton('Restore Default Shortcuts', () => {
@@ -1574,11 +1719,6 @@ export function createSettingsModal(
     const table = createElement('div', 'markedit-keybindings', section);
     const note = createElement('div', 'markedit-keybindings-note', section);
 
-    function finishRecording(): void {
-      endKeyboardRecording?.();
-      endKeyboardRecording = undefined;
-    }
-
     function assignBinding(actionId: string, combo: string): void {
       const normalized = normalizeKeyCombo(combo);
       const action = KEYBINDING_ACTIONS.find(candidate => candidate.id === actionId);
@@ -1630,54 +1770,13 @@ export function createSettingsModal(
     }
 
     function startRecording(actionId: string, button: HTMLButtonElement): void {
-      finishRecording();
-      button.textContent = 'Press keys…';
-      button.classList.add('markedit-keybindings-recording');
-      note.textContent = 'Press a key combination. Esc cancels, Backspace clears.';
-
-      const handler = (event: KeyboardEvent) => {
-        event.preventDefault();
-        event.stopPropagation();
-
-        if (event.key === 'Escape') {
-          finishRecording();
-          renderRows();
-          return;
-        }
-        if ((event.key === 'Backspace' || event.key === 'Delete')
-          && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-          finishRecording();
-          clearBinding(actionId);
-          return;
-        }
-        if (event.key === 'Control' || event.key === 'Meta' || event.key === 'Alt' || event.key === 'Shift') {
-          const held: string[] = [];
-          if (event.ctrlKey || event.metaKey) {
-            held.push(displayKeyCombo('Ctrl'));
-          }
-          if (event.altKey) {
-            held.push(displayKeyCombo('Alt'));
-          }
-          if (event.shiftKey) {
-            held.push(displayKeyCombo('Shift'));
-          }
-          button.textContent = held.length > 0 ? `${held.join('+')}+…` : 'Press keys…';
-          return;
-        }
-
-        const combo = keyComboFromEvent(event);
-        if (combo === null) {
-          note.textContent = 'Add a modifier (Ctrl/Cmd, Alt or Shift) to the shortcut.';
-          return;
-        }
-        finishRecording();
-        assignBinding(actionId, combo);
-      };
-
-      endKeyboardRecording = () => {
-        window.removeEventListener('keydown', handler, true);
-      };
-      window.addEventListener('keydown', handler, true);
+      startComboRecorder({
+        button,
+        note,
+        onCancel: () => renderRows(),
+        onClear: () => clearBinding(actionId),
+        onAssign: combo => assignBinding(actionId, combo),
+      });
     }
 
     function renderRows(): void {

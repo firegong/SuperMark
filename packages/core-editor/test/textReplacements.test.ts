@@ -62,9 +62,33 @@ describe('Text Replacements & Shortcuts', () => {
     });
   });
 
-  test('converts instant arrows and chained bidirectional arrows in prose', () => {
-    typeChars('A -> B, C <-> D, E => F, G <=> H (c)');
-    expect(editor.getText()).toBe('A → B, C ↔ D, E ⇒ F, G ⇔ H ©');
+  test('converts instant arrows, math/typography symbols, and chained bidirectional arrows in prose', () => {
+    typeChars('A -> B, C <-> D, E => F, G <=> H != 0 +- 1 ~= 2 ... (c)');
+    expect(editor.getText()).toBe('A → B, C ↔ D, E ⇒ F, G ⇔ H ≠ 0 ± 1 ≈ 2 … ©');
+  });
+
+  test('expands symbol shortcodes for science, logic, and editorial marks', () => {
+    typeChars(';deg ;inf ;ref ;le ;ge ;mul ;div ;check ');
+    expect(editor.getText()).toBe('° ∞ ※ ≤ ≥ × ÷ ✓ ');
+  });
+
+  test('inserts symbols and snippets via configured keyboard shortcut combos', () => {
+    const rules = [
+      { id: 'hk-1', trigger: '', replacement: '→', enabled: true, mode: 'instant' as const, category: 'symbols' as const, shortcut: 'Alt+Shift+R' },
+      { id: 'hk-2', trigger: '/note', replacement: '> [!NOTE]\n> $0', enabled: true, mode: 'boundary' as const, category: 'snippets' as const, shortcut: 'Ctrl+Alt+N' },
+    ];
+    (window as unknown as { MarkEdit: { userSettings: Record<string, unknown> } }).MarkEdit.userSettings.arrowReplacements = serializeTextReplacements(rules);
+
+    const arrowEvent = new KeyboardEvent('keydown', { key: 'R', altKey: true, shiftKey: true, bubbles: true, cancelable: true });
+    window.editor.contentDOM.dispatchEvent(arrowEvent);
+    expect(editor.getText()).toBe('→');
+
+    editor.setUp('Prefix ', [autoArrowsHandler]);
+    window.editor.dispatch({ selection: EditorSelection.cursor(7) });
+    const noteEvent = new KeyboardEvent('keydown', { key: 'n', ctrlKey: true, altKey: true, bubbles: true, cancelable: true });
+    window.editor.contentDOM.dispatchEvent(noteEvent);
+    expect(editor.getText()).toBe('Prefix > [!NOTE]\n> ');
+    expect(window.editor.state.selection.main.head).toBe('Prefix > [!NOTE]\n> '.length);
   });
 
   test('skips replacements inside inline code, fenced code blocks, and HTML comments', () => {

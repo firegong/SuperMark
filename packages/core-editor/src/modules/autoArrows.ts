@@ -1,8 +1,9 @@
-import { EditorSelection, EditorState, type Text } from '@codemirror/state';
+import { EditorSelection, EditorState, Prec, type Extension, type Text } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
-import type { EditorView } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import { getDocumentPath } from '../common/documentPath';
+import { keyComboFromEvent, normalizeKeyCombo } from '../chrome/keybindings';
 
 export type TextReplacementMode = 'instant' | 'boundary';
 export type TextReplacementCategory = 'symbols' | 'snippets' | 'custom';
@@ -14,11 +15,13 @@ export interface TextReplacementRule {
   enabled: boolean;
   mode: TextReplacementMode;
   category: TextReplacementCategory;
+  /** Optional normalized key combination (e.g. `Alt+Shift+R`, `Ctrl+Alt+D`). */
+  shortcut?: string;
   description?: string;
 }
 
 export const DEFAULT_TEXT_REPLACEMENTS: readonly TextReplacementRule[] = [
-  // Smart arrows & symbols (instant outside code/comments)
+  // Smart arrows & directional symbols
   { id: 'arrow-right', trigger: '->', replacement: '→', enabled: true, mode: 'instant', category: 'symbols', description: 'Right arrow' },
   { id: 'arrow-left', trigger: '<-', replacement: '←', enabled: true, mode: 'instant', category: 'symbols', description: 'Left arrow' },
   { id: 'arrow-both', trigger: '<->', replacement: '↔', enabled: true, mode: 'instant', category: 'symbols', description: 'Left-right arrow' },
@@ -26,14 +29,37 @@ export const DEFAULT_TEXT_REPLACEMENTS: readonly TextReplacementRule[] = [
   { id: 'darrow-both', trigger: '<=>', replacement: '⇔', enabled: true, mode: 'instant', category: 'symbols', description: 'Double equivalence arrow' },
   { id: 'long-arrow-right', trigger: '-->', replacement: '⟶', enabled: true, mode: 'instant', category: 'symbols', description: 'Long right arrow' },
   { id: 'long-arrow-left', trigger: '<--', replacement: '⟵', enabled: true, mode: 'instant', category: 'symbols', description: 'Long left arrow' },
+  { id: 'arrow-up', trigger: ';up', replacement: '↑', enabled: true, mode: 'boundary', category: 'symbols', description: 'Up arrow' },
+  { id: 'arrow-down', trigger: ';down', replacement: '↓', enabled: true, mode: 'boundary', category: 'symbols', description: 'Down arrow' },
+
+  // Math, logic & science symbols (code blocks & URLs are automatically skipped)
+  { id: 'math-neq', trigger: '!=', replacement: '≠', enabled: true, mode: 'instant', category: 'symbols', description: 'Not equal' },
+  { id: 'math-pm', trigger: '+-', replacement: '±', enabled: true, mode: 'instant', category: 'symbols', description: 'Plus-minus' },
+  { id: 'math-approx', trigger: '~=', replacement: '≈', enabled: true, mode: 'instant', category: 'symbols', description: 'Approximately equal' },
+  { id: 'math-le', trigger: ';le', replacement: '≤', enabled: true, mode: 'boundary', category: 'symbols', description: 'Less than or equal' },
+  { id: 'math-ge', trigger: ';ge', replacement: '≥', enabled: true, mode: 'boundary', category: 'symbols', description: 'Greater than or equal' },
+  { id: 'math-mul', trigger: ';mul', replacement: '×', enabled: true, mode: 'boundary', category: 'symbols', description: 'Multiplication sign' },
+  { id: 'math-div', trigger: ';div', replacement: '÷', enabled: true, mode: 'boundary', category: 'symbols', description: 'Division sign' },
+  { id: 'math-inf', trigger: ';inf', replacement: '∞', enabled: true, mode: 'boundary', category: 'symbols', description: 'Infinity' },
+  { id: 'math-deg', trigger: ';deg', replacement: '°', enabled: true, mode: 'boundary', category: 'symbols', description: 'Degree sign' },
+  { id: 'math-sqrt', trigger: ';sqrt', replacement: '√', enabled: true, mode: 'boundary', category: 'symbols', description: 'Square root' },
+  { id: 'math-sum', trigger: ';sum', replacement: '∑', enabled: true, mode: 'boundary', category: 'symbols', description: 'Summation' },
+
+  // Typography & editorial symbols
+  { id: 'typo-ellipsis', trigger: '...', replacement: '…', enabled: true, mode: 'instant', category: 'symbols', description: 'Ellipsis' },
   { id: 'sym-copyright', trigger: '(c)', replacement: '©', enabled: true, mode: 'instant', category: 'symbols', description: 'Copyright' },
   { id: 'sym-registered', trigger: '(r)', replacement: '®', enabled: true, mode: 'instant', category: 'symbols', description: 'Registered trademark' },
   { id: 'sym-trademark', trigger: '(tm)', replacement: '™', enabled: true, mode: 'instant', category: 'symbols', description: 'Trademark' },
-  { id: 'math-neq', trigger: '!=', replacement: '≠', enabled: false, mode: 'instant', category: 'symbols', description: 'Not equal' },
-  { id: 'math-pm', trigger: '+-', replacement: '±', enabled: false, mode: 'instant', category: 'symbols', description: 'Plus-minus' },
-  { id: 'typo-emdash', trigger: '--', replacement: '–', enabled: false, mode: 'boundary', category: 'symbols', description: 'En dash (Space/Tab)' },
+  { id: 'sym-check', trigger: ';check', replacement: '✓', enabled: true, mode: 'boundary', category: 'symbols', description: 'Check mark' },
+  { id: 'sym-cross', trigger: ';x', replacement: '✗', enabled: true, mode: 'boundary', category: 'symbols', description: 'Cross mark' },
+  { id: 'sym-star', trigger: ';star', replacement: '★', enabled: true, mode: 'boundary', category: 'symbols', description: 'Star' },
+  { id: 'sym-bullet', trigger: ';bul', replacement: '•', enabled: true, mode: 'boundary', category: 'symbols', description: 'Bullet point' },
+  { id: 'sym-ref', trigger: ';ref', replacement: '※', enabled: true, mode: 'boundary', category: 'symbols', description: 'Reference mark' },
+  { id: 'sym-sec', trigger: ';sec', replacement: '§', enabled: true, mode: 'boundary', category: 'symbols', description: 'Section sign' },
+  { id: 'sym-warn', trigger: ';warn', replacement: '⚠', enabled: true, mode: 'boundary', category: 'symbols', description: 'Warning sign' },
+  { id: 'typo-endash', trigger: '--', replacement: '–', enabled: false, mode: 'boundary', category: 'symbols', description: 'En dash (Space/Tab)' },
 
-  // Writing snippets & dynamic shortcodes (boundary: Space / Tab / Enter)
+  // Writing snippets & dynamic shortcodes (boundary: Space / Tab / Enter, or assigned hotkey)
   { id: 'snip-date', trigger: '/date', replacement: '{{date}}', enabled: true, mode: 'boundary', category: 'snippets', description: 'Today (YYYY-MM-DD)' },
   { id: 'snip-time', trigger: '/time', replacement: '{{time}}', enabled: true, mode: 'boundary', category: 'snippets', description: 'Current time (HH:MM)' },
   { id: 'snip-datetime', trigger: '/dt', replacement: '{{datetime}}', enabled: true, mode: 'boundary', category: 'snippets', description: 'Date & time' },
@@ -46,10 +72,6 @@ export const DEFAULT_TEXT_REPLACEMENTS: readonly TextReplacementRule[] = [
   { id: 'snip-mermaid', trigger: '/mermaid', replacement: '```mermaid\ngraph TD;\n  $0A --> B;\n```', enabled: true, mode: 'boundary', category: 'snippets', description: 'Mermaid diagram' },
   { id: 'snip-puml', trigger: '/puml', replacement: '```plantuml\n@startuml\n$0\n@enduml\n```', enabled: true, mode: 'boundary', category: 'snippets', description: 'PlantUML diagram' },
   { id: 'snip-fig', trigger: '/fig', replacement: '![그림 제목]($0){caption=""}', enabled: true, mode: 'boundary', category: 'snippets', description: 'gMarkdown figure' },
-  { id: 'sym-check', trigger: ';check', replacement: '✓', enabled: true, mode: 'boundary', category: 'symbols', description: 'Check mark' },
-  { id: 'sym-cross', trigger: ';x', replacement: '✗', enabled: true, mode: 'boundary', category: 'symbols', description: 'Cross mark' },
-  { id: 'sym-star', trigger: ';star', replacement: '★', enabled: true, mode: 'boundary', category: 'symbols', description: 'Star' },
-  { id: 'sym-bullet', trigger: ';bul', replacement: '•', enabled: true, mode: 'boundary', category: 'symbols', description: 'Bullet point' },
 ];
 
 const EXCLUDED_SYNTAX_NODES = new Set([
@@ -74,6 +96,14 @@ function isLegacyDefaultObject(obj: Record<string, unknown>): boolean {
   return keys.length === 2 && obj['->'] === '→' && obj['=>'] === '⇒';
 }
 
+function normalizeShortcut(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    return undefined;
+  }
+  const normalized = normalizeKeyCombo(value);
+  return normalized.length > 0 ? normalized : undefined;
+}
+
 function normalizeRule(candidate: unknown, index: number): TextReplacementRule | null {
   if (typeof candidate !== 'object' || candidate === null) {
     return null;
@@ -81,26 +111,33 @@ function normalizeRule(candidate: unknown, index: number): TextReplacementRule |
   const obj = candidate as Record<string, unknown>;
   const trigger = typeof obj.trigger === 'string' ? obj.trigger : '';
   const replacement = typeof obj.replacement === 'string' ? obj.replacement : '';
-  if (trigger.length === 0 || replacement.length === 0) {
+  const shortcut = normalizeShortcut(obj.shortcut);
+  if ((trigger.length === 0 && shortcut === undefined) || replacement.length === 0) {
     return null;
   }
   const mode: TextReplacementMode = obj.mode === 'instant' || obj.mode === 'boundary'
     ? obj.mode
-    : trigger.length <= 4 && !trigger.startsWith('/') && !trigger.startsWith(';')
+    : trigger.length > 0 && trigger.length <= 4 && !trigger.startsWith('/') && !trigger.startsWith(';')
       ? 'instant'
       : 'boundary';
   const category: TextReplacementCategory = obj.category === 'symbols' || obj.category === 'snippets' || obj.category === 'custom'
     ? obj.category
     : 'custom';
-  return {
-    id: typeof obj.id === 'string' && obj.id.length > 0 ? obj.id : `rule-${index}-${trigger}`,
+  const rule: TextReplacementRule = {
+    id: typeof obj.id === 'string' && obj.id.length > 0 ? obj.id : `rule-${index}-${trigger || shortcut}`,
     trigger,
     replacement,
     enabled: typeof obj.enabled === 'boolean' ? obj.enabled : true,
     mode,
     category,
-    description: typeof obj.description === 'string' ? obj.description : undefined,
   };
+  if (shortcut !== undefined) {
+    rule.shortcut = shortcut;
+  }
+  if (typeof obj.description === 'string' && obj.description.length > 0) {
+    rule.description = obj.description;
+  }
+  return rule;
 }
 
 /**
@@ -272,7 +309,7 @@ interface InstantMatch {
 }
 
 function buildInstantMatchers(rules: readonly TextReplacementRule[]): InstantMatch[] {
-  const instant = rules.filter(rule => rule.enabled && rule.mode === 'instant');
+  const instant = rules.filter(rule => rule.enabled && rule.mode === 'instant' && rule.trigger.length > 0);
   const matchers: InstantMatch[] = [];
   const seen = new Set<string>();
 
@@ -303,7 +340,7 @@ function findBoundaryMatch(
   rules: readonly TextReplacementRule[],
 ): { from: number; rule: TextReplacementRule } | null {
   const boundary = rules
-    .filter(rule => rule.enabled && rule.mode === 'boundary')
+    .filter(rule => rule.enabled && rule.mode === 'boundary' && rule.trigger.length > 0)
     .sort((a, b) => b.trigger.length - a.trigger.length);
 
   for (const rule of boundary) {
@@ -323,6 +360,27 @@ function findBoundaryMatch(
     return { from: start, rule };
   }
   return null;
+}
+
+/** Inserts an expanded symbol/snippet template at the current selection (supporting `$0` cursor). */
+export function insertReplacementAtSelection(view: EditorView, template: string): boolean {
+  const range = view.state.selection.main;
+  const expanded = expandDynamicTokens(template);
+  const cursor = range.from + (expanded.cursorOffset ?? expanded.text.length);
+  view.dispatch({
+    changes: { from: range.from, to: range.to, insert: expanded.text },
+    selection: EditorSelection.cursor(cursor),
+  });
+  return true;
+}
+
+/** Finds an enabled replacement rule bound to a keyboard shortcut event. */
+export function findShortcutRule(rules: readonly TextReplacementRule[], event: KeyboardEvent): TextReplacementRule | undefined {
+  const combo = keyComboFromEvent(event);
+  if (combo === null) {
+    return undefined;
+  }
+  return rules.find(rule => rule.enabled && rule.shortcut !== undefined && normalizeKeyCombo(rule.shortcut) === combo);
 }
 
 /** Expands a boundary shortcut (`/date`, `/table`, etc.) when Tab is pressed immediately after it. */
@@ -353,7 +411,7 @@ export function tryExpandReplacementOnTab(view: EditorView): boolean {
   return true;
 }
 
-export const autoArrowsHandler = EditorState.transactionFilter.of(transaction => {
+const autoReplaceFilter = EditorState.transactionFilter.of(transaction => {
   if (!isEnabled()) {
     return transaction;
   }
@@ -431,3 +489,23 @@ export const autoArrowsHandler = EditorState.transactionFilter.of(transaction =>
 
   return transaction;
 });
+
+const symbolShortcutHandler = Prec.high(EditorView.domEventHandlers({
+  keydown(event, view) {
+    if (!isEnabled()) {
+      return false;
+    }
+    const rule = findShortcutRule(getActiveRules(), event);
+    if (rule === undefined) {
+      return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    return insertReplacementAtSelection(view, rule.replacement);
+  },
+}));
+
+export const autoArrowsHandler: Extension = [
+  autoReplaceFilter,
+  symbolShortcutHandler,
+];

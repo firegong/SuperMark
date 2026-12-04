@@ -1398,7 +1398,7 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
 .markedit-replacements-header,
 .markedit-replacements-row {
   display: grid;
-  grid-template-columns: 28px 92px 96px 1fr 28px;
+  grid-template-columns: 28px 80px 88px 110px 1fr 28px;
   align-items: center;
   gap: 6px;
   padding: 0 10px;
@@ -1431,10 +1431,16 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
 
 .markedit-replacements-trigger,
 .markedit-replacements-output,
-.markedit-replacements-mode {
+.markedit-replacements-mode,
+.markedit-replacements-hotkey {
   height: 26px;
   padding: 2px 6px;
   font-size: 12px;
+}
+
+.markedit-replacements-hotkey {
+  justify-content: center;
+  font-family: var(--chrome-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 
 .markedit-replacements-trigger,
@@ -1444,7 +1450,7 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
 
 .markedit-replacements-add {
   display: grid;
-  grid-template-columns: 110px 96px 1fr auto;
+  grid-template-columns: 90px 88px 110px 1fr auto;
   align-items: center;
   gap: 6px;
   margin-top: 8px;
