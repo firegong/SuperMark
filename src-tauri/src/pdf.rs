@@ -1,9 +1,10 @@
-//! Paginated PDF export with page thumbnails and per-page selection.
+//! Document export backend: paginated PDF, multi-page or continuous PNG/JPG images.
 //!
-//! Instead of capturing the scrolled viewport or a single unpaginated strip, the frontend lays the
-//! full document out and the backend asks the platform webview to paginate it into a PDF
-//! (`NSPrintOperation` on macOS, `PrintToPdf` on Windows). The user can preview pages, choose a
-//! page range, and save the selected pages directly to the Markdown file's directory.
+//! Instead of capturing only the visible viewport or relying on brittle SVG `<foreignObject>`
+//! serialization, the frontend lays the full document out as an unclipped flow page and the host
+//! captures vector PDFs natively (`NSPrintOperation` / `WKPDFConfiguration` on macOS, `PrintToPdf`
+//! on Windows). On macOS, CoreGraphics rasterizes those vector PDFs into crisp PNG or JPEG files
+//! cleanly at high DPI without blocking IPC with multi-megabyte base64 font payloads.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 static NEXT_EXPORT_ID: AtomicU64 = AtomicU64::new(1);
+
+const MAX_IMAGE_SIDE_PX: usize = 16_384;
+const MAX_IMAGE_AREA_PX: usize = 64_000_000;
+const INITIAL_PDF_THUMBNAILS: usize = 12;
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,37 +25,105 @@ pub struct PdfPrepareResponse {
     pub thumbnails: Vec<Option<String>>,
 }
 
-struct TempPdfEntry {
-    path: PathBuf,
-    page_count: usize,
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImagePrepareResponse {
+    pub supported: bool,
+    pub export_id: String,
+    pub width: usize,
+    pub height: usize,
+    pub pixel_width: usize,
+    pub pixel_height: usize,
+    pub effective_scale: f64,
+    pub preview_data_url: Option<String>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExportImageFormat {
+    Png,
+    Jpg,
+}
+
+impl ExportImageFormat {
+    pub fn parse(raw: Option<&str>) -> Result<Self, String> {
+        match raw.unwrap_or("png").to_ascii_lowercase().as_str() {
+            "png" => Ok(Self::Png),
+            "jpg" | "jpeg" => Ok(Self::Jpg),
+            other => Err(format!("Unsupported image format: {other}")),
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpg => "jpg",
+        }
+    }
+}
+
+enum ExportEntry {
+    PaginatedPdfFile {
+        path: PathBuf,
+        page_count: usize,
+    },
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    VectorPdfMemory {
+        pdf_bytes: Vec<u8>,
+        width: usize,
+        height: usize,
+        background: [f64; 3],
+    },
+}
+
 pub struct PdfExportStore {
-    entries: Mutex<HashMap<String, TempPdfEntry>>,
+    entries: Mutex<HashMap<String, ExportEntry>>,
+}
+
+impl Default for PdfExportStore {
+    fn default() -> Self {
+        cleanup_stale_temp_pdfs();
+        Self {
+            entries: Mutex::new(HashMap::new()),
+        }
+    }
 }
 
 impl PdfExportStore {
-    fn insert(&self, path: PathBuf, page_count: usize) -> String {
+    fn insert_entry(&self, entry: ExportEntry) -> String {
         let id = NEXT_EXPORT_ID.fetch_add(1, Ordering::Relaxed);
-        let export_id = format!("pdf-{id}-{}", std::process::id());
+        let export_id = format!("export-{id}-{}", std::process::id());
         if let Ok(mut guard) = self.entries.lock() {
-            guard.insert(export_id.clone(), TempPdfEntry { path, page_count });
+            guard.insert(export_id.clone(), entry);
         }
         export_id
     }
 
-    fn get(&self, export_id: &str) -> Option<(PathBuf, usize)> {
+    fn get_pdf_file(&self, export_id: &str) -> Option<(PathBuf, usize)> {
         let guard = self.entries.lock().ok()?;
-        guard
-            .get(export_id)
-            .map(|entry| (entry.path.clone(), entry.page_count))
+        match guard.get(export_id)? {
+            ExportEntry::PaginatedPdfFile { path, page_count } => Some((path.clone(), *page_count)),
+            ExportEntry::VectorPdfMemory { .. } => None,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn get_memory_pdf(&self, export_id: &str) -> Option<(Vec<u8>, usize, usize, [f64; 3])> {
+        let guard = self.entries.lock().ok()?;
+        match guard.get(export_id)? {
+            ExportEntry::VectorPdfMemory {
+                pdf_bytes,
+                width,
+                height,
+                background,
+            } => Some((pdf_bytes.clone(), *width, *height, *background)),
+            ExportEntry::PaginatedPdfFile { .. } => None,
+        }
     }
 
     pub fn discard(&self, export_id: &str) {
         if let Ok(mut guard) = self.entries.lock() {
-            if let Some(entry) = guard.remove(export_id) {
-                let _ = std::fs::remove_file(entry.path);
+            if let Some(ExportEntry::PaginatedPdfFile { path, .. }) = guard.remove(export_id) {
+                let _ = std::fs::remove_file(path);
             }
         }
     }
@@ -60,7 +133,34 @@ impl Drop for PdfExportStore {
     fn drop(&mut self) {
         if let Ok(mut guard) = self.entries.lock() {
             for (_, entry) in guard.drain() {
-                let _ = std::fs::remove_file(entry.path);
+                if let ExportEntry::PaginatedPdfFile { path, .. } = entry {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+    }
+}
+
+/// Best-effort cleanup of orphaned temp PDFs older than 2 hours left behind by crashed sessions.
+fn cleanup_stale_temp_pdfs() {
+    let max_age = std::time::Duration::from_secs(2 * 60 * 60);
+    let now = std::time::SystemTime::now();
+    let Ok(read_dir) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in read_dir.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !name_str.starts_with("supermark-pdf-") || !name_str.ends_with(".pdf") {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            if let Ok(modified) = meta.modified() {
+                if now.duration_since(modified).is_ok_and(|age| age > max_age) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
             }
         }
     }
@@ -95,6 +195,86 @@ fn is_all_pages(pages: &[usize], page_count: usize) -> bool {
     pages.len() == page_count && pages.iter().enumerate().all(|(idx, &p)| p == idx + 1)
 }
 
+/// Computes pixel dimensions clamped safely within GPU/CoreGraphics bitmap limits.
+fn clamped_image_dimensions(width: usize, height: usize, requested_scale: f64) -> (usize, usize, f64) {
+    let w = width.max(1) as f64;
+    let h = height.max(1) as f64;
+    let max_scale_side = (MAX_IMAGE_SIDE_PX as f64 / w).min(MAX_IMAGE_SIDE_PX as f64 / h);
+    let max_scale_area = (MAX_IMAGE_AREA_PX as f64 / (w * h)).sqrt();
+    let effective = requested_scale
+        .clamp(0.25, 4.0)
+        .min(max_scale_side)
+        .min(max_scale_area)
+        .max(0.1);
+    let px_w = (w * effective).round().max(1.0) as usize;
+    let px_h = (h * effective).round().max(1.0) as usize;
+    (px_w, px_h, effective)
+}
+
+/// Parses `#rrggbb`, `#rgb`, or `rgb(r, g, b)` / `rgba(r, g, b, a)` into normalized RGB `[0.0..1.0]`.
+#[cfg(any(target_os = "macos", test))]
+fn parse_css_color_rgb(css: Option<&str>) -> [f64; 3] {
+    let Some(raw) = css.map(str::trim).filter(|s| !s.is_empty()) else {
+        return [1.0, 1.0, 1.0];
+    };
+    if let Some(hex) = raw.strip_prefix('#') {
+        if hex.len() == 6 {
+            if let (Ok(r), Ok(g), Ok(b)) = (
+                u8::from_str_radix(&hex[0..2], 16),
+                u8::from_str_radix(&hex[2..4], 16),
+                u8::from_str_radix(&hex[4..6], 16),
+            ) {
+                return [r as f64 / 255.0, g as f64 / 255.0, b as f64 / 255.0];
+            }
+        } else if hex.len() == 3 {
+            let mut chars = hex.chars();
+            if let (Some(r), Some(g), Some(b)) = (chars.next(), chars.next(), chars.next()) {
+                let expand = |c: char| u8::from_str_radix(&format!("{c}{c}"), 16).ok();
+                if let (Some(rv), Some(gv), Some(bv)) = (expand(r), expand(g), expand(b)) {
+                    return [rv as f64 / 255.0, gv as f64 / 255.0, bv as f64 / 255.0];
+                }
+            }
+        }
+    }
+    if let Some(inner) = raw
+        .strip_prefix("rgba(")
+        .or_else(|| raw.strip_prefix("rgb("))
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        let nums: Vec<f64> = inner
+            .split(',')
+            .filter_map(|part| part.trim().parse::<f64>().ok())
+            .collect();
+        if nums.len() >= 3 {
+            // Treat fully transparent rgba(..., 0) as white paper background.
+            if nums.len() >= 4 && nums[3] <= 0.01 {
+                return [1.0, 1.0, 1.0];
+            }
+            return [
+                (nums[0] / 255.0).clamp(0.0, 1.0),
+                (nums[1] / 255.0).clamp(0.0, 1.0),
+                (nums[2] / 255.0).clamp(0.0, 1.0),
+            ];
+        }
+    }
+    [1.0, 1.0, 1.0]
+}
+
+fn paginated_image_output_path(base_path: &Path, page_num: usize, total_selected: usize, ext: &str) -> PathBuf {
+    if total_selected <= 1 {
+        let mut single = base_path.to_path_buf();
+        single.set_extension(ext);
+        return single;
+    }
+    let parent = base_path.parent().unwrap_or_else(|| Path::new(""));
+    let stem = base_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Untitled");
+    parent.join(format!("{stem}-page-{page_num}.{ext}"))
+}
+
 /// Paginates the webview's current document into a temporary PDF and returns its page count and thumbnails.
 pub async fn prepare_webview_pdf(
     window: &tauri::WebviewWindow,
@@ -113,12 +293,15 @@ pub async fn prepare_webview_pdf(
         generate_paginated_pdf_macos(window, &temp_path, &paper, &orient).await?;
         let pdf_path = temp_path.clone();
         let (page_count, thumbnails) = tauri::async_runtime::spawn_blocking(move || {
-            inspect_and_render_thumbnails_macos(&pdf_path, 1, 40)
+            inspect_and_render_thumbnails_macos(&pdf_path, 1, INITIAL_PDF_THUMBNAILS)
         })
         .await
         .map_err(|e| e.to_string())??;
 
-        let export_id = store.insert(temp_path, page_count);
+        let export_id = store.insert_entry(ExportEntry::PaginatedPdfFile {
+            path: temp_path,
+            page_count,
+        });
         Ok(PdfPrepareResponse {
             export_id,
             page_count,
@@ -132,7 +315,10 @@ pub async fn prepare_webview_pdf(
         export_webview_pdf(window, &temp_path).await?;
         let bytes = std::fs::read(&temp_path).map_err(|e| e.to_string())?;
         let page_count = count_pdf_pages_fallback(&bytes).max(1);
-        let export_id = store.insert(temp_path, page_count);
+        let export_id = store.insert_entry(ExportEntry::PaginatedPdfFile {
+            path: temp_path,
+            page_count,
+        });
         Ok(PdfPrepareResponse {
             export_id,
             page_count,
@@ -155,8 +341,8 @@ pub async fn render_pdf_thumbnails(
     count: usize,
 ) -> Result<Vec<Option<String>>, String> {
     let (path, page_count) = store
-        .get(export_id)
-        .ok_or_else(|| "PDF export session expired. Please try again.".to_string())?;
+        .get_pdf_file(export_id)
+        .ok_or_else(|| "Export session expired. Please try again.".to_string())?;
     if start_page == 0 || start_page > page_count || count == 0 {
         return Ok(Vec::new());
     }
@@ -189,8 +375,8 @@ pub async fn save_selected_pdf_pages(
     pages: &[usize],
 ) -> Result<(), String> {
     let (src_path, page_count) = store
-        .get(export_id)
-        .ok_or_else(|| "PDF export session expired. Please try again.".to_string())?;
+        .get_pdf_file(export_id)
+        .ok_or_else(|| "Export session expired. Please try again.".to_string())?;
     let selected = normalize_selected_pages(pages, page_count)?;
 
     if is_all_pages(&selected, page_count) {
@@ -226,6 +412,128 @@ pub async fn save_selected_pdf_pages(
     {
         let _ = (window, dest_path, &selected);
         Err("Selecting PDF pages is not supported on this platform".to_string())
+    }
+}
+
+/// Renders selected pages of an already-paginated PDF to PNG or JPEG image files.
+pub async fn save_pdf_pages_as_images(
+    store: &PdfExportStore,
+    export_id: &str,
+    dest_path: &Path,
+    pages: &[usize],
+    format: ExportImageFormat,
+    scale: f64,
+    quality: f64,
+) -> Result<Vec<String>, String> {
+    let (src_path, page_count) = store
+        .get_pdf_file(export_id)
+        .ok_or_else(|| "Export session expired. Please try again.".to_string())?;
+    let selected = normalize_selected_pages(pages, page_count)?;
+
+    #[cfg(target_os = "macos")]
+    {
+        let dest = dest_path.to_path_buf();
+        tauri::async_runtime::spawn_blocking(move || {
+            render_pdf_pages_to_images_macos(&src_path, &dest, &selected, format, scale, quality)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (src_path, dest_path, &selected, format, scale, quality);
+        Err("Paginated image export is currently supported on macOS only.".to_string())
+    }
+}
+
+/// Captures the laid-out full-height webview page natively as vector PDF bytes for crisp PNG/JPG export.
+pub async fn prepare_webview_image(
+    window: &tauri::WebviewWindow,
+    store: &PdfExportStore,
+    width: usize,
+    height: usize,
+    scale: f64,
+    background: Option<&str>,
+) -> Result<ImagePrepareResponse, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let bg_rgb = parse_css_color_rgb(background);
+        let safe_w = width.max(1);
+        let safe_h = height.max(1);
+        let pdf_bytes = capture_webview_vector_pdf_macos(window, safe_w as f64, safe_h as f64).await?;
+        let (px_w, px_h, effective_scale) = clamped_image_dimensions(safe_w, safe_h, scale);
+
+        let bytes_for_thumb = pdf_bytes.clone();
+        let preview_data_url = tauri::async_runtime::spawn_blocking(move || {
+            render_memory_pdf_thumbnail_macos(&bytes_for_thumb, 480, bg_rgb)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let export_id = store.insert_entry(ExportEntry::VectorPdfMemory {
+            pdf_bytes,
+            width: safe_w,
+            height: safe_h,
+            background: bg_rgb,
+        });
+
+        Ok(ImagePrepareResponse {
+            supported: true,
+            export_id,
+            width: safe_w,
+            height: safe_h,
+            pixel_width: px_w,
+            pixel_height: px_h,
+            effective_scale,
+            preview_data_url,
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, store, background);
+        let (px_w, px_h, effective_scale) = clamped_image_dimensions(width, height, scale);
+        Ok(ImagePrepareResponse {
+            supported: false,
+            export_id: String::new(),
+            width: width.max(1),
+            height: height.max(1),
+            pixel_width: px_w,
+            pixel_height: px_h,
+            effective_scale,
+            preview_data_url: None,
+        })
+    }
+}
+
+/// Saves a previously prepared continuous image export to `dest_path` at the requested format, scale, and quality.
+pub async fn save_prepared_image(
+    store: &PdfExportStore,
+    export_id: &str,
+    dest_path: &Path,
+    format: ExportImageFormat,
+    scale: f64,
+    quality: f64,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let (pdf_bytes, width, height, bg_rgb) = store
+            .get_memory_pdf(export_id)
+            .ok_or_else(|| "Image export session expired. Please try again.".to_string())?;
+        let (px_w, px_h, _) = clamped_image_dimensions(width, height, scale);
+        let dest = dest_path.to_path_buf();
+        tauri::async_runtime::spawn_blocking(move || {
+            rasterize_memory_pdf_to_file_macos(&pdf_bytes, &dest, px_w, px_h, format, quality, bg_rgb)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (store, export_id, dest_path, format, scale, quality);
+        Err("Native image rasterization is unavailable on this platform.".to_string())
     }
 }
 
@@ -274,54 +582,101 @@ fn count_pdf_pages_fallback(bytes: &[u8]) -> usize {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
+    use base64::Engine;
     use objc2::runtime::{AnyObject, ProtocolObject};
     use objc2::AnyThread;
     use objc2_app_kit::{
-        NSBitmapImageFileType, NSBitmapImageRep, NSPaperOrientation, NSPrintHeaderAndFooter,
-        NSPrintInfo, NSPrintJobSavingURL, NSPrintSaveJob, NSPrintingPaginationMode, NSWindow,
+        NSBitmapImageFileType, NSBitmapImageRep, NSImageCompressionFactor, NSPaperOrientation,
+        NSPrintHeaderAndFooter, NSPrintInfo, NSPrintJobSavingURL, NSPrintSaveJob,
+        NSPrintingPaginationMode, NSWindow,
     };
     use objc2_core_foundation::{
         CFData, CFDictionary, CGPoint, CGRect, CFRetained, CGSize, CFString, CFURL,
     };
     use objc2_core_graphics::{
-        CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGContext, CGImageAlphaInfo,
-        CGPDFBox, CGPDFContextBeginPage, CGPDFContextClose, CGPDFContextCreateWithURL,
-        CGPDFContextEndPage, CGPDFDocument, CGPDFPage, kCGPDFContextMediaBox,
+        CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGContext,
+        CGDataProvider, CGImageAlphaInfo, CGPDFBox, CGPDFContextBeginPage, CGPDFContextClose,
+        CGPDFContextCreateWithURL, CGPDFContextEndPage, CGPDFDocument, CGPDFPage,
+        kCGPDFContextMediaBox,
     };
     use objc2_foundation::{
-        NSCopying, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString, NSURL,
+        MainThreadMarker, NSCopying, NSData, NSDictionary, NSError, NSNumber, NSPoint, NSRect,
+        NSSize, NSString, NSURL,
     };
-    use objc2_web_kit::WKWebView;
+    use objc2_web_kit::{WKPDFConfiguration, WKWebView};
     use std::ptr;
     use std::sync::mpsc::channel;
     use std::time::Duration;
 
-    fn base64_encode(input: &[u8]) -> String {
-        const TABLE: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-        for chunk in input.chunks(3) {
-            let b0 = chunk[0] as usize;
-            let b1 = *chunk.get(1).unwrap_or(&0) as usize;
-            let b2 = *chunk.get(2).unwrap_or(&0) as usize;
-            out.push(TABLE[b0 >> 2] as char);
-            out.push(TABLE[((b0 & 0x03) << 4) | (b1 >> 4)] as char);
-            out.push(if chunk.len() > 1 {
-                TABLE[((b1 & 0x0f) << 2) | (b2 >> 6)] as char
-            } else {
-                '='
-            });
-            out.push(if chunk.len() > 2 {
-                TABLE[b2 & 0x3f] as char
-            } else {
-                '='
-            });
-        }
-        out
+    fn encode_data_url(mime: &str, bytes: &[u8]) -> String {
+        format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        )
     }
 
     fn path_to_cfurl(path: &Path) -> Result<CFRetained<CFURL>, String> {
-        CFURL::from_file_path(path).ok_or_else(|| "Invalid file path for PDF.".to_string())
+        CFURL::from_file_path(path).ok_or_else(|| "Invalid file path for export.".to_string())
+    }
+
+    fn open_pdf_from_bytes(bytes: &[u8]) -> Result<CFRetained<CGPDFDocument>, String> {
+        let cf_data = CFData::from_bytes(bytes);
+        let provider = CGDataProvider::with_cf_data(Some(&cf_data))
+            .ok_or_else(|| "Could not read captured PDF data.".to_string())?;
+        CGPDFDocument::with_provider(Some(&provider))
+            .ok_or_else(|| "Could not parse captured PDF document.".to_string())
+    }
+
+    pub async fn capture_webview_vector_pdf_macos(
+        window: &tauri::WebviewWindow,
+        width: f64,
+        height: f64,
+    ) -> Result<Vec<u8>, String> {
+        let (tx, rx) = channel::<Result<Vec<u8>, String>>();
+
+        window
+            .with_webview(move |platform| {
+                let handle = platform.inner();
+                if handle.is_null() {
+                    let _ = tx.send(Err("The webview is not available.".to_string()));
+                    return;
+                }
+                let Some(mtm) = MainThreadMarker::new() else {
+                    let _ = tx.send(Err("Image capture must run on the main thread.".to_string()));
+                    return;
+                };
+                // SAFETY: Tauri hands us the live WKWebView owned by this window on the main thread.
+                let webview: &WKWebView = unsafe { &*(handle as *const WKWebView) };
+                let config = unsafe { WKPDFConfiguration::new(mtm) };
+                unsafe {
+                    config.setRect(CGRect::new(CGPoint::ZERO, CGSize::new(width, height)));
+                }
+                let handler = block2::RcBlock::new(move |data: *mut NSData, error: *mut NSError| {
+                    if !error.is_null() {
+                        let _ = tx.send(Err("WebKit could not capture the document.".to_string()));
+                        return;
+                    }
+                    if data.is_null() {
+                        let _ = tx.send(Err("WebKit returned empty image data.".to_string()));
+                        return;
+                    }
+                    // SAFETY: non-null `NSData` is owned by WebKit for the duration of this block.
+                    let bytes = unsafe { (*data).to_vec() };
+                    let _ = tx.send(Ok(bytes));
+                });
+
+                unsafe {
+                    webview.createPDFWithConfiguration_completionHandler(Some(&config), &handler);
+                }
+            })
+            .map_err(|e| e.to_string())?;
+
+        tauri::async_runtime::spawn_blocking(move || {
+            rx.recv_timeout(Duration::from_secs(120))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Timed out while capturing the page: {e}"))?
     }
 
     pub async fn generate_paginated_pdf_macos(
@@ -356,8 +711,7 @@ mod macos {
                     _ => (595.28, 841.89),
                 };
                 // Keep the paper size in portrait dimensions: AppKit rotates the page for the
-                // orientation. Swapping the size as well rotates it twice, which produced a
-                // portrait PDF with the content squeezed into the middle.
+                // orientation. Swapping the size as well rotates it twice.
                 let target_size = NSSize::new(base_w, base_h);
                 print_info.setPaperSize(target_size);
                 print_info.setOrientation(if landscape {
@@ -400,15 +754,13 @@ mod macos {
                 }
 
                 // Start the save-to-PDF operation and return to the run loop; AppKit writes the
-                // file and runs the operation on its own thread. A completion delegate was
-                // called on that thread and crashed inside the Rust channel it signalled, so
-                // completion is detected by waiting for the finished file instead.
+                // file asynchronously, detected by waiting for the complete PDF on disk.
                 unsafe {
                     print_op.runOperationModalForWindow_delegate_didRunSelector_contextInfo(
                         ns_window,
                         None,
                         None,
-                        std::ptr::null_mut(),
+                        ptr::null_mut(),
                     );
                 }
                 let _ = tx.send(Ok(()));
@@ -422,7 +774,6 @@ mod macos {
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("Timed out while paginating the PDF: {e}"))??;
 
-        // The operation runs asynchronously; the file appearing means it finished.
         let path = temp_path.to_path_buf();
         tauri::async_runtime::spawn_blocking(move || wait_for_finished_pdf(&path))
             .await
@@ -455,7 +806,7 @@ mod macos {
             if std::time::Instant::now() >= deadline {
                 return Err("Timed out while paginating the PDF.".to_string());
             }
-            std::thread::sleep(Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(60));
         }
     }
 
@@ -486,38 +837,48 @@ mod macos {
         Ok((page_count, thumbnails))
     }
 
-    fn render_page_thumbnail(doc: &CGPDFDocument, page_num: usize, target_width: usize) -> Option<String> {
+    fn render_pdf_page_encoded(
+        doc: &CGPDFDocument,
+        page_num: usize,
+        pixel_width: usize,
+        pixel_height: usize,
+        format: ExportImageFormat,
+        quality: f64,
+        background_rgb: [f64; 3],
+    ) -> Option<Vec<u8>> {
         let page = CGPDFDocument::page(Some(doc), page_num)?;
-        let media_box = CGPDFPage::box_rect(Some(&page), CGPDFBox::MediaBox);
-        if media_box.size.width <= 0.0 || media_box.size.height <= 0.0 {
-            return None;
-        }
-
-        let aspect = media_box.size.height / media_box.size.width;
-        let width = target_width.max(60);
-        let height = ((width as f64) * aspect).round().max(60.0) as usize;
-
         let color_space = CGColorSpace::new_device_rgb()?;
+        let alpha_info = match format {
+            ExportImageFormat::Png => CGImageAlphaInfo::PremultipliedLast.0,
+            ExportImageFormat::Jpg => CGImageAlphaInfo::NoneSkipLast.0,
+        };
         let ctx = unsafe {
             CGBitmapContextCreate(
                 ptr::null_mut(),
-                width,
-                height,
+                pixel_width,
+                pixel_height,
                 8,
-                width * 4,
+                pixel_width * 4,
                 Some(&color_space),
-                CGImageAlphaInfo::PremultipliedLast.0,
+                alpha_info,
             )
         }?;
 
         let rect = CGRect::new(
             CGPoint::ZERO,
-            CGSize::new(width as f64, height as f64),
+            CGSize::new(pixel_width as f64, pixel_height as f64),
         );
-        CGContext::set_rgb_fill_color(Some(&ctx), 1.0, 1.0, 1.0, 1.0);
+        CGContext::set_rgb_fill_color(
+            Some(&ctx),
+            background_rgb[0],
+            background_rgb[1],
+            background_rgb[2],
+            1.0,
+        );
         CGContext::fill_rect(Some(&ctx), rect);
 
-        let transform = CGPDFPage::drawing_transform(Some(&page), CGPDFBox::MediaBox, rect, 0, true);
+        let transform =
+            CGPDFPage::drawing_transform(Some(&page), CGPDFBox::MediaBox, rect, 0, true);
         CGContext::save_g_state(Some(&ctx));
         CGContext::concat_ctm(Some(&ctx), transform);
         CGContext::draw_pdf_page(Some(&ctx), Some(&page));
@@ -525,12 +886,143 @@ mod macos {
 
         let cg_image = CGBitmapContextCreateImage(Some(&ctx))?;
         let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &cg_image);
-        let empty_props = NSDictionary::new();
-        let png_data = unsafe {
-            rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &empty_props)
-        }?;
-        let bytes = png_data.to_vec();
-        Some(format!("data:image/png;base64,{}", base64_encode(&bytes)))
+        let data = match format {
+            ExportImageFormat::Png => {
+                let empty_props = NSDictionary::new();
+                unsafe {
+                    rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &empty_props)
+                }?
+            }
+            ExportImageFormat::Jpg => {
+                let compression = NSNumber::new_f64(quality.clamp(0.1, 1.0));
+                let props = unsafe {
+                    NSDictionary::from_slices(
+                        &[NSImageCompressionFactor],
+                        &[&*compression as &AnyObject],
+                    )
+                };
+                unsafe {
+                    rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &props)
+                }?
+            }
+        };
+        Some(data.to_vec())
+    }
+
+    fn render_page_thumbnail(
+        doc: &CGPDFDocument,
+        page_num: usize,
+        target_width: usize,
+    ) -> Option<String> {
+        let page = CGPDFDocument::page(Some(doc), page_num)?;
+        let media_box = CGPDFPage::box_rect(Some(&page), CGPDFBox::MediaBox);
+        if media_box.size.width <= 0.0 || media_box.size.height <= 0.0 {
+            return None;
+        }
+        let aspect = media_box.size.height / media_box.size.width;
+        let width = target_width.max(60);
+        let height = ((width as f64) * aspect).round().clamp(60.0, 2400.0) as usize;
+        let bytes = render_pdf_page_encoded(
+            doc,
+            page_num,
+            width,
+            height,
+            ExportImageFormat::Jpg,
+            0.85,
+            [1.0, 1.0, 1.0],
+        )?;
+        Some(encode_data_url("image/jpeg", &bytes))
+    }
+
+    pub fn render_memory_pdf_thumbnail_macos(
+        pdf_bytes: &[u8],
+        target_width: usize,
+        background_rgb: [f64; 3],
+    ) -> Option<String> {
+        let doc = open_pdf_from_bytes(pdf_bytes).ok()?;
+        let page = CGPDFDocument::page(Some(&doc), 1)?;
+        let media_box = CGPDFPage::box_rect(Some(&page), CGPDFBox::MediaBox);
+        if media_box.size.width <= 0.0 || media_box.size.height <= 0.0 {
+            return None;
+        }
+        let aspect = media_box.size.height / media_box.size.width;
+        let width = target_width.max(80);
+        let height = ((width as f64) * aspect).round().clamp(60.0, 4096.0) as usize;
+        let bytes = render_pdf_page_encoded(
+            &doc,
+            1,
+            width,
+            height,
+            ExportImageFormat::Jpg,
+            0.86,
+            background_rgb,
+        )?;
+        Some(encode_data_url("image/jpeg", &bytes))
+    }
+
+    pub fn rasterize_memory_pdf_to_file_macos(
+        pdf_bytes: &[u8],
+        dest_path: &Path,
+        pixel_width: usize,
+        pixel_height: usize,
+        format: ExportImageFormat,
+        quality: f64,
+        background_rgb: [f64; 3],
+    ) -> Result<(), String> {
+        let doc = open_pdf_from_bytes(pdf_bytes)?;
+        let encoded = render_pdf_page_encoded(
+            &doc,
+            1,
+            pixel_width,
+            pixel_height,
+            format,
+            quality,
+            background_rgb,
+        )
+        .ok_or_else(|| "Could not rasterize the exported image.".to_string())?;
+        std::fs::write(dest_path, encoded).map_err(|e| e.to_string())
+    }
+
+    pub fn render_pdf_pages_to_images_macos(
+        src_path: &Path,
+        dest_path: &Path,
+        pages: &[usize],
+        format: ExportImageFormat,
+        scale: f64,
+        quality: f64,
+    ) -> Result<Vec<String>, String> {
+        let src_url = path_to_cfurl(src_path)?;
+        let doc = CGPDFDocument::with_url(Some(&src_url))
+            .ok_or_else(|| "Could not open the paginated PDF.".to_string())?;
+        let ext = format.extension();
+        let mut written = Vec::with_capacity(pages.len());
+
+        for &page_num in pages {
+            let page = CGPDFDocument::page(Some(&doc), page_num)
+                .ok_or_else(|| format!("Page {page_num} could not be read."))?;
+            let media_box = CGPDFPage::box_rect(Some(&page), CGPDFBox::MediaBox);
+            let (px_w, px_h, _) = clamped_image_dimensions(
+                media_box.size.width.round().max(1.0) as usize,
+                media_box.size.height.round().max(1.0) as usize,
+                scale,
+            );
+            let encoded = render_pdf_page_encoded(
+                &doc,
+                page_num,
+                px_w,
+                px_h,
+                format,
+                quality,
+                [1.0, 1.0, 1.0],
+            )
+            .ok_or_else(|| format!("Could not render page {page_num} as an image."))?;
+
+            let target = paginated_image_output_path(dest_path, page_num, pages.len(), ext);
+            std::fs::write(&target, encoded).map_err(|e| e.to_string())?;
+            written.push(target.to_string_lossy().into_owned());
+        }
+
+        Ok(written)
     }
 
     pub fn extract_pdf_pages_macos(
@@ -585,7 +1077,11 @@ mod macos {
 }
 
 #[cfg(target_os = "macos")]
-use macos::{extract_pdf_pages_macos, generate_paginated_pdf_macos, inspect_and_render_thumbnails_macos};
+use macos::{
+    capture_webview_vector_pdf_macos, extract_pdf_pages_macos, generate_paginated_pdf_macos,
+    inspect_and_render_thumbnails_macos, rasterize_memory_pdf_to_file_macos,
+    render_memory_pdf_thumbnail_macos, render_pdf_pages_to_images_macos,
+};
 
 /// Render the webview's current page to `path` on Windows.
 #[cfg(windows)]
@@ -708,5 +1204,38 @@ mod tests {
     fn fallback_page_counter_ignores_pages_parent() {
         let sample = b"<< /Type /Pages /Count 2 /Kids [1 0 R 2 0 R] >> << /Type /Page >> << /Type /Page >>";
         assert_eq!(count_pdf_pages_fallback(sample), 2);
+    }
+
+    #[test]
+    fn clamped_image_dimensions_respects_side_and_area_limits() {
+        let (w1, h1, s1) = clamped_image_dimensions(900, 1200, 2.0);
+        assert_eq!((w1, h1), (1800, 2400));
+        assert!((s1 - 2.0).abs() < 1e-6);
+
+        let (w2, h2, s2) = clamped_image_dimensions(900, 30_000, 2.0);
+        assert!(w2 <= MAX_IMAGE_SIDE_PX && h2 <= MAX_IMAGE_SIDE_PX);
+        assert!(w2 * h2 <= MAX_IMAGE_AREA_PX);
+        assert!(s2 < 2.0);
+    }
+
+    #[test]
+    fn parse_css_color_handles_hex_rgb_and_transparent() {
+        assert_eq!(parse_css_color_rgb(Some("#000000")), [0.0, 0.0, 0.0]);
+        assert_eq!(parse_css_color_rgb(Some("#fff")), [1.0, 1.0, 1.0]);
+        assert_eq!(parse_css_color_rgb(Some("rgba(0, 0, 0, 0)")), [1.0, 1.0, 1.0]);
+        assert_eq!(parse_css_color_rgb(None), [1.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn paginated_image_output_path_names_single_and_multi_page_cleanly() {
+        let base = Path::new("/tmp/notes/Design Doc.png");
+        assert_eq!(
+            paginated_image_output_path(base, 1, 1, "jpg"),
+            PathBuf::from("/tmp/notes/Design Doc.jpg")
+        );
+        assert_eq!(
+            paginated_image_output_path(base, 3, 4, "jpg"),
+            PathBuf::from("/tmp/notes/Design Doc-page-3.jpg")
+        );
     }
 }

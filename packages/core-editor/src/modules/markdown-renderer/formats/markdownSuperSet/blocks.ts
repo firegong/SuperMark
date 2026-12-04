@@ -3,7 +3,7 @@ import { blockAttributes, codeBlockHtml as sharedCodeBlockHtml, tableOpenTag, ta
 import { sanitizeHtml } from '../../core/htmlSanitizer';
 import { hasDiagramPlugin, renderDiagramWithPlugin } from '../../plugins/registry';
 import { diagramBlockHtml } from '../../plugins/builtin';
-import { parseInline } from './inline';
+import { parseInline, parseStandaloneImage } from './inline';
 import {
   extractChunkOptions,
   optionFlag,
@@ -15,6 +15,7 @@ import {
 import type { MarkdownBlockPlugin } from '../../types';
 import {
   group,
+  isGmarkdownGuidelinesEnabled,
   labelKind,
   placeholderEnd,
   placeholderStart,
@@ -299,7 +300,18 @@ function captionText(prefix: string, caption: string | undefined, context: Super
   if (prefix.length > 0 && body.length > 0) {
     return `<span class="msm-caption-label">${escapeHtml(prefix)}:</span> ${body}`;
   }
-  return prefix.length > 0 ? `<span class="msm-caption-label">${escapeHtml(prefix)}</span>` : body;
+  if (prefix.length > 0) {
+    return `<span class="msm-caption-label">${escapeHtml(prefix)}</span>`;
+  }
+  if (caption !== undefined && caption.length > 0 && isGmarkdownGuidelinesEnabled(context)) {
+    const labeled = /^((?:Figure|Fig\.?|Diagram|Table|Code|Listing|그림|도표|표|코드|목록)(?:\s+[A-Za-z0-9.-]+)?)\s*:\s*(.*)$/i.exec(caption);
+    if (labeled !== null) {
+      const rest = labeled[2].trim();
+      const labelHtml = `<span class="msm-caption-label">${escapeHtml(labeled[1])}:</span>`;
+      return rest.length > 0 ? `${labelHtml} ${parseInline(rest, context)}` : labelHtml;
+    }
+  }
+  return body;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -353,7 +365,8 @@ function renderCodeBlock(info: string, rawLines: string[], line: number, context
   const { options, body } = codeInfo.braced ? extractChunkOptions(rawLines) : { options: new Map<string, string>(), body: rawLines };
   const code = body.join('\n');
   const lang = codeInfo.lang.toLowerCase();
-  const caption = codeInfo.attributes.values.get('caption');
+  const caption = codeInfo.attributes.values.get('caption')
+    ?? (isGmarkdownGuidelinesEnabled(context) ? codeInfo.attributes.values.get('title') : undefined);
   const label = codeInfo.attributes.values.get('label') ?? codeInfo.attributes.id ?? undefined;
 
   // Diagrams (§14)
@@ -767,7 +780,12 @@ function renderTableSection(rows: string[][], tag: 'th' | 'td', aligns: string[]
   return html;
 }
 
-function parseTableCaption(text: string | undefined): { caption: string; label: string | undefined } | null {
+interface TableCaptionInfo {
+  caption: string;
+  label?: string;
+}
+
+function parseTableCaption(text: string | undefined): TableCaptionInfo | null {
   if (text === undefined) {
     return null;
   }
@@ -775,8 +793,79 @@ function parseTableCaption(text: string | undefined): { caption: string; label: 
   return match === null ? null : { caption: match[1], label: match[2] };
 }
 
-function wrapTable(sections: string, line: number, captionLine: string | undefined, context: SuperContext): { html: string; captionUsed: boolean } {
-  const caption = parseTableCaption(captionLine);
+function parseGmarkdownTablePreCaption(text: string): ({ kind: 'comment' | 'line' } & TableCaptionInfo) | null {
+  const comment = /^ {0,3}<!--\s*table\s+title=(?:"([^"]*)"|'([^']*)')\s*-->\s*$/i.exec(text);
+  if (comment !== null) {
+    return { kind: 'comment', caption: (group(comment, 1) ?? group(comment, 2) ?? '').trim() };
+  }
+
+  const line = /^ {0,3}((?:Table|표)(?:\s+[A-Za-z0-9.-]+)?)\s*:\s*(.+?)\s*(?:\[#([^\]\s]+)\])?\s*$/i.exec(text);
+  if (line === null) {
+    return null;
+  }
+
+  const prefix = line[1].trim();
+  const body = line[2].trim();
+  const label = group(line, 3);
+  // Avoid repeating `표 1: Table: ...` when an explicit cross-reference label supplies numbering.
+  const caption = label !== undefined && /^(?:Table|표)$/i.test(prefix) ? body : `${prefix}: ${body}`;
+  return { kind: 'line', caption, label };
+}
+
+function tryRenderPreCaptionedTable(lines: SourceLine[], index: number, context: SuperContext): BlockResult {
+  if (!isGmarkdownGuidelinesEnabled(context) || context.options.enableTables === false) {
+    return null;
+  }
+
+  const first = parseGmarkdownTablePreCaption(lines[index].text);
+  if (first === null) {
+    return null;
+  }
+
+  let cursor = index + 1;
+  while (cursor < lines.length && isBlank(lines[cursor].text)) {
+    cursor += 1;
+  }
+
+  let commentCaption = first.kind === 'comment' ? first : null;
+  let lineCaption = first.kind === 'line' ? first : null;
+  if (cursor < lines.length) {
+    const second = parseGmarkdownTablePreCaption(lines[cursor].text);
+    if (second !== null && second.kind !== first.kind) {
+      if (second.kind === 'comment') {
+        commentCaption = second;
+      } else {
+        lineCaption = second;
+      }
+      cursor += 1;
+      while (cursor < lines.length && isBlank(lines[cursor].text)) {
+        cursor += 1;
+      }
+    }
+  }
+
+  if (cursor >= lines.length) {
+    return null;
+  }
+
+  // HTML comment table title overrides an accompanying `Table:` caption line.
+  const preCaption: TableCaptionInfo = {
+    caption: commentCaption?.caption ?? lineCaption?.caption ?? first.caption,
+    label: lineCaption?.label,
+  };
+  const table = renderGridTable(lines, cursor, context, preCaption) ?? renderPipeTable(lines, cursor, context, preCaption);
+  return table === null ? null : { html: table.html, consumed: (cursor - index) + table.consumed };
+}
+
+function wrapTable(
+  sections: string,
+  line: number,
+  captionLine: string | undefined,
+  context: SuperContext,
+  fallbackCaption?: TableCaptionInfo,
+): { html: string; captionUsed: boolean } {
+  const inlineCaption = parseTableCaption(captionLine);
+  const caption = inlineCaption ?? fallbackCaption ?? null;
   let captionHtml = '';
   let idAttr = '';
   let error = '';
@@ -789,11 +878,11 @@ function wrapTable(sections: string, line: number, captionLine: string | undefin
 
   return {
     html: `<div ${blockAttributes(line)}${idAttr}>${error}${tableOpenTag()}${captionHtml}${sections}</table></div>`,
-    captionUsed: caption !== null,
+    captionUsed: inlineCaption !== null,
   };
 }
 
-function renderPipeTable(lines: SourceLine[], index: number, context: SuperContext): BlockResult {
+function renderPipeTable(lines: SourceLine[], index: number, context: SuperContext, preCaption?: TableCaptionInfo): BlockResult {
   if (context.options.enableTables === false || !startsPipeTable(lines, index)) {
     return null;
   }
@@ -833,9 +922,31 @@ function renderPipeTable(lines: SourceLine[], index: number, context: SuperConte
     cursor += 1;
   }
 
-  const sections = `<thead>${renderTableSection(header.map(normalize), 'th', aligns, context, headerLines)}</thead>`
+  // gMarkdown MPE caption row: `| Table 1-1: Caption |||` above separator; promote first body row to header if needed.
+  let mpeCaption: TableCaptionInfo | undefined;
+  if (isGmarkdownGuidelinesEnabled(context) && header.length >= 1 && header[0].length > 0) {
+    const firstCell = (header[0][0] ?? '').trim();
+    const trailingBlank = header[0].slice(1).every(cell => cell.trim().length === 0);
+    if (trailingBlank && /^(?:Table|표)[^:|]*:/i.test(firstCell)) {
+      mpeCaption = { caption: firstCell };
+      header.shift();
+      headerLines.shift();
+      if (header.length === 0 && body.length > 0) {
+        const promoted = body.shift();
+        if (promoted !== undefined) {
+          header.push(promoted);
+        }
+        const promotedLine = bodyLines.shift();
+        if (promotedLine !== undefined) {
+          headerLines.push(promotedLine);
+        }
+      }
+    }
+  }
+
+  const sections = (header.length > 0 ? `<thead>${renderTableSection(header.map(normalize), 'th', aligns, context, headerLines)}</thead>` : '')
     + (body.length > 0 ? `<tbody>${renderTableSection(body, 'td', aligns, context, bodyLines)}</tbody>` : '');
-  const wrapped = wrapTable(sections, lines[index].line, lines[cursor]?.text, context);
+  const wrapped = wrapTable(sections, lines[index].line, lines[cursor]?.text, context, preCaption ?? mpeCaption);
   return { html: wrapped.html, consumed: cursor - index + (wrapped.captionUsed ? 1 : 0) };
 }
 
@@ -866,7 +977,7 @@ function sliceByWidth(text: string, start: number, end: number): string {
   return result;
 }
 
-function renderGridTable(lines: SourceLine[], index: number, context: SuperContext): BlockResult {
+function renderGridTable(lines: SourceLine[], index: number, context: SuperContext, preCaption?: TableCaptionInfo): BlockResult {
   const first = lines[index].text.trim();
   if (context.options.enableTables === false || !/^\+(?:[-=:]+\+)+$/.test(first)) {
     return null;
@@ -940,7 +1051,7 @@ function renderGridTable(lines: SourceLine[], index: number, context: SuperConte
   }).join('')}</tr>`).join('');
 
   const sections = (headerRows.length > 0 ? `<thead>${renderRows(headerRows, 'th')}</thead>` : '') + `<tbody>${renderRows(bodyRows, 'td')}</tbody>`;
-  const wrapped = wrapTable(sections, line, lines[cursor]?.text, context);
+  const wrapped = wrapTable(sections, line, lines[cursor]?.text, context, preCaption);
   return { html: wrapped.html.replace('markedit-preview-table', 'markedit-preview-table msm-grid-table'), consumed: cursor - index + (wrapped.captionUsed ? 1 : 0) };
 }
 
@@ -1339,6 +1450,21 @@ function renderParagraph(lines: SourceLine[], index: number, context: SuperConte
     idAttr = ` id="${escapeHtml(blockRef[1])}"`;
   }
 
+  if (!tight) {
+    const figure = parseStandaloneImage(text, context);
+    if (figure !== null) {
+      const labelInfo = defineLabel(context, figure.label, 'fig');
+      const figIdAttr = labelInfo.id === null ? '' : ` id="${escapeHtml(labelInfo.id)}"`;
+      const captionHtml = labelInfo.prefix.length > 0 || figure.caption !== null
+        ? `<figcaption class="msm-caption">${captionText(labelInfo.prefix, figure.caption ?? undefined, context)}</figcaption>`
+        : '';
+      return {
+        html: `<div ${blockAttributes(lines[index].line)}${idAttr}>${labelInfo.error}<figure class="msm-figure"${figIdAttr}>${figure.imgHtml}${captionHtml}</figure></div>`,
+        consumed: cursor - index,
+      };
+    }
+  }
+
   const inline = parseInline(text, context);
   if (inline.trim().length === 0) {
     return { html: '', consumed: cursor - index };
@@ -1431,7 +1557,8 @@ function renderBlocksAtDepth(lines: SourceLine[], context: SuperContext, tight: 
       continue;
     }
 
-    const block = renderCommentBlock(lines, index)
+    const block = tryRenderPreCaptionedTable(lines, index, context)
+      ?? renderCommentBlock(lines, index)
       ?? renderFencedCode(lines, index, context)
       ?? renderMathBlock(lines, index, context)
       ?? renderFencedDiv(lines, index, context)

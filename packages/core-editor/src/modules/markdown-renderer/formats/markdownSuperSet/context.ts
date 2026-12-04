@@ -32,6 +32,8 @@ export interface SuperMarkdownOptions extends MarkdownRenderOptions {
   /** Output format used for `.only-*` blocks (§24). The preview is `html`. */
   outputFormat?: 'html' | 'latex' | 'docx';
   crossRefLabels?: Partial<CrossRefLabels>;
+  /** Enable gMarkdown-Format guidelines for table, diagram/code, and figure captions. */
+  enableGmarkdownGuidelines?: boolean;
 }
 
 export interface HeadingInfo {
@@ -66,6 +68,10 @@ export interface SuperContext {
   renderMath(latex: string, displayMode: boolean): string;
   renderMermaid(code: string): string;
   highlightCode(code: string, lang: string): string;
+}
+
+export function isGmarkdownGuidelinesEnabled(context: SuperContext): boolean {
+  return context.options.enableGmarkdownGuidelines !== false;
 }
 
 export const defaultCrossRefLabels: CrossRefLabels = {

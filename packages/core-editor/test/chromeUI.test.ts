@@ -3,12 +3,20 @@ import { EditorView } from '@codemirror/view';
 import type { ExtensionUpdateBehavior, ExtensionsManagerState } from '../src/chrome/extensionsModal';
 import type { UserSettings } from '../src/chrome/settingsModal';
 import {
+  exportMarkdownHtml,
+  exportMarkdownJpg,
   exportMarkdownPdf,
+  exportMarkdownPng,
+  htmlFileNameFor,
+  jpgFileNameFor,
   pdfDirectoryFor,
   pdfFileNameFor,
+  pngFileNameFor,
   setMarkdownPreviewMode,
+  setMarkdownRenderer,
   syncScroll,
 } from '../src/chrome/markdownPreview';
+import { clampExportDimensions } from '../src/chrome/pngExport';
 import { formatPageSelection, parsePageSelection } from '../src/chrome/pdfExportModal';
 import { setDocumentPath } from '../src/common/documentPath';
 import { KEYBINDING_ACTIONS } from '../src/chrome/keybindings';
@@ -639,8 +647,10 @@ describe('Settings Modal', () => {
     diagramServer: 'https://kroki.io',
     diagramRendering: 'auto',
     plantumlCommand: 'plantuml',
+    javaHome: '',
     d2Command: 'd2',
     previewThemeStyles: {},
+    gmarkdownGuidelines: true,
     keybindings: '{}',
   };
 
@@ -1581,8 +1591,10 @@ describe('Settings Modal Window Controls', () => {
     diagramServer: 'https://kroki.io',
     diagramRendering: 'auto',
     plantumlCommand: 'plantuml',
+    javaHome: '',
     d2Command: 'd2',
     previewThemeStyles: {},
+    gmarkdownGuidelines: true,
     keybindings: '{}',
   };
 
@@ -1722,6 +1734,29 @@ describe('PDF Export & Page Selection', () => {
     expect(pdfDirectoryFor('/Users/alice/Notes/Design Doc.md')).toBe('/Users/alice/Notes');
     expect(pdfDirectoryFor('C:\\Users\\alice\\readme.md')).toBe('C:\\Users\\alice');
     expect(pdfDirectoryFor(null)).toBeNull();
+
+    expect(pngFileNameFor('/Users/alice/Notes/Design Doc.md')).toBe('Design Doc.png');
+    expect(pngFileNameFor('C:\\Users\\alice\\readme.markdown')).toBe('readme.png');
+    expect(pngFileNameFor(null)).toBe('Untitled.png');
+
+    expect(jpgFileNameFor('/Users/alice/Notes/Design Doc.md')).toBe('Design Doc.jpg');
+    expect(jpgFileNameFor(null)).toBe('Untitled.jpg');
+
+    expect(htmlFileNameFor('/Users/alice/Notes/Design Doc.md')).toBe('Design Doc.html');
+    expect(htmlFileNameFor(null)).toBe('Untitled.html');
+  });
+
+  test('clamps ultra-tall image dimensions cleanly', () => {
+    expect(clampExportDimensions(900, 1200, 2)).toEqual({
+      pixelWidth: 1800,
+      pixelHeight: 2400,
+      effectiveScale: 2,
+    });
+    const tall = clampExportDimensions(900, 30_000, 2);
+    expect(tall.pixelWidth).toBeLessThanOrEqual(16_384);
+    expect(tall.pixelHeight).toBeLessThanOrEqual(16_384);
+    expect(tall.pixelWidth * tall.pixelHeight).toBeLessThanOrEqual(64_000_000);
+    expect(tall.effectiveScale).toBeLessThan(2);
   });
 
   test('parses and formats page range selections', () => {
@@ -1746,10 +1781,10 @@ describe('PDF Export & Page Selection', () => {
         return {
           exportId: 'pdf-1',
           pageCount: 3,
-          thumbnails: ['data:image/png;base64,p1', 'data:image/png;base64,p2', 'data:image/png;base64,p3'],
+          thumbnails: ['data:image/jpeg;base64,p1', 'data:image/jpeg;base64,p2', 'data:image/jpeg;base64,p3'],
         };
       }
-      if (cmd === 'choose_pdf_path') {
+      if (cmd === 'choose_export_path') {
         return '/Users/alice/Notes/Design Doc.pdf';
       }
       if (cmd === 'save_pdf_pages') {
@@ -1787,7 +1822,9 @@ describe('PDF Export & Page Selection', () => {
     saveBtn.click();
     await flushAsync();
 
-    expect(invoke).toHaveBeenCalledWith('choose_pdf_path', {
+    expect(invoke).toHaveBeenCalledWith('choose_export_path', {
+      filterName: 'PDF Document',
+      extensions: ['pdf'],
       defaultDirectory: '/Users/alice/Notes',
       fileName: 'Design Doc.pdf',
     });
@@ -1799,7 +1836,151 @@ describe('PDF Export & Page Selection', () => {
     expect(document.querySelector('.markedit-pdf-modal')).toBeNull();
   });
 
-  test('preview right-click context menu triggers Export as PDF', async () => {
+  test('paginated modal can export selected pages as JPG images', async () => {
+    const invoke = jest.fn(async (cmd: string, _args?: Record<string, unknown>) => {
+      if (cmd === 'prepare_pdf_export') {
+        return { exportId: 'pdf-img', pageCount: 2, thumbnails: [null, null] };
+      }
+      if (cmd === 'choose_export_path') {
+        return '/Users/alice/Notes/Design Doc.jpg';
+      }
+      if (cmd === 'save_pdf_pages_as_images') {
+        return ['/Users/alice/Notes/Design Doc-page-1.jpg', '/Users/alice/Notes/Design Doc-page-2.jpg'];
+      }
+      return null;
+    });
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    initChromeUI();
+
+    await exportMarkdownPdf();
+    await flushAsync();
+
+    const formatSelect = document.querySelector('[data-control="pdf-output-format"]') as HTMLSelectElement;
+    formatSelect.value = 'jpg';
+    formatSelect.dispatchEvent(new Event('change'));
+
+    const saveBtn = document.querySelector('[data-action="export-pdf-save"]') as HTMLButtonElement;
+    saveBtn.click();
+    await flushAsync();
+
+    expect(invoke).toHaveBeenCalledWith('choose_export_path', {
+      filterName: 'JPEG Image',
+      extensions: ['jpg', 'jpeg'],
+      defaultDirectory: '/Users/alice/Notes',
+      fileName: 'Design Doc.jpg',
+    });
+    expect(invoke).toHaveBeenCalledWith('save_pdf_pages_as_images', {
+      exportId: 'pdf-img',
+      path: '/Users/alice/Notes/Design Doc.jpg',
+      pages: [1, 2],
+      format: 'jpg',
+      scale: 2,
+      quality: 0.9,
+    });
+  });
+
+  test('image export supports switching PNG and JPG with native capture', async () => {
+    const invoke = jest.fn(async (cmd: string, _args?: Record<string, unknown>) => {
+      if (cmd === 'prepare_image_export') {
+        return {
+          supported: true,
+          exportId: 'img-1',
+          width: 900,
+          height: 1400,
+          pixelWidth: 1800,
+          pixelHeight: 2800,
+          effectiveScale: 2,
+          previewDataUrl: 'data:image/jpeg;base64,thumb',
+        };
+      }
+      if (cmd === 'choose_export_path') {
+        return '/Users/alice/Notes/Design Doc.jpg';
+      }
+      return null;
+    });
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    initChromeUI();
+
+    await exportMarkdownPng();
+    await flushAsync();
+
+    const modal = document.querySelector('.markedit-image-modal');
+    expect(modal).not.toBeNull();
+
+    const formatSelect = modal?.querySelector('[data-control="image-format"]') as HTMLSelectElement;
+    expect(formatSelect.value).toBe('png');
+    formatSelect.value = 'jpg';
+    formatSelect.dispatchEvent(new Event('change'));
+
+    const qualitySelect = modal?.querySelector('[data-control="image-quality"]') as HTMLSelectElement;
+    qualitySelect.value = '0.75';
+    qualitySelect.dispatchEvent(new Event('change'));
+
+    const saveBtn = modal?.querySelector('[data-action="export-image-save"]') as HTMLButtonElement;
+    saveBtn.click();
+    await flushAsync();
+
+    expect(invoke).toHaveBeenCalledWith('choose_export_path', {
+      filterName: 'JPEG Image',
+      extensions: ['jpg', 'jpeg'],
+      defaultDirectory: '/Users/alice/Notes',
+      fileName: 'Design Doc.jpg',
+    });
+    expect(invoke).toHaveBeenCalledWith('save_image_export', {
+      exportId: 'img-1',
+      path: '/Users/alice/Notes/Design Doc.jpg',
+      format: 'jpg',
+      scale: 2,
+      quality: 0.75,
+    });
+    expect(document.querySelector('.markedit-image-modal')).toBeNull();
+  });
+
+  test('exportMarkdownJpg opens with JPG preselected and HTML exports standalone file', async () => {
+    const invoke = jest.fn(async (cmd: string, _args?: Record<string, unknown>) => {
+      if (cmd === 'prepare_image_export') {
+        return {
+          supported: true,
+          exportId: 'img-jpg',
+          width: 900,
+          height: 800,
+          pixelWidth: 1800,
+          pixelHeight: 1600,
+          effectiveScale: 2,
+          previewDataUrl: null,
+        };
+      }
+      if (cmd === 'choose_export_path') {
+        return '/Users/alice/Notes/Design Doc.html';
+      }
+      return null;
+    });
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    initChromeUI();
+
+    await exportMarkdownJpg();
+    await flushAsync();
+    const formatSelect = document.querySelector('[data-control="image-format"]') as HTMLSelectElement;
+    expect(formatSelect.value).toBe('jpg');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flushAsync();
+
+    await exportMarkdownHtml();
+    await flushAsync();
+
+    expect(invoke).toHaveBeenCalledWith('choose_export_path', {
+      filterName: 'HTML Document',
+      extensions: ['html', 'htm'],
+      defaultDirectory: '/Users/alice/Notes',
+      fileName: 'Design Doc.html',
+    });
+    const htmlCall = invoke.mock.calls.find(call => call[0] === 'write_file_text');
+    expect(htmlCall).toBeDefined();
+    expect((htmlCall?.[1] as { content: string }).content).toContain('<!DOCTYPE html>');
+    expect((htmlCall?.[1] as { content: string }).content).toContain('Chapter 1');
+  });
+
+  test('preview right-click context menu offers PDF, PNG, JPG, and HTML exports', async () => {
     const invoke = jest.fn(async (cmd: string, _args?: Record<string, unknown>) => {
       if (cmd === 'prepare_pdf_export') {
         return { exportId: 'pdf-ctx', pageCount: 2, thumbnails: [null, null] };
@@ -1814,6 +1995,12 @@ describe('PDF Export & Page Selection', () => {
     previewBody.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 40, clientY: 60 }));
 
     const menuItems = Array.from(document.querySelectorAll('.markedit-preview-context-menu > div'));
+    const labels = menuItems.map(item => item.textContent);
+    expect(labels).toContain('Export as PDF');
+    expect(labels).toContain('Export as PNG');
+    expect(labels).toContain('Export as JPG');
+    expect(labels).toContain('Export as HTML');
+
     const exportItem = menuItems.find(item => item.textContent === 'Export as PDF') as HTMLElement | undefined;
     expect(exportItem).toBeDefined();
 
@@ -1822,5 +2009,129 @@ describe('PDF Export & Page Selection', () => {
 
     expect(invoke).toHaveBeenCalledWith('prepare_pdf_export', { paperSize: 'a4', orientation: 'portrait' });
     expect(document.querySelector('.markedit-pdf-modal')).not.toBeNull();
+  });
+
+  test('preview settings toggle persists gmarkdownGuidelines and refreshes preview', async () => {
+    const doc = 'Table: 테스트 표\n| A |\n|---|\n| 1 |';
+    const invoke = jest.fn(async (_cmd: string, _args?: Record<string, unknown>) => null);
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    window.webModules = {
+      core: {
+        getEditorText: () => doc,
+        restoreFocus: jest.fn(),
+      },
+    } as unknown as typeof window.webModules;
+    editor.setUp(doc);
+    initChromeUI();
+    setMarkdownRenderer('super');
+    setMarkdownPreviewMode('split');
+    await flushAsync();
+
+    const previewBody = document.querySelector('.markedit-preview-body') as HTMLElement;
+    expect(previewBody.innerHTML).toContain('<caption class="msm-caption">');
+
+    window.chromeUI?.openSettings('preview');
+    await flushAsync();
+
+    const toggles = Array.from(document.querySelectorAll('.markedit-settings-toggle'));
+    const row = toggles.find(item => item.textContent.includes('gMarkdown Caption Guidelines'));
+    expect(row).toBeDefined();
+    const checkbox = row?.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+
+    checkbox.checked = false;
+    checkbox.dispatchEvent(new Event('change'));
+    await flushAsync();
+
+    expect(invoke).toHaveBeenCalledWith('settings_update', { patch: { gmarkdownGuidelines: false } });
+    expect(previewBody.innerHTML).not.toContain('<caption class="msm-caption">');
+    window.chromeUI?.setGmarkdownGuidelines(true);
+  });
+
+  test('general settings can discover and select an OpenJDK path for PlantUML', async () => {
+    const invoke = jest.fn(async (cmd: string, _args?: Record<string, unknown>) => {
+      if (cmd === 'find_java_installations') {
+        return [
+          {
+            javaHome: '/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home',
+            executable: '/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home/bin/java',
+            version: 'openjdk version "21.0.5"',
+            source: 'Homebrew OpenJDK',
+          },
+        ];
+      }
+      if (cmd === 'diagram_tools_status') {
+        return [
+          {
+            tool: 'java',
+            command: '/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home',
+            available: true,
+            version: 'openjdk version "21.0.5"',
+            error: null,
+          },
+        ];
+      }
+      return null;
+    });
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    initChromeUI();
+
+    window.chromeUI?.openSettings('general');
+    await flushAsync();
+
+    const buttons = Array.from(document.querySelectorAll('.markedit-chrome-button')) as HTMLButtonElement[];
+    const findBtn = buttons.find(btn => btn.textContent === 'Find OpenJDK');
+    expect(findBtn).toBeDefined();
+    findBtn?.click();
+    await flushAsync();
+
+    expect(invoke).toHaveBeenCalledWith('find_java_installations', undefined);
+    const status = document.querySelector('.markedit-settings-tool-status') as HTMLElement;
+    expect(status.textContent).toContain('openjdk version "21.0.5"');
+
+    const useBtn = status.querySelector('.markedit-settings-java-use') as HTMLButtonElement;
+    expect(useBtn.textContent).toBe('Use');
+    useBtn.click();
+    await flushAsync();
+
+    expect(invoke).toHaveBeenCalledWith('settings_update', {
+      patch: { javaHome: '/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home' },
+    });
+
+    const checkBtn = buttons.find(btn => btn.textContent === 'Check Local Tools');
+    checkBtn?.click();
+    await flushAsync();
+    expect(status.textContent).toContain('Java (OpenJDK): openjdk version "21.0.5"');
+  });
+
+  test('assistant settings manage structured text replacements and custom snippets', async () => {
+    const invoke = jest.fn(async (_cmd: string, _args?: Record<string, unknown>) => null);
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    initChromeUI();
+
+    window.chromeUI?.openSettings('assistant');
+    await flushAsync();
+
+    const rows = document.querySelectorAll('.markedit-replacements-row');
+    expect(rows.length).toBeGreaterThan(10);
+
+    const addBar = document.querySelector('.markedit-replacements-add') as HTMLElement;
+    const triggerInput = addBar.querySelector('.markedit-replacements-trigger') as HTMLInputElement;
+    const outputInput = addBar.querySelector('.markedit-replacements-output') as HTMLInputElement;
+    const addBtn = addBar.querySelector('button') as HTMLButtonElement;
+
+    triggerInput.value = '/sig';
+    outputInput.value = '-- Alice ({{date}})';
+    addBtn.click();
+    await flushAsync();
+
+    const patchCall = invoke.mock.calls.find(call => {
+      if (call[0] !== 'settings_update') {
+        return false;
+      }
+      const patch = (call[1] as { patch?: { arrowReplacements?: string } } | undefined)?.patch;
+      return typeof patch?.arrowReplacements === 'string' && patch.arrowReplacements.includes('"/sig"');
+    });
+    expect(patchCall).toBeDefined();
   });
 });

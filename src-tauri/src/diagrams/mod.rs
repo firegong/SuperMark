@@ -5,6 +5,9 @@
 //! stdin and the SVG read from stdout, so nothing is written to disk and no shell is involved.
 
 use serde::Serialize;
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -39,6 +42,111 @@ pub struct ToolStatus {
     pub available: bool,
     pub version: Option<String>,
     pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JavaInstallation {
+    pub java_home: String,
+    pub executable: String,
+    pub version: Option<String>,
+    pub source: String,
+}
+
+#[derive(Debug)]
+struct ProcessOutput {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+fn java_binary_name() -> &'static str {
+    if cfg!(windows) {
+        "java.exe"
+    } else {
+        "java"
+    }
+}
+
+fn infer_java_home(executable: &Path) -> PathBuf {
+    let resolved = fs::canonicalize(executable).unwrap_or_else(|_| executable.to_path_buf());
+    if let Some(parent) = resolved.parent() {
+        if parent.file_name().and_then(|n| n.to_str()) == Some("bin") {
+            if let Some(home) = parent.parent() {
+                return home.to_path_buf();
+            }
+        }
+        return parent.to_path_buf();
+    }
+    resolved
+}
+
+/// Resolves a user-supplied JDK folder, macOS `.jdk` bundle, or `java` binary into `(executable, java_home)`.
+pub fn resolve_java_path_spec(spec: &Path) -> Option<(PathBuf, PathBuf)> {
+    if spec.as_os_str().is_empty() {
+        return None;
+    }
+
+    if spec.is_file() {
+        let home = infer_java_home(spec);
+        return Some((spec.to_path_buf(), home));
+    }
+
+    let bin_name = java_binary_name();
+    let direct_bin = spec.join("bin").join(bin_name);
+    if direct_bin.is_file() {
+        return Some((direct_bin, spec.to_path_buf()));
+    }
+
+    let mac_home = spec.join("Contents").join("Home");
+    let mac_bin = mac_home.join("bin").join(bin_name);
+    if mac_bin.is_file() {
+        return Some((mac_bin, mac_home));
+    }
+
+    let same_dir_bin = spec.join(bin_name);
+    if same_dir_bin.is_file() {
+        let home = spec
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| *n == "bin")
+            .and_then(|_| spec.parent())
+            .unwrap_or(spec)
+            .to_path_buf();
+        return Some((same_dir_bin, home));
+    }
+
+    None
+}
+
+fn find_all_executables(name: &str) -> Vec<PathBuf> {
+    let mut results = Vec::new();
+    let extensions: &[&str] = if cfg!(windows) {
+        &["", ".exe", ".cmd", ".bat", ".com"]
+    } else {
+        &[""]
+    };
+
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            for ext in extensions {
+                let full = dir.join(format!("{name}{ext}"));
+                if full.is_file() {
+                    results.push(full);
+                }
+            }
+        }
+    }
+
+    if cfg!(target_os = "macos") {
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            let full = Path::new(dir).join(name);
+            if full.is_file() {
+                results.push(full);
+            }
+        }
+    }
+
+    results
 }
 
 /// Splits a command line into words, honouring double and single quotes
@@ -114,6 +222,30 @@ pub fn find_executable(name: &str) -> Option<PathBuf> {
 /// Resolves a configured command (`plantuml`, `C:\tools\plantuml.jar`, `java -jar x.jar`, `d2`)
 /// to a program and its leading arguments.
 pub fn resolve_command(spec: &str) -> Result<(PathBuf, Vec<String>), LocalRenderError> {
+    let (program, args, _) = resolve_command_with_java(spec, "")?;
+    Ok((program, args))
+}
+
+fn java_env_overrides(java: &JavaInstallation) -> Vec<(String, OsString)> {
+    let mut envs = vec![("JAVA_HOME".to_string(), OsString::from(&java.java_home))];
+    if let Some(bin_dir) = Path::new(&java.executable).parent() {
+        let mut paths = vec![bin_dir.to_path_buf()];
+        if let Some(existing) = std::env::var_os("PATH") {
+            paths.extend(std::env::split_paths(&existing));
+        }
+        if let Ok(joined) = std::env::join_paths(paths) {
+            envs.push(("PATH".to_string(), joined));
+        }
+    }
+    envs
+}
+
+/// Resolves a configured command plus optional `preview.javaHome` OpenJDK setting into
+/// `(program, args, env_overrides)`.
+pub fn resolve_command_with_java(
+    spec: &str,
+    java_home: &str,
+) -> Result<(PathBuf, Vec<String>, Vec<(String, OsString)>), LocalRenderError> {
     let words = split_command(spec.trim());
     let Some((first, rest)) = words.split_first() else {
         return Err(LocalRenderError::NotInstalled("no command configured".to_string()));
@@ -123,16 +255,251 @@ pub fn resolve_command(spec: &str) -> Result<(PathBuf, Vec<String>), LocalRender
         if !Path::new(first).is_file() {
             return Err(LocalRenderError::NotInstalled(format!("{first} not found")));
         }
-        let java = find_executable("java")
-            .ok_or_else(|| LocalRenderError::NotInstalled("java not found (needed for the PlantUML .jar)".to_string()))?;
+        let java = resolve_java(java_home)?;
+        let envs = java_env_overrides(&java);
         let mut args = vec!["-jar".to_string(), first.clone()];
         args.extend(rest.iter().cloned());
-        return Ok((java, args));
+        return Ok((PathBuf::from(java.executable), args, envs));
+    }
+
+    let first_lower = first.to_ascii_lowercase();
+    if first_lower == "java" || first_lower == "java.exe" {
+        let java = resolve_java(java_home)?;
+        let envs = java_env_overrides(&java);
+        return Ok((PathBuf::from(java.executable), rest.to_vec(), envs));
     }
 
     let program = find_executable(first)
         .ok_or_else(|| LocalRenderError::NotInstalled(format!("'{first}' was not found on PATH")))?;
-    Ok((program, rest.to_vec()))
+
+    let is_plantuml_cmd = Path::new(first)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|stem| stem.eq_ignore_ascii_case("plantuml"));
+
+    let mut envs = Vec::new();
+    if is_plantuml_cmd {
+        if !java_home.trim().is_empty() {
+            let java = resolve_java(java_home)?;
+            envs = java_env_overrides(&java);
+        } else if let Some(java) = discover_java_installations().into_iter().next() {
+            envs = java_env_overrides(&java);
+        }
+    }
+
+    Ok((program, rest.to_vec(), envs))
+}
+
+fn push_dir_children(out: &mut Vec<(PathBuf, &'static str)>, parent: &Path, source: &'static str, prefix_filter: Option<&str>) {
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    let mut children: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|entry| entry.path()))
+        .filter(|path| match prefix_filter {
+            Some(prefix) => path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| name.starts_with(prefix)),
+            None => true,
+        })
+        .collect();
+    children.sort();
+    children.reverse();
+    for child in children {
+        out.push((child, source));
+    }
+}
+
+fn probe_java_executable(executable: &Path) -> Option<String> {
+    let output = run_process_with_env(
+        executable,
+        &["-version".to_string()],
+        b"",
+        &[],
+        Duration::from_secs(5),
+    )
+    .ok()?;
+
+    let err_line = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(|line| line.chars().take(120).collect::<String>());
+    err_line.or_else(|| {
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .map(|line| line.chars().take(120).collect::<String>())
+    })
+}
+
+/// Discovers runnable OpenJDK / Java installations across JAVA_HOME, PATH, and standard OS locations.
+pub fn discover_java_installations() -> Vec<JavaInstallation> {
+    let mut candidates: Vec<(PathBuf, &'static str)> = Vec::new();
+
+    if let Some(env_home) = std::env::var_os("JAVA_HOME") {
+        candidates.push((PathBuf::from(env_home), "JAVA_HOME"));
+    }
+
+    for exe in find_all_executables("java") {
+        candidates.push((exe, "PATH"));
+    }
+
+    if cfg!(target_os = "macos") {
+        let java_home_helper = Path::new("/usr/libexec/java_home");
+        if java_home_helper.is_file() {
+            if let Ok(out) = run_process_with_env(java_home_helper, &[], b"", &[], Duration::from_secs(3)) {
+                let detected = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if !detected.is_empty() {
+                    candidates.push((PathBuf::from(detected), "macOS java_home"));
+                }
+            }
+        }
+        for brew_opt in ["/opt/homebrew/opt", "/usr/local/opt"] {
+            push_dir_children(&mut candidates, Path::new(brew_opt), "Homebrew OpenJDK", Some("openjdk"));
+        }
+        push_dir_children(
+            &mut candidates,
+            Path::new("/Library/Java/JavaVirtualMachines"),
+            "macOS JVM",
+            None,
+        );
+        if let Ok(home) = std::env::var("HOME") {
+            let home_path = Path::new(&home);
+            push_dir_children(
+                &mut candidates,
+                &home_path.join("Library/Java/JavaVirtualMachines"),
+                "User JVM",
+                None,
+            );
+        }
+    }
+
+    if cfg!(target_os = "linux") {
+        push_dir_children(&mut candidates, Path::new("/usr/lib/jvm"), "Linux JVM", None);
+        push_dir_children(&mut candidates, Path::new("/usr/local/jvm"), "Linux JVM", None);
+    }
+
+    if cfg!(windows) {
+        for var in ["ProgramFiles", "ProgramW6432", "LOCALAPPDATA"] {
+            if let Some(base) = std::env::var_os(var) {
+                let base_path = PathBuf::from(base);
+                for vendor in [
+                    "Eclipse Adoptium",
+                    "Java",
+                    "Microsoft",
+                    "Amazon Corretto",
+                    "Zulu",
+                    "BellSoft",
+                    "Semeru",
+                    "Programs/Eclipse Adoptium",
+                ] {
+                    push_dir_children(&mut candidates, &base_path.join(vendor), "Windows JDK", None);
+                }
+            }
+        }
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            let scoop = PathBuf::from(&profile).join("scoop").join("apps");
+            push_dir_children(&mut candidates, &scoop, "Scoop OpenJDK", Some("openjdk"));
+            if let Some(current_entries) = fs::read_dir(&scoop).ok() {
+                for entry in current_entries.flatten() {
+                    if entry.file_name().to_string_lossy().contains("openjdk") {
+                        candidates.push((entry.path().join("current"), "Scoop OpenJDK"));
+                    }
+                }
+            }
+        }
+    }
+
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+        let home_path = PathBuf::from(home);
+        candidates.push((home_path.join(".sdkman/candidates/java/current"), "SDKMAN"));
+        push_dir_children(&mut candidates, &home_path.join(".sdkman/candidates/java"), "SDKMAN", None);
+        push_dir_children(&mut candidates, &home_path.join(".jdks"), "User JDKs", None);
+        push_dir_children(&mut candidates, &home_path.join(".local/share/mise/installs/java"), "Mise", None);
+        push_dir_children(&mut candidates, &home_path.join(".asdf/installs/java"), "ASDF", None);
+    }
+
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut found = Vec::new();
+    for (candidate, source) in candidates {
+        let Some((exe, _raw_home)) = resolve_java_path_spec(&candidate) else {
+            continue;
+        };
+        let canonical_exe = fs::canonicalize(&exe).unwrap_or_else(|_| exe.clone());
+        if !seen.insert(canonical_exe.clone()) {
+            continue;
+        }
+        let Some(version) = probe_java_executable(&canonical_exe) else {
+            continue;
+        };
+        let resolved_home = infer_java_home(&canonical_exe);
+        found.push(JavaInstallation {
+            java_home: resolved_home.to_string_lossy().into_owned(),
+            executable: canonical_exe.to_string_lossy().into_owned(),
+            version: Some(version),
+            source: source.to_string(),
+        });
+    }
+
+    found
+}
+
+/// Resolves the configured OpenJDK path, or auto-detects the first runnable installation when empty.
+pub fn resolve_java(configured_java_home: &str) -> Result<JavaInstallation, LocalRenderError> {
+    let trimmed = configured_java_home.trim();
+    if !trimmed.is_empty() {
+        let (exe, home) = resolve_java_path_spec(Path::new(trimmed)).ok_or_else(|| {
+            LocalRenderError::NotInstalled(format!(
+                "configured OpenJDK/Java path was not found: {trimmed}"
+            ))
+        })?;
+        let canonical_exe = fs::canonicalize(&exe).unwrap_or(exe);
+        let version = probe_java_executable(&canonical_exe).ok_or_else(|| {
+            LocalRenderError::NotInstalled(format!(
+                "configured OpenJDK/Java executable could not run: {}",
+                canonical_exe.display()
+            ))
+        })?;
+        let canonical_home = fs::canonicalize(&home).unwrap_or(home);
+        return Ok(JavaInstallation {
+            java_home: canonical_home.to_string_lossy().into_owned(),
+            executable: canonical_exe.to_string_lossy().into_owned(),
+            version: Some(version),
+            source: "Configured".to_string(),
+        });
+    }
+
+    discover_java_installations().into_iter().next().ok_or_else(|| {
+        LocalRenderError::NotInstalled(
+            "OpenJDK / Java was not found (install OpenJDK or set OpenJDK Path in Settings)".to_string(),
+        )
+    })
+}
+
+/// Reports OpenJDK / Java availability cleanly for Settings diagnostics.
+pub fn java_tool_status(configured_java_home: &str) -> ToolStatus {
+    match resolve_java(configured_java_home) {
+        Ok(inst) => {
+            let ver = inst.version.unwrap_or_else(|| "Java".to_string());
+            ToolStatus {
+                tool: "java".to_string(),
+                command: inst.java_home.clone(),
+                available: true,
+                version: Some(format!("{ver} — {}", inst.java_home)),
+                error: None,
+            }
+        }
+        Err(err) => ToolStatus {
+            tool: "java".to_string(),
+            command: configured_java_home.trim().to_string(),
+            available: false,
+            version: None,
+            error: Some(err.to_bridge_string()),
+        },
+    }
 }
 
 /// Runs a program with `input` on stdin and returns stdout, killing it after `timeout`.
@@ -142,12 +509,27 @@ pub fn run_with_timeout(
     input: &[u8],
     timeout: Duration,
 ) -> Result<Vec<u8>, LocalRenderError> {
+    let output = run_process_with_env(program, args, input, &[], timeout)?;
+    Ok(output.stdout)
+}
+
+fn run_process_with_env(
+    program: &Path,
+    args: &[String],
+    input: &[u8],
+    env_overrides: &[(String, OsString)],
+    timeout: Duration,
+) -> Result<ProcessOutput, LocalRenderError> {
     let mut command = Command::new(program);
     command
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+
+    for (key, value) in env_overrides {
+        command.env(key, value);
+    }
 
     #[cfg(windows)]
     {
@@ -220,7 +602,7 @@ pub fn run_with_timeout(
             message.chars().take(600).collect()
         }));
     }
-    Ok(output)
+    Ok(ProcessOutput { stdout: output, stderr: errors })
 }
 
 /// Extracts the `<svg>…</svg>` document from tool output (tools may print an XML prolog).
@@ -259,16 +641,35 @@ pub fn tool_for_language(lang: &str) -> Option<&'static str> {
 
 /// Renders `source` with the local tool for `lang`, using the configured command for that tool.
 pub fn render_local(lang: &str, source: &str, command_for: impl Fn(&str) -> String) -> Result<String, LocalRenderError> {
+    render_local_with_java(lang, source, command_for, "")
+}
+
+/// Renders `source` with the local tool for `lang`, injecting the configured/discovered OpenJDK.
+pub fn render_local_with_java(
+    lang: &str,
+    source: &str,
+    command_for: impl Fn(&str) -> String,
+    java_home: &str,
+) -> Result<String, LocalRenderError> {
     let tool = tool_for_language(lang)
         .ok_or_else(|| LocalRenderError::NotInstalled(format!("no local renderer for '{lang}'")))?;
-    let (program, mut args) = resolve_command(&command_for(tool))?;
+    let (program, mut args, env) = resolve_command_with_java(&command_for(tool), java_home)?;
     args.extend(tool_arguments(tool).unwrap_or_default());
-    let output = run_with_timeout(&program, &args, source.as_bytes(), RENDER_TIMEOUT)?;
-    extract_svg(&output)
+    let output = run_process_with_env(&program, &args, source.as_bytes(), &env, RENDER_TIMEOUT)?;
+    extract_svg(&output.stdout)
 }
 
 /// Reports whether each local tool can be found and which version it is.
 pub fn tool_status(tool: &str, command_spec: &str) -> ToolStatus {
+    tool_status_with_java(tool, command_spec, "")
+}
+
+/// Reports whether a local tool can be found and run using the configured OpenJDK path.
+pub fn tool_status_with_java(tool: &str, command_spec: &str, java_home: &str) -> ToolStatus {
+    if tool == "java" {
+        return java_tool_status(java_home);
+    }
+
     let mut status = ToolStatus {
         tool: tool.to_string(),
         command: command_spec.to_string(),
@@ -277,18 +678,19 @@ pub fn tool_status(tool: &str, command_spec: &str) -> ToolStatus {
         error: None,
     };
 
-    match resolve_command(command_spec) {
-        Ok((program, mut args)) => {
+    match resolve_command_with_java(command_spec, java_home) {
+        Ok((program, mut args, env)) => {
             args.push(match tool {
                 "plantuml" => "-version".into(),
                 "graphviz" => "-V".into(),
                 _ => "--version".into(),
             });
-            match run_with_timeout(&program, &args, b"", Duration::from_secs(20)) {
+            match run_process_with_env(&program, &args, b"", &env, Duration::from_secs(20)) {
                 Ok(output) => {
                     status.available = true;
-                    status.version = String::from_utf8_lossy(&output)
+                    status.version = String::from_utf8_lossy(&output.stdout)
                         .lines()
+                        .chain(String::from_utf8_lossy(&output.stderr).lines())
                         .map(str::trim)
                         .find(|line| !line.is_empty())
                         .map(|line| line.chars().take(120).collect());
@@ -371,5 +773,67 @@ mod tests {
                 .expect("plantuml render");
             assert!(svg.starts_with("<svg") && svg.contains("안녕"));
         }
+    }
+
+    #[test]
+    fn resolves_java_home_bundles_and_rejects_missing_configured_path() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bin_name = java_binary_name();
+
+        let mac_bundle = tmp.path().join("temurin-21.jdk");
+        let mac_bin_dir = mac_bundle.join("Contents").join("Home").join("bin");
+        fs::create_dir_all(&mac_bin_dir).expect("mkdir");
+        fs::write(mac_bin_dir.join(bin_name), b"").expect("touch");
+
+        let (exe, home) = resolve_java_path_spec(&mac_bundle).expect("bundle resolved");
+        assert_eq!(exe, mac_bin_dir.join(bin_name));
+        assert_eq!(home, mac_bundle.join("Contents").join("Home"));
+
+        let err = resolve_java("/nonexistent/openjdk-home-xyz").unwrap_err();
+        assert!(matches!(err, LocalRenderError::NotInstalled(_)));
+
+        let status = java_tool_status("/nonexistent/openjdk-home-xyz");
+        assert!(!status.available);
+        assert!(status.error.unwrap_or_default().contains("not-installed:"));
+
+        let jar_path = tmp.path().join("plantuml.jar");
+        fs::write(&jar_path, b"").expect("touch jar");
+        let jar_err = resolve_command_with_java(
+            &format!("\"{}\"", jar_path.display()),
+            "/nonexistent/openjdk-home-xyz",
+        )
+        .unwrap_err();
+        assert!(matches!(jar_err, LocalRenderError::NotInstalled(_)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn configured_java_home_runs_plantuml_with_java_home_env() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let jdk_home = tmp.path().join("openjdk-21");
+        let jdk_bin = jdk_home.join("bin");
+        fs::create_dir_all(&jdk_bin).expect("mkdir");
+        let fake_java = jdk_bin.join("java");
+        fs::write(
+            &fake_java,
+            "#!/bin/sh\nif [ \"$1\" = \"-version\" ]; then echo 'openjdk version \"21.0.5\"' >&2; exit 0; fi\necho \"<svg>$JAVA_HOME</svg>\"\n",
+        )
+        .expect("write java");
+        fs::set_permissions(&fake_java, fs::Permissions::from_mode(0o755)).expect("chmod java");
+
+        let jar_path = tmp.path().join("plantuml.jar");
+        fs::write(&jar_path, b"dummy").expect("write jar");
+
+        let java_arg = jdk_home.to_string_lossy().to_string();
+        let jar_cmd = format!("\"{}\"", jar_path.display());
+        let svg = render_local_with_java("plantuml", "@startuml\n@enduml\n", |_| jar_cmd.clone(), &java_arg)
+            .expect("render with configured java");
+        assert!(svg.contains(&fs::canonicalize(&jdk_home).unwrap().to_string_lossy().to_string()));
+
+        let status = java_tool_status(&java_arg);
+        assert!(status.available);
+        assert!(status.version.unwrap_or_default().contains("openjdk version \"21.0.5\""));
     }
 }

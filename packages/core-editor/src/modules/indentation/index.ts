@@ -4,6 +4,7 @@ import { acceptCompletion as acceptTooltipCompletion } from '@codemirror/autocom
 import { syntaxTree } from '@codemirror/language';
 import { TabKeyBehavior } from './types';
 import { hasTooltipCompletion } from '../completion';
+import { tryExpandReplacementOnTab } from '../autoArrows';
 import replaceSelections from '../commands/replaceSelections';
 
 /**
@@ -16,6 +17,10 @@ export const indentationKeymap: KeyBinding[] = [
     run: editor => {
       if (hasTooltipCompletion()) {
         acceptTooltipCompletion(editor);
+        return true;
+      }
+
+      if (tryExpandReplacementOnTab(editor)) {
         return true;
       }
 

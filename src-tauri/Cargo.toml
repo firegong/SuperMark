@@ -1,6 +1,6 @@
 [package]
 name = "supermark"
-version = "0.4.11"
+version = "0.4.12"
 description = "SuperMark — Markdown editor for Windows (Tauri v2 + WebView2 + CodeMirror 6 CoreEditor)"
 authors = ["SuperMark Contributors"]
 license = "MIT"
@@ -45,7 +45,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "objc2-core-graphics", "NSBitmapImageRep", "NSGraphics", "NSImageRep", "NSPrintInfo", "NSPrintOperation", "NSResponder", "NSView", "NSWindow"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKPDFConfiguration", "WKWebView"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFData", "CFDictionary", "CFURL"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGGeometry", "CGImage", "CGPDFContext", "CGPDFDocument", "CGPDFPage"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGDataProvider", "CGGeometry", "CGImage", "CGPDFContext", "CGPDFDocument", "CGPDFPage"] }
 block2 = "0.6"
 
 [target.'cfg(windows)'.dependencies]

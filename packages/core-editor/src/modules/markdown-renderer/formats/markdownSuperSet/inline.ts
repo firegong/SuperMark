@@ -1,7 +1,7 @@
 import { escapeHtml } from '../../utils';
 import { filterHtmlTag, htmlTagPattern, isSafeUrl, scopedDocumentStyle } from '../../core/htmlSanitizer';
 import { parseAttributes, safeClassNames, sanitizeSize } from './attributes';
-import { normalizeLabel, placeholderEnd, placeholderStart, slugifyUnicode, type SuperContext } from './context';
+import { group, isGmarkdownGuidelinesEnabled, normalizeLabel, placeholderEnd, placeholderStart, slugifyUnicode, type SuperContext } from './context';
 
 /**
  * Left-to-right inline scanner for SuperMarkdown.
@@ -183,18 +183,81 @@ function linkHtml(href: string, title: string, label: string, extraClass = ''): 
   return `<a href="${escapeHtml(href)}"${titleAttr}${classAttr}>${label}</a>`;
 }
 
+const genericImageAlt = /^(?:image|figure|diagram|plantuml|img|photo|picture|screenshot|그림|이미지)$/i;
+
 function imageHtml(src: string, alt: string, title: string, attributeSource: string | null): string {
   const titleAttr = title.length > 0 ? ` title="${escapeHtml(title)}"` : '';
   let style = '';
+  let classes = ['markedit-preview-image'];
   if (attributeSource !== null) {
     const attributes = parseAttributes(attributeSource);
     const width = sanitizeSize(attributes.values.get('width'));
     const height = sanitizeSize(attributes.values.get('height'));
     style = [width === null ? '' : `width: ${width};`, height === null ? '' : `height: ${height};`].join(' ').trim();
+    classes = [...classes, ...safeClassNames(attributes.classes)];
   }
 
   const styleAttr = style.length > 0 ? ` style="${style}"` : '';
-  return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"${titleAttr}${styleAttr} class="markedit-preview-image">`;
+  return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"${titleAttr}${styleAttr} class="${classes.join(' ')}">`;
+}
+
+export interface StandaloneImageInfo {
+  imgHtml: string;
+  caption: string | null;
+  label: string | undefined;
+}
+
+/**
+ * Parses a paragraph whose entire content is a single markdown image (`![alt](src "title"){attrs} [#fig:id]`)
+ * when gMarkdown guidelines are enabled and it carries a caption or label.
+ */
+export function parseStandaloneImage(text: string, context: SuperContext): StandaloneImageInfo | null {
+  if (!isGmarkdownGuidelinesEnabled(context) || !text.startsWith('![')) {
+    return null;
+  }
+
+  const close = findClosingBracket(text, 1);
+  if (close === -1) {
+    return null;
+  }
+
+  const alt = text.slice(2, close);
+  const image = tryLinkTail(text, close + 1, { context, inLink: false }, alt);
+  if (image?.href === undefined || image.href === null || !isSafeUrl(image.href, true)) {
+    return null;
+  }
+
+  const attrs = parseTrailingAttributes(text, image.end);
+  const tail = text.slice(attrs?.end ?? image.end);
+  const labelMatch = /^\s*(?:\[#([^\]\s]+)\])?\s*$/.exec(tail);
+  if (labelMatch === null) {
+    return null;
+  }
+
+  const parsedAttrs = attrs === null ? null : parseAttributes(attrs.source);
+  const explicitCaption = parsedAttrs?.values.get('caption')?.trim();
+  const titleText = image.title.trim();
+  const plainAlt = stripMarkup(alt).trim();
+
+  let caption: string | null = null;
+  if (explicitCaption !== undefined && explicitCaption.length > 0) {
+    caption = explicitCaption;
+  } else if (titleText.length > 0) {
+    caption = titleText;
+  } else if (plainAlt.length > 0 && !genericImageAlt.test(plainAlt)) {
+    caption = plainAlt;
+  }
+
+  const label = parsedAttrs?.values.get('label') ?? parsedAttrs?.id ?? group(labelMatch, 1);
+  if (caption === null && label === undefined) {
+    return null;
+  }
+
+  return {
+    imgHtml: imageHtml(image.href, stripMarkup(alt), image.title, attrs?.source ?? null),
+    caption,
+    label,
+  };
 }
 
 /** Plain-text version of a label for `alt` attributes. */

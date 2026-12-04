@@ -331,6 +331,13 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         // (MarkEdit wiki link removed)
         .build()?;
 
+    let export_submenu = SubmenuBuilder::new(app, "Export")
+        .item(&MenuItemBuilder::with_id("file.exportPdf", "PDF...").build(app)?)
+        .item(&MenuItemBuilder::with_id("file.exportPng", "PNG...").build(app)?)
+        .item(&MenuItemBuilder::with_id("file.exportJpg", "JPG...").build(app)?)
+        .item(&MenuItemBuilder::with_id("file.exportHtml", "HTML...").build(app)?)
+        .build()?;
+
     let file_menu = SubmenuBuilder::new(app, "File")
         .item(
             &MenuItemBuilder::with_id("file.new", "New")
@@ -390,14 +397,11 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         )
         .item(&copy_path_submenu)
         .item(&pandoc_submenu)
+        .item(&export_submenu)
         .separator()
         .item(
             &MenuItemBuilder::with_id("file.print", "Print...")
                 .accelerator("CmdOrCtrl+P")
-                .build(app)?,
-        )
-        .item(
-            &MenuItemBuilder::with_id("file.exportPdf", "Export as PDF...")
                 .build(app)?,
         )
         .separator()
@@ -926,9 +930,12 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
                 .to_string(),
         ),
         "file.versions.browse" => Some(WebBridge::format_chrome_call("openVersionHistory", None)),
-        // The preview pane scrolls inside the window, so the native print would capture only the
-        // visible part. The frontend lays the whole document out and asks the webview for a PDF.
+        // The preview pane scrolls inside the window, so native print would capture only the
+        // visible part. The frontend lays the whole document out before exporting.
         "file.exportPdf" => Some("window.chromeUI?.exportPdf?.();".to_string()),
+        "file.exportPng" => Some("window.chromeUI?.exportPng?.();".to_string()),
+        "file.exportJpg" => Some("window.chromeUI?.exportJpg?.();".to_string()),
+        "file.exportHtml" => Some("window.chromeUI?.exportHtml?.();".to_string()),
         "edit.undo" => Some(WebBridge::format_call("history", "undo", None)),
         "edit.redo" => Some(WebBridge::format_call("history", "redo", None)),
         "edit.find" => Some(WebBridge::format_chrome_call("openFindBar", Some(json!(false)))),
@@ -2193,10 +2200,19 @@ mod tests {
         }
         // Print is handled natively (window.print is stubbed in release builds).
         assert!(menu_id_to_web_script("file.print").is_none());
-        // Export as PDF renders the whole document in the frontend, then captures the page.
+        // Export items render the whole document in the frontend before saving.
         assert!(menu_id_to_web_script("file.exportPdf")
             .expect("export pdf")
             .contains("exportPdf"));
+        assert!(menu_id_to_web_script("file.exportPng")
+            .expect("export png")
+            .contains("exportPng"));
+        assert!(menu_id_to_web_script("file.exportJpg")
+            .expect("export jpg")
+            .contains("exportJpg"));
+        assert!(menu_id_to_web_script("file.exportHtml")
+            .expect("export html")
+            .contains("exportHtml"));
         // View toggles are persisted.
         assert!(menu_id_to_web_script("view.line_numbers")
             .expect("line numbers")

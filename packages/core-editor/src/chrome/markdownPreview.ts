@@ -1,5 +1,16 @@
 import { createElement } from './utils';
 import { renderedPreviewCopy } from './previewClipboard';
+import {
+  blobToBase64,
+  buildStandalonePreviewHtml,
+  capturePreviewImage,
+} from './pngExport';
+import {
+  createImageExportModal,
+  type ImageExportFormat,
+  type ImageExportModalController,
+  type ImagePrepareResult,
+} from './imageExportModal';
 import { isEditorLivePreview } from './liveEditorPreview';
 import {
   buildAnchors,
@@ -13,6 +24,7 @@ import { globalState } from '../common/store';
 import { bumpPreviewAssetVersion, getDocumentPath, resolvePreviewImages } from '../common/documentPath';
 import {
   createPdfExportModal,
+  type PaginatedExportFormat,
   type PdfExportModalController,
   type PdfOrientation,
   type PdfPaperSize,
@@ -30,6 +42,7 @@ import {
   clearSuperSetIncludes,
   previewFor,
   previewFrame,
+  superMarkdownEngine,
   type MarkdownSyntaxStandard,
   type PreviewHost,
 } from '../modules/markdown-renderer';
@@ -171,6 +184,12 @@ function showPreviewContextMenu(x: number, y: number): void {
       return item;
     };
 
+    const divider = document.createElement('div');
+    divider.className = 'markedit-preview-context-divider';
+    divider.style.height = '1px';
+    divider.style.margin = '4px 0';
+    divider.style.background = '#e5e7eb';
+
     menu.appendChild(makeItem(hasSelection ? 'Copy' : 'Copy All', () => {
       void copyPreviewContent();
     }));
@@ -180,8 +199,18 @@ function showPreviewContextMenu(x: number, y: number): void {
       bumpPreviewAssetVersion();
       updateContent(true);
     }));
+    menu.appendChild(divider);
     menu.appendChild(makeItem('Export as PDF', () => {
       void exportMarkdownPdf();
+    }));
+    menu.appendChild(makeItem('Export as PNG', () => {
+      void exportMarkdownPng();
+    }));
+    menu.appendChild(makeItem('Export as JPG', () => {
+      void exportMarkdownJpg();
+    }));
+    menu.appendChild(makeItem('Export as HTML', () => {
+      void exportMarkdownHtml();
     }));
 
     document.body.appendChild(menu);
@@ -1375,6 +1404,14 @@ export function setMarkdownRenderer(id: string): void {
   }
 }
 
+export function setGmarkdownGuidelines(enabled: boolean): void {
+  const changed = superMarkdownEngine.isGmarkdownGuidelinesEnabled() !== enabled;
+  superMarkdownEngine.setGmarkdownGuidelines(enabled);
+  if (changed) {
+    updateContent(true);
+  }
+}
+
 /** Re-renders the preview, e.g. after a renderer plugin or the diagram server changed. */
 export function refreshMarkdownPreview(): void {
   updateContent(true);
@@ -1406,17 +1443,34 @@ export async function copyPreviewHtml(): Promise<void> {
   }
 }
 
-/** The PDF's default name: the Markdown file's name, so an export sits next to its source. */
-export function pdfFileNameFor(documentPath: string | null): string {
+/** Default export file name matching the current Markdown document with `extension`. */
+export function exportFileNameFor(documentPath: string | null, extension: string): string {
+  const ext = extension.replace(/^\./, '');
   if (documentPath === null) {
-    return 'Untitled.pdf';
+    return `Untitled.${ext}`;
   }
   const name = documentPath.split(/[\\/]/).pop() ?? '';
   const stem = name.replace(/\.[^.]+$/, '');
-  return `${stem.length > 0 ? stem : 'Untitled'}.pdf`;
+  return `${stem.length > 0 ? stem : 'Untitled'}.${ext}`;
 }
 
-/** The folder the PDF dialog should start in: the Markdown file's folder. */
+export function pngFileNameFor(documentPath: string | null): string {
+  return exportFileNameFor(documentPath, 'png');
+}
+
+export function jpgFileNameFor(documentPath: string | null): string {
+  return exportFileNameFor(documentPath, 'jpg');
+}
+
+export function htmlFileNameFor(documentPath: string | null): string {
+  return exportFileNameFor(documentPath, 'html');
+}
+
+export function pdfFileNameFor(documentPath: string | null): string {
+  return exportFileNameFor(documentPath, 'pdf');
+}
+
+/** The folder export dialogs start in: the Markdown file's folder. */
 export function pdfDirectoryFor(documentPath: string | null): string | null {
   if (documentPath === null) {
     return null;
@@ -1425,14 +1479,111 @@ export function pdfDirectoryFor(documentPath: string | null): string | null {
   return directory === documentPath || directory.length === 0 ? null : directory;
 }
 
+const defaultImageExportWidth = 900;
+const defaultImageExportPadding = '40px 48px';
+
 let activePdfModal: PdfExportModalController | null = null;
-let pdfCaptureInFlight = false;
+let activeImageModal: ImageExportModalController | null = null;
+let exportLayoutInFlight = false;
+
+function isOpaqueCssColor(value: string | undefined): value is string {
+  if (value === undefined) {
+    return false;
+  }
+  const trimmed = value.trim().toLowerCase();
+  return trimmed !== '' && trimmed !== 'transparent' && trimmed !== 'rgba(0, 0, 0, 0)';
+}
+
+function resolveExportColors(): { background: string; color: string } {
+  const colors = globalState.colors;
+  const bodyStyle = getComputedStyle(document.body);
+  const rootStyle = getComputedStyle(document.documentElement);
+  const darkPreferred = document.documentElement.dataset.appearance === 'dark'
+    || (document.documentElement.dataset.appearance !== 'light'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+  const background = (isOpaqueCssColor(colors?.background) ? colors.background : null)
+    ?? (isOpaqueCssColor(bodyStyle.backgroundColor) ? bodyStyle.backgroundColor : null)
+    ?? (isOpaqueCssColor(rootStyle.getPropertyValue('--chrome-bg-solid')) ? rootStyle.getPropertyValue('--chrome-bg-solid').trim() : null)
+    ?? (darkPreferred ? '#0d1117' : '#ffffff');
+
+  const color = (isOpaqueCssColor(colors?.text) ? colors.text : null)
+    ?? (isOpaqueCssColor(bodyStyle.color) ? bodyStyle.color : null)
+    ?? (darkPreferred ? '#e6edf3' : '#1f2328');
+
+  return { background, color };
+}
+
+function showExportError(title: string, message: string): void {
+  const alert = (window as unknown as { MarkEdit?: { showAlert?: (spec: { title: string; message: string }) => Promise<number> } }).MarkEdit?.showAlert;
+  if (alert !== undefined) {
+    void alert({ title, message });
+    return;
+  }
+  console.error(`[MarkEdit] ${title} failed: ${message}`);
+}
+
+interface ExportLayoutOptions {
+  width?: number;
+  padding?: string;
+}
 
 /**
- * File → Export as PDF (and the preview context menu): paginates the full document into a PDF
- * preview where the user can choose specific pages, and saves next to the Markdown file.
+ * Temporarily lays out the full preview document outside viewport clipping, runs `task`,
+ * and guarantees restoration of normal editor/preview chrome even if an error is thrown.
  */
-export async function exportMarkdownPdf(): Promise<void> {
+async function withExportLayout<T>(
+  options: ExportLayoutOptions,
+  task: (root: HTMLElement, body: HTMLElement, colors: { background: string; color: string }) => Promise<T>,
+): Promise<T> {
+  if (exportLayoutInFlight) {
+    throw new Error('Another export operation is already in progress.');
+  }
+  exportLayoutInFlight = true;
+
+  const { background, color } = resolveExportColors();
+  const rootClass = options.width === undefined
+    ? 'markedit-markdown-preview-pane markedit-pdf-export'
+    : 'markedit-markdown-preview-pane markedit-pdf-export markedit-image-export';
+  const root = createElement('div', rootClass);
+  root.style.setProperty('--preview-bg', background);
+  root.style.setProperty('--preview-fg', color);
+  if (options.width !== undefined) {
+    root.style.setProperty('--export-width', `${options.width}px`);
+  }
+
+  const body = createElement('div', 'markedit-preview-body', root);
+  if (options.padding !== undefined) {
+    body.style.padding = options.padding;
+    body.style.boxSizing = 'border-box';
+  }
+
+  document.body.appendChild(root);
+  document.documentElement.style.setProperty('--preview-bg', background);
+  document.documentElement.classList.add('markedit-exporting-pdf');
+  document.body.classList.add('markedit-exporting-pdf');
+  const previousCursor = document.body.style.cursor;
+  document.body.style.cursor = 'progress';
+
+  try {
+    await renderPdfBody(body);
+    return await task(root, body, { background, color });
+  } finally {
+    document.documentElement.classList.remove('markedit-exporting-pdf');
+    document.body.classList.remove('markedit-exporting-pdf');
+    document.documentElement.style.removeProperty('--preview-bg');
+    document.body.style.cursor = previousCursor;
+    root.remove();
+    exportLayoutInFlight = false;
+  }
+}
+
+/**
+ * File → Export → PDF... (and preview context menu): paginates the full document into a PDF
+ * preview where the user can choose pages and export as PDF, PNG pages, or JPG pages.
+ */
+export async function exportMarkdownPdf(initialFormat: PaginatedExportFormat = 'pdf'): Promise<void> {
   hidePreviewContextMenu();
 
   const invoke = window.__TAURI_INTERNALS__?.invoke;
@@ -1440,8 +1591,11 @@ export async function exportMarkdownPdf(): Promise<void> {
     console.warn('[MarkEdit] PDF export is available in the desktop app only.');
     return;
   }
-  if (pdfCaptureInFlight) {
+  if (exportLayoutInFlight) {
     return;
+  }
+  if (activeImageModal !== null) {
+    activeImageModal.close();
   }
   if (activePdfModal !== null) {
     activePdfModal.focus();
@@ -1455,38 +1609,14 @@ export async function exportMarkdownPdf(): Promise<void> {
   const capturePaginatedPdf = async (
     paperSize: PdfPaperSize,
     orientation: PdfOrientation,
-  ): Promise<PdfPrepareResult> => {
-    if (pdfCaptureInFlight) {
-      throw new Error('PDF capture already in progress.');
-    }
-    pdfCaptureInFlight = true;
-
-    const root = createElement('div', 'markedit-markdown-preview-pane markedit-pdf-export');
-    // The pane normally receives these from the editor theme (syncEditorStyles).
-    const colors = globalState.colors;
-    const bodyStyle = getComputedStyle(document.body);
-    root.style.setProperty('--preview-bg', colors?.background ?? bodyStyle.backgroundColor);
-    root.style.setProperty('--preview-fg', colors?.text ?? bodyStyle.color);
-    const body = createElement('div', 'markedit-preview-body', root);
-    document.body.appendChild(root);
-    document.documentElement.classList.add('markedit-exporting-pdf');
-    document.body.classList.add('markedit-exporting-pdf');
-
-    try {
-      await renderPdfBody(body);
-      const prepared = await invoke('prepare_pdf_export', { paperSize, orientation }) as PdfPrepareResult;
-      return prepared;
-    } finally {
-      document.documentElement.classList.remove('markedit-exporting-pdf');
-      document.body.classList.remove('markedit-exporting-pdf');
-      root.remove();
-      pdfCaptureInFlight = false;
-    }
-  };
+  ): Promise<PdfPrepareResult> => withExportLayout({}, async () => (
+    await invoke('prepare_pdf_export', { paperSize, orientation }) as PdfPrepareResult
+  ));
 
   try {
     const initialPrepare = await capturePaginatedPdf('a4', 'portrait');
     const modal = createPdfExportModal({
+      initialFormat,
       defaultDirectory,
       defaultFileName,
       initialPrepare,
@@ -1500,7 +1630,163 @@ export async function exportMarkdownPdf(): Promise<void> {
     hostRoot.appendChild(modal.element);
     modal.focus();
   } catch (error) {
-    console.error('[MarkEdit] Failed to prepare PDF export:', error);
+    showExportError('Export as PDF', error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function exportMarkdownImage(initialFormat: ImageExportFormat): Promise<void> {
+  hidePreviewContextMenu();
+
+  const invoke = window.__TAURI_INTERNALS__?.invoke;
+  if (invoke === undefined) {
+    console.warn(`[MarkEdit] ${initialFormat.toUpperCase()} export is available in the desktop app only.`);
+    return;
+  }
+  if (exportLayoutInFlight) {
+    return;
+  }
+  if (activePdfModal !== null) {
+    activePdfModal.close();
+  }
+  if (activeImageModal !== null) {
+    activeImageModal.focus();
+    return;
+  }
+
+  const documentPath = getDocumentPath();
+  const defaultDirectory = pdfDirectoryFor(documentPath);
+  const baseFileName = exportFileNameFor(documentPath, initialFormat);
+
+  const prepareImageCapture = async (targetWidth: number, targetScale: number): Promise<ImagePrepareResult> => (
+    withExportLayout({ width: targetWidth, padding: defaultImageExportPadding }, async (_root, body, colors) => {
+      const width = Math.max(targetWidth, Math.ceil(body.scrollWidth));
+      const height = Math.max(1, Math.ceil(body.scrollHeight));
+      try {
+        const result = await invoke('prepare_image_export', {
+          width,
+          height,
+          scale: targetScale,
+          background: colors.background,
+        }) as ImagePrepareResult | undefined;
+        if (result !== undefined) {
+          return result;
+        }
+      } catch {
+        // Fall through to cross-platform canvas capture when native capture is unavailable.
+      }
+      return {
+        supported: false,
+        exportId: '',
+        width,
+        height,
+        pixelWidth: Math.round(width * targetScale),
+        pixelHeight: Math.round(height * targetScale),
+        effectiveScale: targetScale,
+        previewDataUrl: null,
+      };
+    })
+  );
+
+  const saveFallbackImage = async (
+    targetPath: string,
+    targetWidth: number,
+    format: ImageExportFormat,
+    scale: number,
+    quality: number,
+  ): Promise<void> => withExportLayout(
+    { width: targetWidth, padding: defaultImageExportPadding },
+    async (_root, body, colors) => {
+      const width = Math.max(targetWidth, Math.ceil(body.scrollWidth));
+      const height = Math.max(1, Math.ceil(body.scrollHeight));
+      const blob = await capturePreviewImage(body, {
+        width,
+        height,
+        padding: defaultImageExportPadding,
+        background: colors.background,
+        format,
+        scale,
+        quality,
+      });
+      await invoke('write_file_base64', { path: targetPath, data: await blobToBase64(blob) });
+    },
+  );
+
+  try {
+    const initialPrepare = await prepareImageCapture(defaultImageExportWidth, 2);
+    const modal = createImageExportModal({
+      initialFormat,
+      defaultDirectory,
+      baseFileName,
+      initialPrepare,
+      prepareCapture: prepareImageCapture,
+      saveFallback: saveFallbackImage,
+      onSwitchToPaginated: selectedFormat => {
+        void exportMarkdownPdf(selectedFormat);
+      },
+      onClose: () => {
+        activeImageModal = null;
+      },
+    });
+    activeImageModal = modal;
+    const hostRoot = document.querySelector('.markedit-chrome-root') ?? document.body;
+    hostRoot.appendChild(modal.element);
+    modal.focus();
+  } catch (error) {
+    showExportError(
+      `Export as ${initialFormat.toUpperCase()}`,
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+/** File → Export → PNG... (and preview context menu). */
+export async function exportMarkdownPng(): Promise<void> {
+  await exportMarkdownImage('png');
+}
+
+/** File → Export → JPG... (and preview context menu). */
+export async function exportMarkdownJpg(): Promise<void> {
+  await exportMarkdownImage('jpg');
+}
+
+/** File → Export → HTML... (and preview context menu): writes a self-contained HTML file. */
+export async function exportMarkdownHtml(): Promise<void> {
+  hidePreviewContextMenu();
+
+  const invoke = window.__TAURI_INTERNALS__?.invoke;
+  if (invoke === undefined) {
+    console.warn('[MarkEdit] HTML export is available in the desktop app only.');
+    return;
+  }
+  if (exportLayoutInFlight) {
+    return;
+  }
+
+  const documentPath = getDocumentPath();
+  const defaultDirectory = pdfDirectoryFor(documentPath);
+  const defaultFileName = htmlFileNameFor(documentPath);
+
+  try {
+    const html = await withExportLayout(
+      { width: defaultImageExportWidth, padding: defaultImageExportPadding },
+      async (_root, body, colors) => buildStandalonePreviewHtml(body, {
+        title: defaultFileName,
+        background: colors.background,
+        color: colors.color,
+      }),
+    );
+
+    const target = await invoke('choose_export_path', {
+      filterName: 'HTML Document',
+      extensions: ['html', 'htm'],
+      defaultDirectory,
+      fileName: defaultFileName,
+    }) as string | null;
+    if (typeof target === 'string' && target.length > 0) {
+      await invoke('write_file_text', { path: target, content: html });
+    }
+  } catch (error) {
+    showExportError('Export as HTML', error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -1518,14 +1804,17 @@ async function renderPdfBody(body: HTMLElement): Promise<void> {
   };
 
   const engine = getActiveMarkdownRenderer();
-  previewFor(engine).render(body, getEditorText(), engine, host);
+  const preview = previewFor(engine);
+  preview.render(body, getEditorText(), engine, host);
 
-  // An extension parser renders a complete document into a frame asynchronously; folding its
-  // styles and body into the page makes the capture span the whole document.
-  const adoptedFrame = await adoptPreviewFrame(body);
-  if (adoptedFrame) {
-    resolvePreviewImages(body);
-    await hydrateDiagrams(body);
+  if (preview.id === 'frame') {
+    // An extension parser renders a complete document into a frame asynchronously; folding its
+    // styles and body into the page makes the capture span the whole document.
+    const adoptedFrame = await adoptPreviewFrame(body);
+    if (adoptedFrame) {
+      resolvePreviewImages(body);
+      await hydrateDiagrams(body);
+    }
   }
   await hydration;
   await settleExportResources(body);

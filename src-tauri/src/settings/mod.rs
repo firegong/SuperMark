@@ -194,6 +194,9 @@ pub struct UserSettings {
     /// Command for local PlantUML: `plantuml`, a path to `plantuml.jar`, or `java -jar …`.
     #[serde(rename = "preview.plantumlCommand")]
     pub plantuml_command: String,
+    /// OpenJDK / Java installation directory or `java` binary path for PlantUML (`""` = auto-detect).
+    #[serde(rename = "preview.javaHome")]
+    pub java_home: String,
     /// Command for local D2.
     #[serde(rename = "preview.d2Command")]
     pub d2_command: String,
@@ -201,6 +204,10 @@ pub struct UserSettings {
     /// links, code and blockquotes), keyed by theme id or `extension:<script file name>`.
     #[serde(rename = "preview.themeStyles")]
     pub preview_theme_styles: Value,
+    /// Enable gMarkdown-Format guidelines (captions for tables, diagrams/code, and figures) in
+    /// Markdown Super Set without introducing incompatible core syntax.
+    #[serde(rename = "preview.gmarkdownGuidelines")]
+    pub gmarkdown_guidelines: bool,
 
     /// Version of the settings file format, for one-time migrations (see `migrate_settings`).
     #[serde(rename = "meta.settingsRevision")]
@@ -266,7 +273,7 @@ impl Default for UserSettings {
             indent_unit: "  ".to_string(),
             autosave: true,
             auto_arrows: true,
-            arrow_replacements: "{\"->\":\"→\",\"=>\":\"⇒\"}".to_string(),
+            arrow_replacements: String::new(),
             insert_final_newline: false,
             trim_trailing_whitespace: false,
             suggest_while_typing: false,
@@ -285,8 +292,10 @@ impl Default for UserSettings {
             diagram_server: "https://kroki.io".to_string(),
             diagram_rendering: "auto".to_string(),
             plantuml_command: "plantuml".to_string(),
+            java_home: String::new(),
             d2_command: "d2".to_string(),
             preview_theme_styles: json!({}),
+            gmarkdown_guidelines: true,
             settings_revision: SETTINGS_REVISION,
         }
     }
@@ -410,10 +419,15 @@ impl UserSettings {
             obj.insert("diagramServer".to_string(), json!(self.diagram_server));
             obj.insert("diagramRendering".to_string(), json!(self.diagram_rendering));
             obj.insert("plantumlCommand".to_string(), json!(self.plantuml_command));
+            obj.insert("javaHome".to_string(), json!(self.java_home));
             obj.insert("d2Command".to_string(), json!(self.d2_command));
             obj.insert(
                 "previewThemeStyles".to_string(),
                 self.preview_theme_styles.clone(),
+            );
+            obj.insert(
+                "gmarkdownGuidelines".to_string(),
+                json!(self.gmarkdown_guidelines),
             );
         }
         val
@@ -474,8 +488,12 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         "preview.diagramServer" | "diagramServer" => Some("preview.diagramServer"),
         "preview.diagramRendering" | "diagramRendering" => Some("preview.diagramRendering"),
         "preview.plantumlCommand" | "plantumlCommand" => Some("preview.plantumlCommand"),
+        "preview.javaHome" | "javaHome" => Some("preview.javaHome"),
         "preview.d2Command" | "d2Command" => Some("preview.d2Command"),
         "preview.themeStyles" | "previewThemeStyles" => Some("preview.themeStyles"),
+        "preview.gmarkdownGuidelines" | "gmarkdownGuidelines" => {
+            Some("preview.gmarkdownGuidelines")
+        }
         "meta.settingsRevision" => Some("meta.settingsRevision"),
         _ => None,
     }
@@ -677,6 +695,7 @@ impl SettingsManager {
             serde_json::to_string(&settings.theme_extension).unwrap_or_else(|_| "\"\"".to_string());
         let preview_theme_styles_json = serde_json::to_string(&settings.preview_theme_styles)
             .unwrap_or_else(|_| "{}".to_string());
+        let gmarkdown_guidelines = settings.gmarkdown_guidelines;
         let reduce_trans_str = if settings.reduce_transparency {
             "true"
         } else {
@@ -723,6 +742,7 @@ impl SettingsManager {
   window.chromeUI?.setEditorLivePreview?.({live_preview});
   window.chromeUI?.setThemeExtension?.({theme_extension_json});
   window.chromeUI?.setPreviewThemeStyles?.({preview_theme_styles_json});
+  window.chromeUI?.setGmarkdownGuidelines?.({gmarkdown_guidelines});
 }})();"#
         )
     }
@@ -836,10 +856,23 @@ mod tests {
         assert_eq!(with_renderer.diagram_rendering, "auto");
         assert_eq!(with_renderer.plantuml_command, "plantuml");
         let local = mgr
-            .update_user_settings(&json!({ "diagramRendering": "local", "plantumlCommand": "C:\\tools\\plantuml.jar" }))
+            .update_user_settings(&json!({
+                "diagramRendering": "local",
+                "plantumlCommand": "C:\\tools\\plantuml.jar",
+                "javaHome": "C:\\Program Files\\Eclipse Adoptium\\jdk-21"
+            }))
             .expect("local diagrams");
         assert_eq!(local.diagram_rendering, "local");
         assert_eq!(local.plantuml_command, "C:\\tools\\plantuml.jar");
+        assert_eq!(local.java_home, "C:\\Program Files\\Eclipse Adoptium\\jdk-21");
+        assert_eq!(
+            local.to_frontend_value()["javaHome"],
+            "C:\\Program Files\\Eclipse Adoptium\\jdk-21"
+        );
+        assert_eq!(
+            local.to_frontend_value()["preview.javaHome"],
+            "C:\\Program Files\\Eclipse Adoptium\\jdk-21"
+        );
         assert!(mgr.build_live_sync_js(&local).contains("setDiagramRendering?.(\"local\")"));
         let no_server = mgr
             .update_user_settings(&json!({ "diagramServer": "" }))
@@ -855,6 +888,19 @@ mod tests {
         assert!(mgr
             .build_live_sync_js(&with_renderer)
             .contains("window.chromeUI?.setMarkdownRenderer?.(\"super\")"));
+        assert!(with_renderer.gmarkdown_guidelines);
+        let without_guidelines = mgr
+            .update_user_settings(&json!({ "gmarkdownGuidelines": false }))
+            .expect("disable gmarkdown guidelines");
+        assert!(!without_guidelines.gmarkdown_guidelines);
+        assert_eq!(without_guidelines.to_frontend_value()["gmarkdownGuidelines"], false);
+        assert_eq!(
+            without_guidelines.to_frontend_value()["preview.gmarkdownGuidelines"],
+            false
+        );
+        assert!(mgr
+            .build_live_sync_js(&without_guidelines)
+            .contains("window.chromeUI?.setGmarkdownGuidelines?.(false)"));
     }
 
     #[test]

@@ -468,3 +468,99 @@ describe('SuperMarkdown: sample document', () => {
     expect(render('# A\r\n\r\n- [ ] b\r\n')).toContain('data-line="2"');
   });
 });
+
+describe('SuperMarkdown: gMarkdown-Format caption guidelines', () => {
+  test('supports table captions above pipe and grid tables and comment priority', () => {
+    const commentTable = render('<!-- table title="성능 요약" -->\n\n| 항목 | 값 |\n|---|---|\n| 지연 | 12ms |');
+    expect(commentTable).toContain('<caption class="msm-caption">성능 요약</caption>');
+    expect(commentTable).not.toContain('<!-- table');
+
+    const lineTable = render('Table 1-1: 처리량 비교\n| 엔진 | TPS |\n|---|---|\n| V1 | 100 |');
+    expect(lineTable).toContain('<caption class="msm-caption"><span class="msm-caption-label">Table 1-1:</span> 처리량 비교</caption>');
+
+    const priorityTable = render('<!-- table title="최종 제목" -->\nTable: 보조 제목\n\n+---+---+\n| A | B |\n+===+===+\n| 1 | 2 |\n+---+---+');
+    expect(priorityTable).toContain('<caption class="msm-caption">최종 제목</caption>');
+    expect(priorityTable).not.toContain('보조 제목');
+  });
+
+  test('promotes MPE caption row inside pipe tables while preserving merges', () => {
+    const html = render('| Table 2-1: 분기 실적 |||\n| 항목 | Q1 | Q2 |\n|---|---|---|\n| 매출 | 10 | < |');
+    expect(html).toContain('<caption class="msm-caption"><span class="msm-caption-label">Table 2-1:</span> 분기 실적</caption>');
+    expect(html).toContain('<th>항목</th>');
+    expect(html).toContain('<td colspan="2">10</td>');
+
+    const singleHeaderMpe = render('| 표 1: 요약 ||\n|---|---|\n| 키 | 값 |');
+    expect(singleHeaderMpe).toContain('<caption class="msm-caption"><span class="msm-caption-label">표 1:</span> 요약</caption>');
+    expect(singleHeaderMpe).toContain('<th>키</th><th>값</th>');
+  });
+
+  test('supports diagram and code block title attributes including attached braces', () => {
+    expect(parseCodeInfo('plantuml{title="Figure 3-1: Architecture"}').attributes.values.get('title')).toBe('Figure 3-1: Architecture');
+
+    const diagramHtml = render(
+      '```mermaid{title="Figure 3-1: 요청 흐름"}\ngraph TD;\nA-->B;\n```',
+      { diagramRenderer: () => '<svg></svg>' },
+    );
+    expect(diagramHtml).toContain('<figure class="msm-figure">');
+    expect(diagramHtml).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">Figure 3-1:</span> 요청 흐름</figcaption>');
+
+    const codeHtml = render('```c{title="Code 5-1: 초기화"}\nint main(void) { return 0; }\n```');
+    expect(codeHtml).toContain('<div class="msm-caption msm-code-caption"><span class="msm-caption-label">Code 5-1:</span> 초기화</div>');
+  });
+
+  test('renders standalone figure captions and keeps generic/inline images uncaptioned', () => {
+    const attrFig = render('![preview](arch.png){width=60% caption="Figure 1-1: 구조도"}');
+    expect(attrFig).toContain('<figure class="msm-figure">');
+    expect(attrFig).toContain('style="width: 60%;"');
+    expect(attrFig).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">Figure 1-1:</span> 구조도</figcaption>');
+
+    const titleFig = render('![diagram](seq.png "시퀀스 다이어그램")');
+    expect(titleFig).toContain('<figure class="msm-figure"><img');
+    expect(titleFig).toContain('<figcaption class="msm-caption">시퀀스 다이어그램</figcaption></figure>');
+
+    const altFig = render('![그림 2-1: 배포 구성](deploy.png){#fig:deploy}\n\n참조 [#fig:deploy]');
+    expect(altFig).toContain('<figure class="msm-figure" id="fig:deploy">');
+    expect(altFig).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">그림 1:</span> 그림 2-1: 배포 구성</figcaption>');
+    expect(altFig).toContain('>그림 1</a>');
+
+    const genericImg = render('![image](raw.png)');
+    expect(genericImg).not.toContain('<figure');
+    expect(genericImg).toContain('<p class="markedit-preview-block"');
+
+    const inlineImg = render('본문 중 ![그림 1: 인라인](icon.png) 예시');
+    expect(inlineImg).not.toContain('<figure');
+    expect(inlineImg).toContain('<p class="markedit-preview-block"');
+  });
+
+  test('can be disabled via options or engine toggle without altering core syntax', () => {
+    const md = [
+      '<!-- table title="숨김" -->',
+      'Table: 표 제목',
+      '| A | B |',
+      '|---|---|',
+      '| 1 | 2 |',
+      '',
+      '```mermaid{title="Diagram 1"}',
+      'graph TD; A-->B;',
+      '```',
+      '',
+      '![그림 1-1: 아키텍처](arch.png)',
+    ].join('\n');
+
+    const disabled = render(md, {
+      enableGmarkdownGuidelines: false,
+      diagramRenderer: () => '<svg></svg>',
+    });
+    expect(disabled).not.toContain('<caption class="msm-caption">');
+    expect(disabled).toContain('>Table: 표 제목</p>');
+    expect(disabled).not.toContain('<figcaption');
+
+    const localEngine = new SuperMarkdownEngine();
+    localEngine.setGmarkdownGuidelines(false);
+    expect(localEngine.isGmarkdownGuidelinesEnabled()).toBe(false);
+    expect(localEngine.render('Table: 비활성\n| A |\n|---|\n| 1 |')).not.toContain('<caption');
+
+    localEngine.setGmarkdownGuidelines(true);
+    expect(localEngine.render('Table: 활성\n| A |\n|---|\n| 1 |')).toContain('<caption class="msm-caption">');
+  });
+});

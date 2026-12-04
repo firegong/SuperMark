@@ -24,11 +24,15 @@ import {
   getMarkdownStandard,
   registerMarkdownRenderer,
   setMarkdownRenderer,
+  setGmarkdownGuidelines,
   refreshMarkdownPreview,
   publishViewState,
   togglePreviewSyncScroll,
   copyPreviewHtml,
   exportMarkdownPdf,
+  exportMarkdownPng,
+  exportMarkdownJpg,
+  exportMarkdownHtml,
   MarkdownPreviewMode,
 } from './markdownPreview';
 import { isEditorLivePreview, setEditorLivePreview } from './liveEditorPreview';
@@ -261,6 +265,9 @@ export function initChromeUI(): void {
     setPreviewThemeStyles(styles) {
       setPreviewThemeStyles(styles);
     },
+    setGmarkdownGuidelines(enabled) {
+      setGmarkdownGuidelines(enabled);
+    },
     toggleEditorLivePreview() {
       const enabled = !isEditorLivePreview();
       setEditorLivePreview(enabled);
@@ -273,6 +280,15 @@ export function initChromeUI(): void {
     },
     exportPdf() {
       void exportMarkdownPdf();
+    },
+    exportPng() {
+      void exportMarkdownPng();
+    },
+    exportJpg() {
+      void exportMarkdownJpg();
+    },
+    exportHtml() {
+      void exportMarkdownHtml();
     },
     setDiagramRendering(mode) {
       setDiagramRendering(mode);
@@ -296,6 +312,10 @@ export function initChromeUI(): void {
   }
   if (typeof savedRenderer === 'string' && savedRenderer.length > 0) {
     setMarkdownRenderer(savedRenderer);
+  }
+  const savedGmarkdownGuidelines = savedSettings?.gmarkdownGuidelines ?? savedSettings?.['preview.gmarkdownGuidelines'];
+  if (typeof savedGmarkdownGuidelines === 'boolean') {
+    setGmarkdownGuidelines(savedGmarkdownGuidelines);
   }
   const reducedTransparency = savedSettings?.reduceTransparency ?? savedSettings?.['window.reduceTransparency'];
   if (reducedTransparency !== undefined) {
