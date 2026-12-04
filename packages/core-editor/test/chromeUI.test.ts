@@ -2118,7 +2118,7 @@ describe('PDF Export & Page Selection', () => {
     const addBar = document.querySelector('.markedit-replacements-add') as HTMLElement;
     const triggerInput = addBar.querySelector('.markedit-replacements-trigger') as HTMLInputElement;
     const outputInput = addBar.querySelector('.markedit-replacements-output') as HTMLInputElement;
-    const addBtn = addBar.querySelector('button') as HTMLButtonElement;
+    const addBtn = addBar.querySelector('.markedit-replacements-add-btn') as HTMLButtonElement;
 
     triggerInput.value = '/sig';
     outputInput.value = '-- Alice ({{date}})';
@@ -2133,5 +2133,21 @@ describe('PDF Export & Page Selection', () => {
       return typeof patch?.arrowReplacements === 'string' && patch.arrowReplacements.includes('"/sig"');
     });
     expect(patchCall).toBeDefined();
+
+    // Record a keyboard shortcut on the first symbol row in the table.
+    const firstHotkeyBtn = document.querySelector('.markedit-replacements-row .markedit-replacements-hotkey') as HTMLButtonElement;
+    expect(firstHotkeyBtn.textContent).toBe('Set key');
+    firstHotkeyBtn.click();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'R', altKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    await flushAsync();
+
+    const shortcutCall = invoke.mock.calls.find(call => {
+      if (call[0] !== 'settings_update') {
+        return false;
+      }
+      const patch = (call[1] as { patch?: { arrowReplacements?: string } } | undefined)?.patch;
+      return typeof patch?.arrowReplacements === 'string' && patch.arrowReplacements.includes('Alt+Shift+R');
+    });
+    expect(shortcutCall).toBeDefined();
   });
 });
