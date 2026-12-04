@@ -364,6 +364,16 @@ describe('SuperMarkdown: HTML, comments, tags, block refs (§9, §10)', () => {
     expect(html).not.toMatch(/onerror|onclick|javascript:x"/);
   });
 
+  test('sanitizeHtml applies document styles only inside the preview', () => {
+    const html = sanitizeHtml('<style>@import url(x.css); .mermaid path { stroke-width: 4px }</style><p>x</p>');
+    expect(html).toContain('<style data-sm-scoped-style>');
+    expect(html).toContain('@scope (.markedit-preview-body)');
+    expect(html).toContain('.mermaid path { stroke-width: 4px }');
+    expect(html).not.toContain('@import');
+    expect(html).not.toContain('&lt;style');
+    expect(html).toContain('<p>x</p>');
+  });
+
   test('sanitizeHtml drops comments and entity-encoded javascript URLs', () => {
     expect(sanitizeHtml('<!-- c --><a href="jav&#x61;script:x">a</a>')).toBe('<a>a</a>');
     expect(sanitizeHtml('<svg><animate attributeName="href" to="javascript:x"/></svg>')).toContain('&lt;animate');

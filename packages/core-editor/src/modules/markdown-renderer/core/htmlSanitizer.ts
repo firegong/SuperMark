@@ -112,6 +112,21 @@ export function filterHtmlTag(tag: string): string | null {
 }
 
 /**
+ * Document styles are applied, but only inside the preview: `@scope` keeps a document's CSS from
+ * restyling the app chrome, and engines without `@scope` ignore the block instead of leaking it.
+ * The rules themselves never become visible text.
+ */
+function scopedDocumentStyle(css: string): string {
+  const safe = css
+    .replace(/@import[^;]*;?/gi, '')
+    .replace(/expression\s*\(/gi, '')
+    .replace(/behavior\s*:/gi, '')
+    .replace(/-moz-binding\s*:/gi, '')
+    .replace(/url\(\s*(['"]?)\s*javascript:[^)]*\)/gi, 'none');
+  return `<style data-sm-scoped-style>@scope (.markedit-preview-body) {${safe}}</style>`;
+}
+
+/**
  * Filters a block of raw HTML. Comments are dropped, unsafe tags become visible text, and start
  * tags nested deeper than maxHtmlNesting are shown as text.
  */
@@ -133,6 +148,15 @@ export function sanitizeHtml(html: string): string {
     if (rest.startsWith('<!--')) {
       const end = rest.indexOf('-->', 4);
       index = end === -1 ? html.length : lt + end + 3;
+      continue;
+    }
+
+    const styleTag = /^<style\b[^>]*>/i.exec(rest);
+    if (styleTag !== null) {
+      const close = rest.toLowerCase().indexOf('</style>', styleTag[0].length);
+      const contentEnd = close === -1 ? rest.length : close;
+      output += scopedDocumentStyle(rest.slice(styleTag[0].length, contentEnd));
+      index = close === -1 ? html.length : lt + close + '</style>'.length;
       continue;
     }
 

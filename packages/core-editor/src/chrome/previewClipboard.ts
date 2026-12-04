@@ -324,7 +324,7 @@ function applySnapshots(fragment: DocumentFragment): void {
   });
 
   // Controls and diagram status lines are app chrome, not document content.
-  fragment.querySelectorAll('.markedit-diagram-status, button, [contenteditable]').forEach(element => element.remove());
+  fragment.querySelectorAll('.markedit-diagram-status, button, [contenteditable], style').forEach(element => element.remove());
   fragment.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
   fragment.querySelectorAll('[data-sm-asset-path]').forEach(element => element.removeAttribute('data-sm-asset-path'));
 }
