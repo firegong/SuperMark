@@ -1139,7 +1139,7 @@ describe('Markdown Preview', () => {
     expect(html).toContain('<h1');
   });
 
-  test('renderMarkdownToHtml handles headings, tables, tasks, code, alerts, frontmatter', () => {
+  test('renderMarkdownToHtml handles headings, tables, tasks, code, alerts and hides frontmatter', () => {
     const html = renderMarkdownToHtml('---\nfront: value\n---\n\n# Heading\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- [ ] task a\n- [x] task b\n\n> [!WARNING]\n> Watch out\n\n```js\nconst x = 1;\n```\n\n---');
 
     expect(html).toContain('<h1');
@@ -1147,7 +1147,8 @@ describe('Markdown Preview', () => {
     expect(html).toContain('markedit-preview-task-checkbox');
     expect(html).toContain('markedit-preview-code-block');
     expect(html).toContain('is-warning');
-    expect(html).toContain('markedit-preview-frontmatter');
+    expect(html).not.toContain('markedit-preview-frontmatter');
+    expect(html).not.toContain('front: value');
   });
 
   test('renderMarkdownToHtml table only', () => {
@@ -1170,9 +1171,10 @@ describe('Markdown Preview', () => {
     expect(html).toContain('markedit-preview-code-block');
   });
 
-  test('renderMarkdownToHtml frontmatter only', () => {
+  test('renderMarkdownToHtml hides frontmatter only documents', () => {
     const html = renderMarkdownToHtml('---\nfront: value\n---');
-    expect(html).toContain('markedit-preview-frontmatter');
+    expect(html).not.toContain('markedit-preview-frontmatter');
+    expect(html).not.toContain('front: value');
   });
 
   test('toggleMarkdownPreview switches to split and back', async () => {

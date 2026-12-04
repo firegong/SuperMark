@@ -78,7 +78,14 @@ function expectSafe(html: string, label: string): void {
   const problems: string[] = [];
   for (const element of Array.from(container.querySelectorAll('*'))) {
     const tag = element.tagName.toLowerCase();
-    if (['script', 'iframe', 'object', 'embed', 'style', 'form', 'base', 'meta', 'link'].includes(tag)) {
+    // Document styles are allowed only in the scoped form the sanitizer emits, and only when
+    // the CSS itself is harmless (no imports, script URLs or expressions).
+    const scopedStyle = tag === 'style' && element.hasAttribute('data-sm-scoped-style');
+    if (scopedStyle) {
+      if (/@import|expression\s*\(|javascript:|behavior\s*:|-moz-binding/i.test(element.textContent)) {
+        problems.push('<style[unsafe-css]>');
+      }
+    } else if (['script', 'iframe', 'object', 'embed', 'style', 'form', 'base', 'meta', 'link'].includes(tag)) {
       problems.push(`<${tag}>`);
     }
     for (const attribute of Array.from(element.attributes)) {
