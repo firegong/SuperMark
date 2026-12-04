@@ -103,6 +103,8 @@ pub async fn prepare_webview_pdf(
     orientation: Option<&str>,
 ) -> Result<PdfPrepareResponse, String> {
     let temp_path = next_temp_pdf_path();
+    // A reused pid and id could collide with a file a crashed session left behind.
+    let _ = std::fs::remove_file(&temp_path);
     let paper = paper_size.unwrap_or("a4").to_string();
     let orient = orientation.unwrap_or("portrait").to_string();
 
@@ -272,13 +274,11 @@ fn count_pdf_pages_fallback(bytes: &[u8]) -> usize {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
-    use objc2::rc::Retained;
     use objc2::runtime::{AnyObject, ProtocolObject};
-    use objc2::{define_class, msg_send, sel, AnyThread, DefinedClass, MainThreadOnly};
+    use objc2::AnyThread;
     use objc2_app_kit::{
         NSBitmapImageFileType, NSBitmapImageRep, NSPaperOrientation, NSPrintHeaderAndFooter,
-        NSPrintInfo, NSPrintJobSavingURL, NSPrintOperation, NSPrintSaveJob, NSPrintingPaginationMode,
-        NSWindow,
+        NSPrintInfo, NSPrintJobSavingURL, NSPrintSaveJob, NSPrintingPaginationMode, NSWindow,
     };
     use objc2_core_foundation::{
         CFData, CFDictionary, CGPoint, CGRect, CFRetained, CGSize, CFString, CFURL,
@@ -289,58 +289,12 @@ mod macos {
         CGPDFContextEndPage, CGPDFDocument, CGPDFPage, kCGPDFContextMediaBox,
     };
     use objc2_foundation::{
-        MainThreadMarker, NSCopying, NSDictionary, NSNumber, NSObject, NSPoint, NSRect, NSSize,
-        NSString, NSURL,
+        NSCopying, NSDictionary, NSNumber, NSPoint, NSRect, NSSize, NSString, NSURL,
     };
     use objc2_web_kit::WKWebView;
-    use std::cell::Cell;
-    use std::ffi::c_void;
     use std::ptr;
-    use std::sync::mpsc::{channel, Sender};
+    use std::sync::mpsc::channel;
     use std::time::Duration;
-
-    struct PrintDelegateIvars {
-        tx: Cell<Option<Sender<Result<(), String>>>>,
-    }
-
-    define_class!(
-        #[unsafe(super(NSObject))]
-        #[thread_kind = MainThreadOnly]
-        #[ivars = PrintDelegateIvars]
-        struct PrintOperationDelegate;
-
-        impl PrintOperationDelegate {
-            #[unsafe(method(printOperationDidRun:success:contextInfo:))]
-            fn did_run(
-                &self,
-                _print_operation: &NSPrintOperation,
-                success: bool,
-                context_info: *mut c_void,
-            ) {
-                if !context_info.is_null() {
-                    // Reclaim the retained delegate pointer passed in `contextInfo`.
-                    let _retained = unsafe { Retained::from_raw(context_info as *mut Self) };
-                }
-                if let Some(tx) = self.ivars().tx.take() {
-                    let result = if success {
-                        Ok(())
-                    } else {
-                        Err("macOS could not generate the PDF.".to_string())
-                    };
-                    let _ = tx.send(result);
-                }
-            }
-        }
-    );
-
-    impl PrintOperationDelegate {
-        fn new(mtm: MainThreadMarker, tx: Sender<Result<(), String>>) -> Retained<Self> {
-            let this = mtm
-                .alloc::<Self>()
-                .set_ivars(PrintDelegateIvars { tx: Cell::new(Some(tx)) });
-            unsafe { msg_send![super(this), init] }
-        }
-    }
 
     fn base64_encode(input: &[u8]) -> String {
         const TABLE: &[u8; 64] =
@@ -383,11 +337,6 @@ mod macos {
 
         window
             .with_webview(move |platform| {
-                let Some(mtm) = MainThreadMarker::new() else {
-                    let _ = tx.send(Err("PDF export must run on the main thread.".to_string()));
-                    return;
-                };
-
                 let webview_ptr = platform.inner();
                 let window_ptr = platform.ns_window();
                 if webview_ptr.is_null() || window_ptr.is_null() {
@@ -395,7 +344,7 @@ mod macos {
                     return;
                 }
 
-                // SAFETY: Tauri passes live `WKWebView` and `NSWindow` pointers on the main thread.
+                // SAFETY: Tauri passes the live `WKWebView` and `NSWindow` on the main thread.
                 let webview: &WKWebView = unsafe { &*(webview_ptr as *const WKWebView) };
                 let ns_window: &NSWindow = unsafe { &*(window_ptr as *const NSWindow) };
 
@@ -452,17 +401,19 @@ mod macos {
                     }
                 }
 
-                let delegate = PrintOperationDelegate::new(mtm, tx);
-                let delegate_raw = Retained::into_raw(delegate);
+                // Start the save-to-PDF operation and return to the run loop; AppKit writes the
+                // file and runs the operation on its own thread. A completion delegate was
+                // called on that thread and crashed inside the Rust channel it signalled, so
+                // completion is detected by waiting for the finished file instead.
                 unsafe {
-                    let delegate_ref: &PrintOperationDelegate = &*delegate_raw;
                     print_op.runOperationModalForWindow_delegate_didRunSelector_contextInfo(
                         ns_window,
-                        Some(delegate_ref),
-                        Some(sel!(printOperationDidRun:success:contextInfo:)),
-                        delegate_raw as *mut c_void,
+                        None,
+                        None,
+                        std::ptr::null_mut(),
                     );
                 }
+                let _ = tx.send(Ok(()));
             })
             .map_err(|e| e.to_string())?;
 
@@ -471,7 +422,43 @@ mod macos {
         })
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|e| format!("Timed out while paginating the PDF: {e}"))?
+        .map_err(|e| format!("Timed out while paginating the PDF: {e}"))??;
+
+        // The operation runs asynchronously; the file appearing means it finished.
+        let path = temp_path.to_path_buf();
+        tauri::async_runtime::spawn_blocking(move || wait_for_finished_pdf(&path))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+
+    /// Waits until AppKit's print operation has written a complete PDF to `path`.
+    fn wait_for_finished_pdf(path: &Path) -> Result<(), String> {
+        use std::io::{Read, Seek, SeekFrom};
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(120);
+        loop {
+            if let Ok(mut file) = std::fs::File::open(path) {
+                let len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+                if len > 8 {
+                    let mut header = [0_u8; 5];
+                    let mut tail = [0_u8; 64];
+                    let start_ok = file.read_exact(&mut header).is_ok() && &header == b"%PDF-";
+                    let tail_len = tail.len().min(len as usize);
+                    let end_ok = file.seek(SeekFrom::End(-(tail_len as i64))).is_ok()
+                        && file.read_exact(&mut tail[..tail_len]).is_ok()
+                        && tail[..tail_len]
+                            .windows(5)
+                            .any(|window| window == b"%%EOF");
+                    if start_ok && end_ok {
+                        return Ok(());
+                    }
+                }
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err("Timed out while paginating the PDF.".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     pub fn inspect_and_render_thumbnails_macos(
