@@ -1099,6 +1099,77 @@ async fn read_file_base64(path: String) -> Result<String, String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
+/// Fetches a remote diagram/image over HTTP(S) and returns a `data:<mime>;base64,...` URL
+/// when the webview's `fetch()` is blocked by CORS during preview copy.
+#[tauri::command]
+async fn fetch_url_data_url(url: String) -> Result<String, String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("unsupported URL scheme".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::Engine;
+        use std::io::Read;
+        let response = ureq::get(&url)
+            .timeout(std::time::Duration::from_secs(10))
+            .call()
+            .map_err(|error| error.to_string())?;
+        let content_type = response.content_type().to_string();
+        let mime = if content_type.starts_with("image/") {
+            content_type
+        } else if url.contains("/svg/") || url.to_ascii_lowercase().ends_with(".svg") {
+            "image/svg+xml".to_string()
+        } else {
+            "application/octet-stream".to_string()
+        };
+        const MAX_BYTES: usize = 10 * 1024 * 1024;
+        let mut bytes = Vec::new();
+        response
+            .into_reader()
+            .take((MAX_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        if bytes.len() > MAX_BYTES {
+            return Err("remote resource exceeds 10 MiB limit".to_string());
+        }
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        Ok(format!("data:{mime};base64,{encoded}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Writes rich preview content (styled HTML + optional single-diagram RGBA bitmap) to the OS
+/// clipboard as a fallback when Web Clipboard API is unavailable or loses user activation.
+#[tauri::command]
+async fn copy_preview_clipboard(
+    html: String,
+    text: String,
+    image_rgba_base64: Option<String>,
+    image_width: Option<usize>,
+    image_height: Option<usize>,
+) -> Result<(), String> {
+    use base64::Engine;
+    let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+    if let (Some(rgba_b64), Some(width), Some(height)) = (image_rgba_base64, image_width, image_height) {
+        if text.trim().is_empty() && width > 0 && height > 0 {
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(rgba_b64)
+                .map_err(|error| error.to_string())?;
+            if bytes.len() == width.saturating_mul(height).saturating_mul(4) {
+                return clipboard
+                    .set_image(arboard::ImageData {
+                        width,
+                        height,
+                        bytes: std::borrow::Cow::Owned(bytes),
+                    })
+                    .map_err(|error| error.to_string());
+            }
+        }
+    }
+    let alt = if text.is_empty() { None } else { Some(text.as_str()) };
+    clipboard.set_html(html.as_str(), alt).map_err(|error| error.to_string())
+}
+
 /// Watches images the preview shows (they may live in subfolders, not next to the document),
 /// so changing one refreshes the preview.
 #[tauri::command]
@@ -1696,6 +1767,8 @@ pub fn run() {
             watch_document,
             watch_preview_assets,
             read_file_base64,
+            fetch_url_data_url,
+            copy_preview_clipboard,
             choose_export_path,
             write_file_base64,
             write_file_text,
