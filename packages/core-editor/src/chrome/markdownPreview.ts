@@ -1,5 +1,5 @@
 import { createElement } from './utils';
-import { renderedPreviewCopy } from './previewClipboard';
+import { renderedPreviewCopy, type PreviewCopySource } from './previewClipboard';
 import {
   blobToBase64,
   buildStandalonePreviewHtml,
@@ -88,49 +88,220 @@ function hidePreviewContextMenu(): void {
   }
 }
 
-async function copyPreviewContent(): Promise<void> {
+function selectedPreviewCopySource(doc: Document): PreviewCopySource | null {
   const body = previewState.body;
-  if (body === null) {
-    return;
+  if (body === null || previewState.mode === 'editor') {
+    return null;
   }
   const frame = previewFrame(body);
   const frameDoc = frame?.contentDocument ?? null;
-  let source: { root: HTMLElement; doc: Document; range: Range | null };
-  if (frameDoc !== null) {
+  if (frameDoc !== null && doc === frameDoc) {
     const selection = frameDoc.getSelection();
-    const range = selection !== null && !selection.isCollapsed && selection.rangeCount > 0
-      ? selection.getRangeAt(0)
-      : null;
-    source = { root: frameDoc.body, doc: frameDoc, range };
-  } else {
-    const selection = document.getSelection();
-    let range = selection !== null && !selection.isCollapsed && selection.rangeCount > 0
-      ? selection.getRangeAt(0)
-      : null;
-    // A selection in the editor is not preview content.
-    if (range !== null && !body.contains(range.commonAncestorContainer)) {
-      range = null;
+    if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
+      return null;
     }
-    source = { root: body, doc: document, range };
+    return { root: frameDoc.body, doc: frameDoc, range: selection.getRangeAt(0).cloneRange() };
   }
-
-  const { html, text } = await renderedPreviewCopy(source);
-  try {
-    const item = new ClipboardItem({
-      'text/html': new Blob([html], { type: 'text/html' }),
-      'text/plain': new Blob([text], { type: 'text/plain' }),
-    });
-    await navigator.clipboard.write([item]);
-  } catch {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Clipboard may be unavailable; ignore.
+  if (doc === document) {
+    const selection = document.getSelection();
+    if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
+      return null;
     }
+    const range = selection.getRangeAt(0);
+    // Do not intercept selections belonging to CodeMirror or other chrome outside the preview.
+    if (!body.contains(range.commonAncestorContainer)) {
+      return null;
+    }
+    return { root: body, doc: document, range: range.cloneRange() };
+  }
+  return null;
+}
+
+function currentPreviewCopySource(): PreviewCopySource | null {
+  const body = previewState.body;
+  if (body === null) {
+    return null;
+  }
+  const frame = previewFrame(body);
+  const frameDoc = frame?.contentDocument ?? null;
+  if (frameDoc !== null) {
+    const selected = selectedPreviewCopySource(frameDoc);
+    return selected ?? { root: frameDoc.body, doc: frameDoc, range: null };
+  }
+  const selected = selectedPreviewCopySource(document);
+  return selected ?? { root: body, doc: document, range: null };
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  const comma = dataUrl.indexOf(',');
+  if (comma === -1) {
+    return null;
+  }
+  const header = dataUrl.slice(0, comma);
+  const payload = dataUrl.slice(comma + 1);
+  const mimeMatch = /^data:([^;]+)/i.exec(header);
+  const mime = mimeMatch?.[1] ?? 'image/png';
+  try {
+    if (header.toLowerCase().includes(';base64')) {
+      const binary = atob(payload);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: mime });
+    }
+    return new Blob([decodeURIComponent(payload)], { type: mime });
+  } catch {
+    return null;
   }
 }
 
-function showPreviewContextMenu(x: number, y: number): void {
+async function pngDataUrlToRgba(dataUrl: string): Promise<{ rgbaBase64: string; width: number; height: number } | null> {
+  try {
+    const image = new Image();
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('png decode failed'));
+      image.src = dataUrl;
+    });
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
+    if (width <= 0 || height <= 0) {
+      return null;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (ctx === null) {
+      return null;
+    }
+    ctx.drawImage(image, 0, 0, width, height);
+    const { data } = ctx.getImageData(0, 0, width, height);
+    let binary = '';
+    for (let i = 0; i < data.length; i += 0x8000) {
+      binary += String.fromCharCode(...data.subarray(i, i + 0x8000));
+    }
+    return { rgbaBase64: btoa(binary), width, height };
+  } catch {
+    return null;
+  }
+}
+
+async function writePreviewClipboard(
+  html: string,
+  text: string,
+  pngDataUrl?: string,
+): Promise<void> {
+  const htmlBlob = new Blob([html], { type: 'text/html' });
+  const textBlob = new Blob([text], { type: 'text/plain' });
+
+  const clipboard = navigator.clipboard as Clipboard | undefined;
+  if (typeof ClipboardItem === 'function' && typeof clipboard?.write === 'function') {
+    if (pngDataUrl !== undefined) {
+      const pngBlob = dataUrlToBlob(pngDataUrl);
+      if (pngBlob !== null) {
+        try {
+          // Write binary PNG alone when copying a single diagram so Google Docs inserts the
+          // image directly instead of choosing text/html and stripping its data: URI.
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              'image/png': pngBlob,
+            }),
+          ]);
+          return;
+        } catch {
+          // Fall back to mixed or native clipboard paths below.
+        }
+      }
+    }
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': htmlBlob,
+          'text/plain': textBlob,
+        }),
+      ]);
+      return;
+    } catch {
+      // Async rasterization can outlive WebKit user activation; fall back to native clipboard.
+    }
+  }
+
+  const invoke = window.__TAURI_INTERNALS__?.invoke;
+  if (typeof invoke === 'function') {
+    const rgba = pngDataUrl === undefined ? null : await pngDataUrlToRgba(pngDataUrl);
+    try {
+      await invoke('copy_preview_clipboard', {
+        html,
+        text,
+        imageRgbaBase64: rgba?.rgbaBase64 ?? null,
+        imageWidth: rgba?.width ?? null,
+        imageHeight: rgba?.height ?? null,
+      });
+      return;
+    } catch {
+      // Fall back to plain text below if native clipboard failed.
+    }
+  }
+
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Clipboard may be unavailable; ignore.
+  }
+}
+
+async function copyPreviewContent(sourceOverride?: PreviewCopySource | null): Promise<void> {
+  const source = sourceOverride ?? currentPreviewCopySource();
+  if (source === null) {
+    return;
+  }
+
+  const { html, text, pngDataUrl } = await renderedPreviewCopy(source);
+  await writePreviewClipboard(html, text, pngDataUrl);
+}
+
+function diagramOrPictureTarget(target: EventTarget | null): { element: Element; isDiagram: boolean } | null {
+  if (!(target instanceof Element)) {
+    return null;
+  }
+  const diagramWrapper = target.closest(
+    '.markedit-preview-mermaid:not(.is-source-visible), .markedit-preview-diagram:not(.is-source-visible), .markedit-diagram.is-rendered',
+  );
+  if (diagramWrapper !== null) {
+    const media = diagramWrapper.querySelector('img.markedit-diagram-image, svg');
+    if (media !== null) {
+      return { element: media, isDiagram: true };
+    }
+  }
+  const directImg = target.closest('img');
+  if (directImg !== null) {
+    return {
+      element: directImg,
+      isDiagram: directImg.classList.contains('markedit-diagram-image'),
+    };
+  }
+  const directSvg = target.closest('svg');
+  if (directSvg !== null) {
+    const rootSvg = directSvg.parentElement?.closest('svg') ?? directSvg;
+    return { element: rootSvg, isDiagram: true };
+  }
+  return null;
+}
+
+async function copySinglePictureElement(element: Element): Promise<void> {
+  const ownerDoc = element.ownerDocument;
+  const range = ownerDoc.createRange();
+  range.selectNode(element);
+  const frameDoc = previewState.body === null ? null : previewFrame(previewState.body)?.contentDocument ?? null;
+  const root = frameDoc !== null && ownerDoc === frameDoc
+    ? frameDoc.body
+    : previewState.body ?? ownerDoc.body;
+  await copyPreviewContent({ root, doc: ownerDoc, range });
+}
+
+function showPreviewContextMenu(x: number, y: number, target: EventTarget | null = null): void {
   try {
     hidePreviewContextMenu();
     const menu = document.createElement('div');
@@ -190,6 +361,12 @@ function showPreviewContextMenu(x: number, y: number): void {
     divider.style.margin = '4px 0';
     divider.style.background = '#e5e7eb';
 
+    const pictureTarget = diagramOrPictureTarget(target);
+    if (pictureTarget !== null) {
+      menu.appendChild(makeItem(pictureTarget.isDiagram ? 'Copy Diagram Image' : 'Copy Image', () => {
+        void copySinglePictureElement(pictureTarget.element);
+      }));
+    }
     menu.appendChild(makeItem(hasSelection ? 'Copy' : 'Copy All', () => {
       void copyPreviewContent();
     }));
@@ -272,7 +449,7 @@ function attachPreviewFrameContextMenu(): void {
     event.preventDefault();
     event.stopPropagation();
     const rect = frame.getBoundingClientRect();
-    showPreviewContextMenu(rect.left + event.clientX, rect.top + event.clientY);
+    showPreviewContextMenu(rect.left + event.clientX, rect.top + event.clientY, event.target);
   };
   doc.addEventListener('contextmenu', handler, true);
   doc.body.addEventListener('contextmenu', handler, true);
@@ -280,6 +457,15 @@ function attachPreviewFrameContextMenu(): void {
     doc.defaultView.addEventListener('contextmenu', handler, true);
   }
 }
+
+document.addEventListener('copy', (event: ClipboardEvent) => {
+  const source = selectedPreviewCopySource(document);
+  if (source === null) {
+    return;
+  }
+  event.preventDefault();
+  void copyPreviewContent(source);
+}, true);
 
 document.addEventListener('contextmenu', (event: MouseEvent) => {
   const pane = previewState.pane;
@@ -292,7 +478,7 @@ document.addEventListener('contextmenu', (event: MouseEvent) => {
     return;
   }
   event.preventDefault();
-  showPreviewContextMenu(event.clientX, event.clientY);
+  showPreviewContextMenu(event.clientX, event.clientY, event.target);
 }, true);
 
 function getEditorView(): typeof window.editor | undefined {
@@ -378,6 +564,14 @@ const previewHost: PreviewHost = {
   didLoadFrame(frameDocument) {
     // Links: same-document anchors scroll, others open outside the preview (open_link).
     frameDocument.addEventListener('click', event => handlePreviewLinkClick(event, frameDocument));
+    frameDocument.addEventListener('copy', (event: ClipboardEvent) => {
+      const source = selectedPreviewCopySource(frameDocument);
+      if (source === null) {
+        return;
+      }
+      event.preventDefault();
+      void copyPreviewContent(source);
+    }, true);
     attachFrameScrollSync(frameDocument);
     // Right-click inside the preview frame opens our custom menu (Copy/Copy All + Reload).
     attachPreviewFrameContextMenu();
