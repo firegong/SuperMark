@@ -2459,10 +2459,10 @@ li.markedit-preview-task-item > p {
 .markedit-mermaid-toggle,
 .markedit-diagram-copy {
   appearance: none;
-  background: var(--chrome-input-bg);
-  border: 1px solid var(--chrome-border);
+  background: #f6f8fa;
+  border: 1px solid #d0d7de;
   border-radius: 4px;
-  color: var(--chrome-text);
+  color: #24292f;
   cursor: pointer;
   font: inherit;
   font-size: 11px;
@@ -2471,7 +2471,7 @@ li.markedit-preview-task-item > p {
 
 .markedit-mermaid-toggle:hover,
 .markedit-diagram-copy:hover {
-  background: var(--chrome-hover);
+  background: #eaeef2;
 }
 
 .markedit-preview-mermaid.is-source-visible .markedit-diagram-copy,

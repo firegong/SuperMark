@@ -29,6 +29,55 @@ SuperMark는 **Markdown Super Set Format** — MultiMarkdown 6, Pandoc, markdown
 
 ---
 
+## 앱 사용 설명서 (User Guide)
+
+### 1. 작업 공간, 사이드바 및 분할 미리보기
+
+![SuperMark 분할 미리보기 및 아웃라인](docs/images/01-split-preview.png)
+
+- **파일 및 폴더 열기**: `.md`, `.txt`, `.textbundle`, `.textpack` 문서를 직접 열거나(`Cmd/Ctrl+O`), **File → Open Folder...**로 작업 폴더 전체를 엽니다.
+- **사이드바 패널**: `Cmd/Ctrl+Shift+B`(에디터 내 `Cmd/Ctrl+B`)로 사이드바를 열고 닫을 수 있습니다. 왼쪽 액티비티 바에서 **Explorer**(`Cmd/Ctrl+Shift+E`), **Outline**(문서 제목 트리), **Search in Files**(`Cmd/Ctrl+Shift+F`), **Git** 패널을 전환합니다.
+- **보기 모드 및 파서 선택**: **View** 메뉴에서 **Editor**, **Split Preview**(`Cmd/Ctrl+Shift+P`), **Markdown View**(`Cmd/Ctrl+Shift+V`)를 전환하고, 파서(**Extended**, **Markdown Super Set**, **GFM**, **CommonMark**)를 선택할 수 있습니다.
+
+### 2. 다이어그램·수식 렌더링 및 원클릭 그림 복사
+
+- **다이어그램 및 수식 지원**: **Mermaid**, **PlantUML**, **D2**, **Graphviz (`dot`)**, **draw.io**, **LaTeX 수식**(`$...$`, `$$...$$`)을 미리보기에서 바로 렌더링합니다.
+- **다이어그램·이미지 복사**: 렌더링된 다이어그램 카드 하단의 **`Source`**(원본 코드 확인)와 **`Copy Image`** 버튼으로 렌더링된 PNG 이미지를 클립보드에 바로 복사할 수 있습니다(Google Docs, Word, Notion 등 붙여넣기 지원). 일반 이미지에도 마우스를 올리면 우상단에 **`Copy`** 버튼이 나타나며, 프리뷰 텍스트 선택 복사 시 제목의 `#` 앵커와 숨겨진 다이어그램 소스는 자동으로 제외됩니다.
+- **로컬 CLI 및 Kroki 서버 설정**: **Settings → General → Diagrams**에서 로컬 도구(`plantuml`, `d2`, OpenJDK 경로) 또는 Kroki 서버를 지정하고 **Check Local Tools**로 동작을 점검할 수 있습니다.
+
+### 3. 검색·바꾸기, 다크 모드 및 빠른 탐색
+
+![다크 모드 파일 탐색기 및 찾기/바꾸기](docs/images/02-dark-mode-find.png)
+
+![목차 빠른 이동 팝오버](docs/images/03-toc-popover.png)
+
+- **찾기 및 바꾸기**: `Cmd/Ctrl+F`(찾기) / `Cmd/Ctrl+H`(찾기 및 바꾸기)에서 대소문자 구분, 단어 단위, 정규식, 선택 영역 내 바꾸기를 지원합니다.
+- **빠른 팝오버**: **목차 필터링**(`Cmd/Ctrl+Shift+O`), **문서 통계**(`Cmd/Ctrl+Shift+I`), **줄 번호 이동**(`Cmd/Ctrl+G`)으로 긴 문서를 빠르게 탐색합니다.
+- **다크 / 라이트 테마**: **Settings → General** 또는 **View → Toggle Dark / Light Theme**로 화면 테마(`System`, `Light`, `Dark`)와 에디터·프리뷰 테마를 전환합니다.
+
+### 4. 클립보드 이미지 붙여넣기 저장, 키 표기 및 설정
+
+![SuperMark 설정 Assistant 탭](docs/images/04-settings-modal.png)
+
+- **클립보드 이미지 자동 저장 붙여넣기 (VS Code 방식)**: 에디터에서 스크린샷이나 이미지 파일을 `Cmd/Ctrl+V`로 붙여넣으면 지정된 폴더(기본값: 문서 폴더 내 `assets/`, `.textbundle`은 번들 루트 `assets/`)에 `image.png`, `image-1.png`… 형태로 저장하고 `![alt](assets/image.png)` 링크를 자동 삽입합니다.
+  - **Settings → Assistant → Image Paste → Image Folder**에서 `assets`, `.`, `images/${documentBaseName}` 등 VS Code 스타일 상대 경로와 토큰을 설정할 수 있습니다.
+- **키보드 키 표기 (`kbd:[...]`)**: **Markdown Super Set**에서 `kbd:[Ctrl+S]`, `kbd:[Esc]` 또는 HTML `<kbd>Ctrl</kbd>` 태그로 키보드 키를 표시할 수 있어 일반 대괄호 `[...]`와 충돌하지 않습니다.
+- **기호 자동 치환 및 사용자 단축키**: **Settings → Assistant**에서 입력 자동 치환(`->` → `→`), 스니펫(`/date`, `/todo`, `/table`, `/puml`), 사용자 지정 단축키를 설정할 수 있습니다.
+
+### 5. 주요 단축키 요약
+
+| 기능 | 단축키 (`macOS` / `Windows`) |
+| --- | --- |
+| 새 파일 / 열기 / 저장 / 다른 이름으로 저장 | `Cmd/Ctrl+N`, `Cmd/Ctrl+O`, `Cmd/Ctrl+S`, `Cmd/Ctrl+Shift+S` |
+| 분할 미리보기 / 마크다운 뷰 | `Cmd/Ctrl+Shift+P`, `Cmd/Ctrl+Shift+V` |
+| 사이드바 토글 / 파일 탐색기 / 전체 파일 검색 | `Cmd/Ctrl+Shift+B` (`Cmd/Ctrl+B`), `Cmd/Ctrl+Shift+E`, `Cmd/Ctrl+Shift+F` |
+| 찾기 / 바꾸기 / 줄 이동 | `Cmd/Ctrl+F`, `Cmd/Ctrl+H`, `Cmd/Ctrl+G` |
+| 목차(TOC) / 문서 통계 | `Cmd/Ctrl+Shift+O`, `Cmd/Ctrl+Shift+I` |
+| 환경설정 | `Cmd/Ctrl+,` |
+| 내보내기 (PDF / PNG / JPG / HTML) / 인쇄 | **File → Export** / `Cmd/Ctrl+P` |
+
+---
+
 ## 저장소 폴더 구조
 
 ```text

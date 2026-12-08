@@ -29,6 +29,55 @@ SuperMark was created to showcase and test **Markdown Super Set Format** — a u
 
 ---
 
+## User Guide
+
+### 1. Workspace, Sidebar & Split Preview
+
+![SuperMark Split Preview and Outline](docs/images/01-split-preview.png)
+
+- **Open Files or Folders**: Open individual `.md`, `.txt`, `.textbundle`, or `.textpack` files (`Cmd/Ctrl+O`), or open an entire workspace via **File → Open Folder...**.
+- **Sidebar Panels**: Toggle the sidebar with `Cmd/Ctrl+Shift+B` (or `Cmd/Ctrl+B` in the editor). Switch between **Explorer** (`Cmd/Ctrl+Shift+E`), **Outline** (document heading tree), **Search in Files** (`Cmd/Ctrl+Shift+F`), and **Git**.
+- **View Modes & Parsers**: Switch between **Editor**, **Split Preview** (`Cmd/Ctrl+Shift+P`), and **Markdown View** (`Cmd/Ctrl+Shift+V`) under the **View** menu, and select your parser (**Extended**, **Markdown Super Set**, **GFM**, or **CommonMark**).
+
+### 2. Diagrams, Math & One-Click Image Copy
+
+- **Built-in Diagram & Math Engines**: Render **Mermaid**, **PlantUML**, **D2**, **Graphviz (`dot`)**, **draw.io**, and **LaTeX** (`$...$`, `$$...$$`) directly in the preview.
+- **Copy Diagrams & Pictures**: Every rendered diagram card provides **`Source`** (toggle source view) and **`Copy Image`** (copy rendered PNG directly to clipboard for Google Docs, Word, or Notion). Regular preview images show a hover **`Copy`** button, and copying preview text automatically omits `#` heading anchors and hidden diagram source code.
+- **Local Tools or Kroki Server**: Configure local CLI paths (`plantuml`, `d2`, OpenJDK path) or a Kroki server under **Settings → General → Diagrams**, then click **Check Local Tools** to verify setup.
+
+### 3. Search, Dark Mode & Quick Navigation
+
+![Dark Mode with Explorer and Find & Replace](docs/images/02-dark-mode-find.png)
+
+![Table of Contents Quick Navigation Popover](docs/images/03-toc-popover.png)
+
+- **Find & Replace**: Press `Cmd/Ctrl+F` (Find) or `Cmd/Ctrl+H` (Replace) with case sensitivity, whole word, regular expression, and in-selection toggles.
+- **Quick Popovers**: Open the filterable **Table of Contents** (`Cmd/Ctrl+Shift+O`), **Document Statistics** (`Cmd/Ctrl+Shift+I`), or **Go to Line** (`Cmd/Ctrl+G`).
+- **Dark / Light Appearance**: Switch appearance (`System`, `Light`, `Dark`) and paired editor/preview themes in **Settings → General** or via **View → Toggle Dark / Light Theme**.
+
+### 4. Clipboard Image Paste, Keys & Settings
+
+![SuperMark Settings Assistant Tab](docs/images/04-settings-modal.png)
+
+- **Paste Clipboard Images as Files (VS Code Style)**: Press `Cmd/Ctrl+V` with an image or screenshot on the clipboard. SuperMark saves it to your configured folder (default `assets/` relative to the document, or bundle root for `.textbundle`) as `image.png`, `image-1.png`, etc., and inserts `![alt](assets/image.png)`.
+  - Configure the destination folder in **Settings → Assistant → Image Paste → Image Folder** using relative paths or tokens such as `assets`, `.`, or `images/${documentBaseName}`.
+- **Keyboard Keys (`kbd:[...]`)**: In **Markdown Super Set**, write `kbd:[Ctrl+S]`, `kbd:[Esc]`, or `<kbd>Ctrl</kbd>` to render keycaps without conflicting with regular `[brackets]`.
+- **Text Replacements & Custom Shortcuts**: Configure instant symbol replacements (`->` → `→`), snippet triggers (`/date`, `/todo`, `/table`, `/puml`), and custom keybindings in **Settings → Assistant**.
+
+### 5. Keyboard Shortcuts Reference
+
+| Action | Shortcut (`macOS` / `Windows`) |
+| --- | --- |
+| New / Open / Save / Save As | `Cmd/Ctrl+N`, `Cmd/Ctrl+O`, `Cmd/Ctrl+S`, `Cmd/Ctrl+Shift+S` |
+| Split Preview / Markdown View | `Cmd/Ctrl+Shift+P`, `Cmd/Ctrl+Shift+V` |
+| Toggle Sidebar / Explorer / Search in Files | `Cmd/Ctrl+Shift+B` (`Cmd/Ctrl+B`), `Cmd/Ctrl+Shift+E`, `Cmd/Ctrl+Shift+F` |
+| Find / Replace / Go to Line | `Cmd/Ctrl+F`, `Cmd/Ctrl+H`, `Cmd/Ctrl+G` |
+| Table of Contents / Document Statistics | `Cmd/Ctrl+Shift+O`, `Cmd/Ctrl+Shift+I` |
+| Settings | `Cmd/Ctrl+,` |
+| Export (PDF / PNG / JPG / HTML) / Print | **File → Export** / `Cmd/Ctrl+P` |
+
+---
+
 ## Repository Structure
 
 ```text
