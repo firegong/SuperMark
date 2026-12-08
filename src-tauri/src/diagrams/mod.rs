@@ -118,35 +118,103 @@ pub fn resolve_java_path_spec(spec: &Path) -> Option<(PathBuf, PathBuf)> {
     None
 }
 
-fn find_all_executables(name: &str) -> Vec<PathBuf> {
-    let mut results = Vec::new();
-    let extensions: &[&str] = if cfg!(windows) {
-        &["", ".exe", ".cmd", ".bat", ".com"]
+fn executable_extensions(prefer_windows_exts: bool) -> &'static [&'static str] {
+    if prefer_windows_exts {
+        // Prefer real Win32 executables and batch shims over extensionless POSIX shell shims
+        // (e.g. Scoop installs both `plantuml` [#!/bin/sh] and `plantuml.cmd` in shims/).
+        &[".exe", ".cmd", ".bat", ".com", ""]
     } else {
         &[""]
-    };
+    }
+}
 
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var) {
-            for ext in extensions {
-                let full = dir.join(format!("{name}{ext}"));
-                if full.is_file() {
-                    results.push(full);
-                }
+fn is_posix_shebang_script(path: &Path) -> bool {
+    let Ok(mut file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut header = [0u8; 2];
+    matches!(file.read_exact(&mut header), Ok(()) if header == *b"#!")
+}
+
+fn append_extension(base: &Path, ext: &str) -> PathBuf {
+    if ext.is_empty() {
+        return base.to_path_buf();
+    }
+    let mut os = base.as_os_str().to_os_string();
+    os.push(ext);
+    PathBuf::from(os)
+}
+
+fn resolve_explicit_executable(candidate: &Path, prefer_windows_exts: bool) -> Option<PathBuf> {
+    if prefer_windows_exts && candidate.extension().is_none() {
+        for ext in executable_extensions(true) {
+            let full = append_extension(candidate, ext);
+            if full.is_file() && (!ext.is_empty() || !is_posix_shebang_script(&full)) {
+                return Some(full);
             }
         }
+        return None;
     }
 
-    if cfg!(target_os = "macos") {
-        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
-            let full = Path::new(dir).join(name);
-            if full.is_file() {
-                results.push(full);
+    if prefer_windows_exts && candidate.extension().is_none() && is_posix_shebang_script(candidate) {
+        return None;
+    }
+
+    candidate.is_file().then(|| candidate.to_path_buf())
+}
+
+fn collect_executables_in_dirs(
+    name: &str,
+    dirs: &[PathBuf],
+    prefer_windows_exts: bool,
+    first_only: bool,
+) -> Vec<PathBuf> {
+    let mut results = Vec::new();
+    let candidate = Path::new(name);
+    if candidate.components().count() > 1 || candidate.is_absolute() {
+        if let Some(resolved) = resolve_explicit_executable(candidate, prefer_windows_exts) {
+            results.push(resolved);
+        }
+        return results;
+    }
+
+    let extensions = executable_extensions(prefer_windows_exts);
+    for dir in dirs {
+        for ext in extensions {
+            let full = dir.join(format!("{name}{ext}"));
+            if !full.is_file() {
+                continue;
+            }
+            if prefer_windows_exts && ext.is_empty() && is_posix_shebang_script(&full) {
+                continue;
+            }
+            results.push(full);
+            if first_only {
+                return results;
             }
         }
     }
 
     results
+}
+
+fn path_search_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path_var| std::env::split_paths(&path_var).collect())
+        .unwrap_or_default();
+
+    // GUI apps on macOS start with a minimal PATH; check the usual package-manager locations.
+    if cfg!(target_os = "macos") {
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
+    }
+
+    dirs
+}
+
+fn find_all_executables(name: &str) -> Vec<PathBuf> {
+    let dirs = path_search_dirs();
+    collect_executables_in_dirs(name, &dirs, cfg!(windows), false)
 }
 
 /// Splits a command line into words, honouring double and single quotes
@@ -183,40 +251,11 @@ pub fn split_command(spec: &str) -> Vec<String> {
     words
 }
 
-/// Finds an executable by name on PATH. On Windows also tries `.exe`, `.cmd` and `.bat`
-/// (package managers install PlantUML as `plantuml.cmd`), which `Command` does not do itself.
+/// Finds an executable by name on PATH. On Windows prefers `.exe`, `.cmd`, `.bat`, `.com` over
+/// extensionless POSIX shims (like Scoop's `plantuml` shell script next to `plantuml.cmd`).
 pub fn find_executable(name: &str) -> Option<PathBuf> {
-    let candidate = Path::new(name);
-    if candidate.components().count() > 1 || candidate.is_absolute() {
-        return candidate.is_file().then(|| candidate.to_path_buf());
-    }
-
-    let extensions: &[&str] = if cfg!(windows) {
-        &["", ".exe", ".cmd", ".bat", ".com"]
-    } else {
-        &[""]
-    };
-
-    let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
-        for ext in extensions {
-            let full = dir.join(format!("{name}{ext}"));
-            if full.is_file() {
-                return Some(full);
-            }
-        }
-    }
-
-    // GUI apps on macOS start with a minimal PATH; check the usual package-manager locations.
-    if cfg!(target_os = "macos") {
-        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
-            let full = Path::new(dir).join(name);
-            if full.is_file() {
-                return Some(full);
-            }
-        }
-    }
-    None
+    let dirs = path_search_dirs();
+    collect_executables_in_dirs(name, &dirs, cfg!(windows), true).into_iter().next()
 }
 
 /// Resolves a configured command (`plantuml`, `C:\tools\plantuml.jar`, `java -jar x.jar`, `d2`)
@@ -835,5 +874,51 @@ mod tests {
         let status = java_tool_status(&java_arg);
         assert!(status.available);
         assert!(status.version.unwrap_or_default().contains("openjdk version \"21.0.5\""));
+    }
+
+    #[test]
+    fn windows_resolution_prefers_cmd_over_scoop_posix_shim() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let shims_dir = tmp.path().join("shims");
+        fs::create_dir_all(&shims_dir).expect("mkdir");
+
+        let posix_shim = shims_dir.join("plantuml");
+        let cmd_shim = shims_dir.join("plantuml.cmd");
+        fs::write(&posix_shim, b"#!/bin/sh\njava -jar plantuml.jar \"$@\"\n").expect("write shim");
+        fs::write(&cmd_shim, b"@java -jar plantuml.jar %*\r\n").expect("write cmd");
+
+        let dirs = vec![shims_dir.clone()];
+        assert_eq!(
+            collect_executables_in_dirs("plantuml", &dirs, true, true),
+            vec![cmd_shim.clone()]
+        );
+        // Explicit path without extension also resolves to `.cmd` on Windows.
+        assert_eq!(
+            collect_executables_in_dirs(&posix_shim.to_string_lossy(), &dirs, true, true),
+            vec![cmd_shim]
+        );
+        // Unix keeps using the extensionless executable.
+        assert_eq!(
+            collect_executables_in_dirs("plantuml", &dirs, false, true),
+            vec![posix_shim]
+        );
+    }
+
+    #[test]
+    fn windows_resolution_skips_shebang_script_when_no_cmd_exists() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let shims_dir = tmp.path().join("shims");
+        let fallback_dir = tmp.path().join("bin");
+        fs::create_dir_all(&shims_dir).expect("mkdir shims");
+        fs::create_dir_all(&fallback_dir).expect("mkdir bin");
+
+        fs::write(shims_dir.join("plantuml"), b"#!/bin/sh\necho hi\n").expect("write shim");
+        let exe = fallback_dir.join("plantuml.exe");
+        fs::write(&exe, b"MZ").expect("write exe");
+
+        assert_eq!(
+            collect_executables_in_dirs("plantuml", &[shims_dir, fallback_dir], true, true),
+            vec![exe]
+        );
     }
 }

@@ -40,6 +40,7 @@ import { indentationKeymap } from './modules/indentation';
 import { filterTransaction, wordTokenizer, observeChanges, interceptInputs } from './modules/input';
 import { smartQuotesHandler } from './modules/smartQuotes';
 import { autoArrowsHandler } from './modules/autoArrows';
+import { pasteImageHandler } from './modules/input/pasteImage';
 import { customizedCommandsKeymap, emojiDeletionKeymap } from './modules/commands';
 import { autocompleteExtensions, standardLinkCompletion, referenceLinkCompletion } from './modules/completion';
 import { tocKeymap } from './modules/toc';
@@ -176,6 +177,7 @@ export function extensions(options: { lineBreak?: string }) {
     wordTokenizer(),
     interceptInputs(),
     observeChanges(),
+    pasteImageHandler,
     smartQuotesHandler,
     autoArrowsHandler,
 

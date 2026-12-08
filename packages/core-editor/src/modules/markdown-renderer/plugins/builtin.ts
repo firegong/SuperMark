@@ -61,5 +61,5 @@ export function registerBuiltinRendererPlugins(): void {
 
 /** Wraps plugin output the way fenced diagrams appear in the preview (with a source toggle). */
 export function diagramBlockHtml(lang: string, code: string, rendered: string): string {
-  return `<div class="markedit-preview-mermaid markedit-preview-diagram" data-diagram="${escapeHtml(lang)}"><div class="markedit-mermaid-diagram">${rendered}</div><button type="button" class="markedit-mermaid-toggle">Source</button><pre class="markedit-mermaid-source"><code>${escapeHtml(code)}</code></pre></div>`;
+  return `<div class="markedit-preview-mermaid markedit-preview-diagram" data-diagram="${escapeHtml(lang)}"><div class="markedit-mermaid-diagram">${rendered}</div><div class="markedit-diagram-actions"><button type="button" class="markedit-mermaid-toggle">Source</button><button type="button" class="markedit-diagram-copy">Copy Image</button></div><pre class="markedit-mermaid-source"><code>${escapeHtml(code)}</code></pre></div>`;
 }

@@ -57,6 +57,7 @@ const defaultConfig = {
   suggestWhileTyping: false,
   smartQuotesEnabled: true,
   autoCharacterPairs: true,
+  imagePasteFolder: 'assets',
   indentBehavior: IndentBehavior.paragraph,
   standardDirectories: {},
   localizable: {

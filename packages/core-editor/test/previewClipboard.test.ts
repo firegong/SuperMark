@@ -94,7 +94,10 @@ describe('Preview clipboard', () => {
               </div>
             </div>
           </div>
-          <button type="button" class="markedit-mermaid-toggle">Source</button>
+          <div class="markedit-diagram-actions">
+            <button type="button" class="markedit-mermaid-toggle">Source</button>
+            <button type="button" class="markedit-diagram-copy">Copy Image</button>
+          </div>
           <pre class="markedit-mermaid-source" style="display: none"><code>@startuml\nAlice -&gt; Bob\n@enduml</code></pre>
         </div>
         <p id="after">After diagram</p>
@@ -115,11 +118,14 @@ describe('Preview clipboard', () => {
     expect(html).not.toContain('@startuml');
     expect(html).not.toContain('Alice -&gt; Bob');
     expect(html).not.toContain('Source');
+    expect(html).not.toContain('Copy Image');
+    expect(html).not.toContain('markedit-diagram-actions');
     expect(text).toContain('Before diagram');
     expect(text).toContain('After diagram');
     expect(text).not.toContain('@startuml');
     expect(text).not.toContain('Alice');
     expect(text).not.toContain('Source');
+    expect(text).not.toContain('Copy Image');
     expect(pngDataUrl).toBeUndefined();
     expect(drawImage).toHaveBeenCalled();
   });
@@ -162,7 +168,10 @@ describe('Preview clipboard', () => {
               </div>
             </div>
           </div>
-          <button type="button" class="markedit-mermaid-toggle">Source</button>
+          <div class="markedit-diagram-actions">
+            <button type="button" class="markedit-mermaid-toggle">Source</button>
+            <button type="button" class="markedit-diagram-copy">Copy Image</button>
+          </div>
           <pre class="markedit-mermaid-source"><code>@startuml\nA -&gt; B\n@enduml</code></pre>
         </div>
       </div>
@@ -282,5 +291,24 @@ describe('Preview clipboard', () => {
     expect(html).toContain('src="data:image/png;base64,MIXED_PLANTUML_PNG"');
     expect(pngDataUrl).toBeUndefined();
     expect(loadedSrcs[0]).toMatch(/^data:image\/svg\+xml;base64,/);
+  });
+
+  test('strips image-frame wrapper and copy buttons around preview pictures', async () => {
+    document.body.innerHTML = `
+      <div id="preview">
+        <p>Caption</p>
+        <p><span class="markedit-preview-image-frame"><img class="markedit-preview-image" alt="pic" src="data:image/png;base64,AAAA"><button type="button" class="markedit-preview-image-copy">Copy</button></span></p>
+      </div>
+    `;
+
+    const root = document.getElementById('preview') as HTMLElement;
+    const { html, text, pngDataUrl } = await renderedPreviewCopy({ root, doc: document, range: null });
+
+    expect(text).toBe('Caption');
+    expect(html).not.toContain('markedit-preview-image-frame');
+    expect(html).not.toContain('markedit-preview-image-copy');
+    expect(html).not.toContain('>Copy<');
+    expect(html).toContain('src="data:image/png;base64,AAAA"');
+    expect(pngDataUrl).toBeUndefined();
   });
 });

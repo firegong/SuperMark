@@ -59,6 +59,7 @@ export interface UserSettings {
   indentUnit: string;
   suggestWhileTyping: boolean;
   autoCharacterPairs: boolean;
+  imagePasteFolder: string;
   autoArrows: boolean;
   arrowReplacements: string;
   smartQuotesEnabled: boolean;
@@ -140,6 +141,7 @@ export function normalizeUserSettings(
     indentUnit: '    ',
     suggestWhileTyping: false,
     autoCharacterPairs: true,
+    imagePasteFolder: 'assets',
     autoArrows: true,
     arrowReplacements: '{"->":"→","=>":"⇒"}',
     smartQuotesEnabled: true,
@@ -198,6 +200,9 @@ export function normalizeUserSettings(
     ),
     autoCharacterPairs: Boolean(
       pickValue(raw, ['autoCharacterPairs', 'assistant.autoCharacterPairs'], base.autoCharacterPairs),
+    ),
+    imagePasteFolder: String(
+      pickValue(raw, ['imagePasteFolder', 'editor.imagePasteFolder'], base.imagePasteFolder),
     ),
     autoArrows: Boolean(
       pickValue(raw, ['autoArrows', 'editor.autoArrows'], base.autoArrows),
@@ -916,6 +921,12 @@ export function createSettingsModal(
       case 'autoCharacterPairs':
         configModule?.setAutoCharacterPairs?.({ enabled: Boolean(value) });
         break;
+      case 'imagePasteFolder': {
+        const folder = String(value);
+        settings = { ...settings, imagePasteFolder: folder };
+        window.config.imagePasteFolder = folder;
+        break;
+      }
       case 'smartQuotesEnabled':
         configModule?.setSmartQuotesEnabled?.({ enabled: Boolean(value) });
         break;
@@ -1027,6 +1038,7 @@ export function createSettingsModal(
     applyLocalChange('indentUnit', next.indentUnit);
     applyLocalChange('suggestWhileTyping', next.suggestWhileTyping);
     applyLocalChange('autoCharacterPairs', next.autoCharacterPairs);
+    applyLocalChange('imagePasteFolder', next.imagePasteFolder);
     applyLocalChange('smartQuotesEnabled', next.smartQuotesEnabled);
     applyLocalChange('defaultLineBreak', next.defaultLineBreak);
     applyLocalChange('reduceTransparency', next.reduceTransparency);
@@ -1181,6 +1193,17 @@ export function createSettingsModal(
     wordsSection.appendChild(createToggle('Smart Quotes', settings.smartQuotesEnabled, value => {
       void updateSetting('smartQuotesEnabled', value);
     }));
+
+    const imageSection = createSection('Image Paste');
+    imageSection.appendChild(createTextField('Image Folder', settings.imagePasteFolder, 'assets or images/${documentBaseName}', value => {
+      void updateSetting('imagePasteFolder', value);
+    }));
+    createElement(
+      'div',
+      'markedit-settings-note',
+      imageSection,
+      'Relative to the document folder (e.g. assets, ., images/${documentBaseName}). Empty defaults to assets.',
+    );
 
     renderTextReplacementsSection();
     renderKeyboardSection();

@@ -445,9 +445,15 @@ describe('SuperMarkdown: divs, tabs, TOC, includes, keys (§16–29)', () => {
   });
 
   test('keyboard keys', () => {
-    const html = render('[Ctrl]+[S], [link](u), [ref][], [1], [ ]');
+    const html = render('kbd:[Ctrl+S], kbd:[Esc], kbd:[Ctrl]+kbd:[Shift+P], kbd:[Ctrl++], [Ctrl], [TODO], [link](u), [ref][], [1], [ ]');
     expect(html).toContain('<kbd class="msm-kbd">Ctrl</kbd>+<kbd class="msm-kbd">S</kbd>');
+    expect(html).toContain('<kbd class="msm-kbd">Esc</kbd>');
+    expect(html).toContain('<kbd class="msm-kbd">Ctrl</kbd>+<kbd class="msm-kbd">Shift</kbd>+<kbd class="msm-kbd">P</kbd>');
+    expect(html).toContain('<kbd class="msm-kbd">Ctrl</kbd>+<kbd class="msm-kbd">+</kbd>');
     expect(html).toContain('<a href="u">link</a>');
+    expect(html).toContain('[Ctrl], [TODO]');
+    expect(html).not.toContain('<kbd class="msm-kbd">Ctrl</kbd>,');
+    expect(html).not.toContain('<kbd class="msm-kbd">TODO</kbd>');
     expect(html).not.toContain('<kbd class="msm-kbd">1</kbd>');
   });
 });

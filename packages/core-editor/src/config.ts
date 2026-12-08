@@ -65,6 +65,7 @@ export interface Config extends EditorConfig {
   localizable?: Localizable;
   // Runtime config from settings.json, not dynamically changeable
   autoCharacterPairs: boolean;
+  imagePasteFolder?: string;
   indentBehavior: IndentBehavior;
   undoGroupingInterval?: number;
   headerFontSizeDiffs?: number[];

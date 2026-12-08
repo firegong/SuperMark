@@ -64,12 +64,7 @@ export const markdownExtensions: MarkdownConfig[] = [
 // https://codemirror.net/docs/ref/#state.EditorState.languageDataAt
 export const markdownExtendedData = {
   closeBrackets: {
-    brackets: [
-      // Default
-      '(', '[', '{', '\'', '"',
-      // Custom
-      '`',
-    ],
+    brackets: ['(', '[', '{', '\'', '"'],
   },
 };
 

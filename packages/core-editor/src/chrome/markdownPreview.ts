@@ -674,7 +674,7 @@ function attachPreviewInteractions(): void {
     });
   });
 
-  // Mermaid source toggle
+  // Mermaid / diagram source toggle
   previewState.body.querySelectorAll<HTMLButtonElement>('.markedit-mermaid-toggle').forEach(button => {
     button.addEventListener('click', () => {
       const container = button.closest('.markedit-preview-mermaid');
@@ -683,6 +683,67 @@ function attachPreviewInteractions(): void {
         invalidateScrollAnchors();
       }
     });
+  });
+
+  // Diagram "Copy Image" button (next to "Source")
+  previewState.body.querySelectorAll<HTMLButtonElement>('.markedit-diagram-copy').forEach(button => {
+    button.addEventListener('click', async event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const container = button.closest('.markedit-preview-mermaid');
+      const media = container?.querySelector('.markedit-mermaid-diagram img.markedit-diagram-image, .markedit-mermaid-diagram svg');
+      if (media === null || media === undefined) {
+        return;
+      }
+      await copySinglePictureElement(media);
+      flashButtonFeedback(button, 'Copied!');
+    });
+  });
+
+  // Hover Copy button on rendered images and standalone render-chunk diagrams
+  previewState.body.querySelectorAll<HTMLImageElement>('img.markedit-preview-image').forEach(image => {
+    if (image.closest('.markedit-preview-diagram, .markedit-preview-image-frame') !== null) {
+      return;
+    }
+    const frame = document.createElement('span');
+    frame.className = 'markedit-preview-image-frame';
+    image.replaceWith(frame);
+    frame.appendChild(image);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'markedit-preview-image-copy';
+    button.textContent = 'Copy';
+    button.title = 'Copy Image';
+    button.addEventListener('click', async event => {
+      event.preventDefault();
+      event.stopPropagation();
+      await copySinglePictureElement(image);
+      flashButtonFeedback(button, 'Copied!');
+    });
+    frame.appendChild(button);
+  });
+
+  previewState.body.querySelectorAll<HTMLElement>('.msm-diagram').forEach(diagram => {
+    if (diagram.querySelector('.markedit-preview-image-copy') !== null) {
+      return;
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'markedit-preview-image-copy';
+    button.textContent = 'Copy';
+    button.title = 'Copy Diagram Image';
+    button.addEventListener('click', async event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const media = diagram.querySelector('img.markedit-diagram-image, svg');
+      if (media === null) {
+        return;
+      }
+      await copySinglePictureElement(media);
+      flashButtonFeedback(button, 'Copied!');
+    });
+    diagram.appendChild(button);
   });
 }
 
@@ -701,11 +762,22 @@ export function toggleTaskMarker(lineText: string): string | null {
   return `${match[1]}[${next}]${lineText.slice(match[0].length)}`;
 }
 
+function flashButtonFeedback(button: HTMLButtonElement, feedback: string): void {
+  const original = button.dataset.originalLabel ?? button.textContent;
+  if (button.dataset.originalLabel === undefined) {
+    button.dataset.originalLabel = original;
+  }
+  button.textContent = feedback;
+  button.classList.add('is-copied');
+  setTimeout(() => {
+    button.textContent = original;
+    button.classList.remove('is-copied');
+  }, 1200);
+}
+
 async function copyToClipboard(text: string, button: HTMLButtonElement, feedback: string): Promise<void> {
   await navigator.clipboard.writeText(text);
-  const original = button.textContent;
-  button.textContent = feedback;
-  setTimeout(() => { button.textContent = original; }, 1200);
+  flashButtonFeedback(button, feedback);
 }
 
 // ---------------------------------------------------------------------------------------------
