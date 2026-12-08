@@ -79,8 +79,14 @@ pub struct EditorConfig {
     pub suggest_while_typing: bool,
     pub auto_character_pairs: bool,
     pub smart_quotes_enabled: bool,
+    #[serde(default = "default_image_paste_folder")]
+    pub image_paste_folder: String,
     pub indent_behavior: String,
     pub localizable: EditorLocalizable,
+}
+
+fn default_image_paste_folder() -> String {
+    "assets".to_string()
 }
 
 impl Default for EditorConfig {
@@ -150,6 +156,9 @@ pub struct UserSettings {
     pub auto_character_pairs: bool,
     #[serde(rename = "assistant.smartQuotes")]
     pub smart_quotes_enabled: bool,
+    /// Folder (relative to the document or using VS Code tokens like `${documentBaseName}`) where pasted images are saved.
+    #[serde(rename = "editor.imagePasteFolder")]
+    pub image_paste_folder: String,
 
     #[serde(rename = "general.appearance")]
     pub appearance: String,
@@ -279,6 +288,7 @@ impl Default for UserSettings {
             suggest_while_typing: false,
             auto_character_pairs: true,
             smart_quotes_enabled: true,
+            image_paste_folder: default_image_paste_folder(),
             appearance: "system".to_string(),
             new_filename_extension: "md".to_string(),
             default_text_encoding: "UTF-8".to_string(),
@@ -336,6 +346,7 @@ impl UserSettings {
             suggest_while_typing: self.suggest_while_typing,
             auto_character_pairs: self.auto_character_pairs,
             smart_quotes_enabled: self.smart_quotes_enabled,
+            image_paste_folder: self.image_paste_folder.clone(),
             indent_behavior: "paragraph".to_string(),
             localizable: EditorLocalizable::default(),
         }
@@ -390,6 +401,10 @@ impl UserSettings {
             obj.insert(
                 "smartQuotesEnabled".to_string(),
                 json!(self.smart_quotes_enabled),
+            );
+            obj.insert(
+                "imagePasteFolder".to_string(),
+                json!(self.image_paste_folder),
             );
             obj.insert("appearance".to_string(), json!(self.appearance));
             obj.insert(
@@ -468,6 +483,7 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         "assistant.smartQuotes" | "smartQuotes" | "smartQuotesEnabled" => {
             Some("assistant.smartQuotes")
         }
+        "editor.imagePasteFolder" | "imagePasteFolder" => Some("editor.imagePasteFolder"),
         "general.appearance" | "appearance" => Some("general.appearance"),
         "general.newFilenameExtension" | "newFilenameExtension" => {
             Some("general.newFilenameExtension")
@@ -897,6 +913,19 @@ mod tests {
         assert_eq!(
             without_guidelines.to_frontend_value()["preview.gmarkdownGuidelines"],
             false
+        );
+
+        let with_image_folder = mgr
+            .update_user_settings(&json!({ "imagePasteFolder": "images/${documentBaseName}" }))
+            .expect("update image paste folder");
+        assert_eq!(with_image_folder.image_paste_folder, "images/${documentBaseName}");
+        assert_eq!(
+            with_image_folder.to_frontend_value()["imagePasteFolder"],
+            "images/${documentBaseName}"
+        );
+        assert_eq!(
+            with_image_folder.to_frontend_value()["editor.imagePasteFolder"],
+            "images/${documentBaseName}"
         );
         assert!(mgr
             .build_live_sync_js(&without_guidelines)

@@ -2293,6 +2293,59 @@ body > .markedit-preview-resizer {
   margin: 12px 0;
 }
 
+.markedit-preview-image-frame {
+  display: inline-block;
+  position: relative;
+  max-width: 100%;
+  margin: 12px 0;
+  vertical-align: middle;
+}
+
+.markedit-preview-image-frame > .markedit-preview-image {
+  display: block;
+  margin: 0;
+}
+
+.markedit-preview-body .msm-figure .markedit-preview-image-frame {
+  margin: 0 auto;
+}
+
+.markedit-preview-body .msm-diagram {
+  position: relative;
+}
+
+.markedit-preview-image-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  appearance: none;
+  background: var(--chrome-input-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 4px;
+  color: var(--chrome-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  line-height: normal;
+  padding: 3px 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.markedit-preview-image-frame:hover .markedit-preview-image-copy,
+.markedit-preview-image-frame:focus-within .markedit-preview-image-copy,
+.markedit-preview-body .msm-diagram:hover .markedit-preview-image-copy,
+.markedit-preview-body .msm-diagram:focus-within .markedit-preview-image-copy,
+.markedit-preview-image-copy.is-copied {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.markedit-preview-image-copy:hover {
+  background: var(--chrome-hover);
+}
+
 .markedit-preview-math-block {
   margin: 16px 0;
   padding: 12px;
@@ -2396,7 +2449,15 @@ li.markedit-preview-task-item > p {
   height: auto;
 }
 
-.markedit-mermaid-toggle {
+.markedit-diagram-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 16px 12px;
+}
+
+.markedit-mermaid-toggle,
+.markedit-diagram-copy {
   appearance: none;
   background: var(--chrome-input-bg);
   border: 1px solid var(--chrome-border);
@@ -2405,12 +2466,18 @@ li.markedit-preview-task-item > p {
   cursor: pointer;
   font: inherit;
   font-size: 11px;
-  margin: 0 16px 12px;
   padding: 4px 10px;
 }
 
-.markedit-mermaid-toggle:hover {
+.markedit-mermaid-toggle:hover,
+.markedit-diagram-copy:hover {
   background: var(--chrome-hover);
+}
+
+.markedit-preview-mermaid.is-source-visible .markedit-diagram-copy,
+.markedit-preview-mermaid:has(.markedit-diagram.is-error) .markedit-diagram-copy,
+.markedit-preview-mermaid:has(.markedit-diagram.is-pending) .markedit-diagram-copy {
+  display: none;
 }
 
 .markedit-mermaid-source {

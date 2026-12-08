@@ -13,7 +13,6 @@ import { group, isGmarkdownGuidelinesEnabled, normalizeLabel, placeholderEnd, pl
 
 const asciiPunctuation = /[!-/:-@[-`{-~]/;
 const imageExtensions = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
-const taskStates = new Set([' ', 'x', 'X', '/', '-']);
 
 interface InlineState {
   context: SuperContext;
@@ -327,6 +326,47 @@ function findCloser(text: string, start: number, delimiter: string, allowSpaces:
   return -1;
 }
 
+function parseKeyboardKeys(raw: string): string[] {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return [];
+  }
+
+  const keys: string[] = [];
+  let current = '';
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch !== '+') {
+      current += ch;
+      continue;
+    }
+
+    const token = current.trim();
+    if (token.length > 0) {
+      keys.push(token);
+      current = '';
+      continue;
+    }
+
+    // A '+' with no preceding token on this side represents a literal '+' key (e.g. `kbd:[+]`, `kbd:[Ctrl++]`).
+    const after = trimmed.slice(i + 1).trim();
+    if (after.length === 0 || after.startsWith('+')) {
+      keys.push('+');
+      current = '';
+      if (after.startsWith('+')) {
+        const nextPlus = trimmed.indexOf('+', i + 1);
+        i = nextPlus;
+      }
+    }
+  }
+
+  const trailing = current.trim();
+  if (trailing.length > 0) {
+    keys.push(trailing);
+  }
+  return keys;
+}
+
 function scan(text: string, state: InlineState): string {
   const { context } = state;
   let out = '';
@@ -620,6 +660,24 @@ function scan(text: string, state: InlineState): string {
         break;
       }
 
+      case 'k': {
+        if (!isAlphanumeric(text[index - 1]) && rest.startsWith('kbd:[')) {
+          const close = findClosingBracket(text, index + 4);
+          if (close !== -1) {
+            const raw = text.slice(index + 5, close);
+            if (!raw.includes('\n')) {
+              const keys = parseKeyboardKeys(raw.replace(/\\([\\\]])/g, '$1'));
+              if (keys.length > 0) {
+                out += keys.map(key => `<kbd class="msm-kbd">${escapeHtml(key)}</kbd>`).join('+');
+                index = close + 1;
+                continue;
+              }
+            }
+          }
+        }
+        break;
+      }
+
       case 'h':
       case 'w': {
         if (!state.inLink && !isAlphanumeric(text[index - 1])) {
@@ -797,12 +855,6 @@ function scanBracket(text: string, index: number, state: InlineState): { html: s
     if (shortcut !== undefined && text[close + 1] !== '(' && isSafeUrl(shortcut.href)) {
       return { html: linkHtml(shortcut.href, shortcut.title, parseInline(label, context, true)), end: close + 1 };
     }
-  }
-
-  // §29 keyboard keys: [Ctrl]+[S]. Not followed by ( or [, single token, not a checkbox state.
-  const next = text[close + 1];
-  if (next !== '(' && next !== '[' && /^[^\s[\]^@#!]{1,24}$/.test(label) && !/^\d+$/.test(label) && !taskStates.has(label)) {
-    return { html: `<kbd class="msm-kbd">${escapeHtml(label)}</kbd>`, end: close + 1 };
   }
 
   return null;

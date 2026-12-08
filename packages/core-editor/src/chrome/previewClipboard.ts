@@ -703,7 +703,7 @@ function applySnapshots(fragment: DocumentFragment, sourceContainer: Node | null
   });
 
   // Controls, heading anchor links, and diagram status lines are app chrome, not document content.
-  fragment.querySelectorAll('.markedit-diagram-status, .markedit-preview-anchor, .header-anchor, button, [contenteditable], style').forEach(element => element.remove());
+  fragment.querySelectorAll('.markedit-diagram-status, .markedit-diagram-actions, .markedit-preview-image-copy, .markedit-preview-anchor, .header-anchor, button, [contenteditable], style').forEach(element => element.remove());
   stripHiddenDiagramSources(fragment, sourceContainer);
   fragment.querySelectorAll('[id]').forEach(element => element.removeAttribute('id'));
   fragment.querySelectorAll('[data-sm-asset-path]').forEach(element => element.removeAttribute('data-sm-asset-path'));
@@ -720,6 +720,7 @@ function unwrapRenderedDiagramCards(fragment: DocumentFragment): void {
     '.markedit-mermaid-diagram',
     '.markedit-diagram.is-rendered',
     '.markedit-diagram-output',
+    '.markedit-preview-image-frame',
   ].join(', ');
   // Unwrap innermost wrappers first so nested containers cleanly bubble up to the fragment root.
   const cards = Array.from(fragment.querySelectorAll<HTMLElement>(cardSelector)).reverse();

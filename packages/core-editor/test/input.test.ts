@@ -1,5 +1,8 @@
 import { afterEach, beforeAll, describe, expect, test } from '@jest/globals';
 import { EditorSelection, EditorState } from '@codemirror/state';
+import { closeBrackets, insertBracket } from '@codemirror/autocomplete';
+import { markdownLanguage } from '@codemirror/lang-markdown';
+import { markdownExtendedData } from '../src/styling/markdown';
 import { filterTransaction, observeChanges } from '../src/modules/input';
 import { startObserving } from '../src/modules/events';
 import { editingState } from '../src/common/store';
@@ -64,6 +67,14 @@ describe('insertCodeBlock (backtick expansion)', () => {
 
   test('does not expand with multiple cursors, so no backtick is dropped', () => {
     expect(type('``\n``', [[2, 2], [5, 5]])).toBe('```\n```');
+  });
+
+  test('does not auto-close single backticks via closeBrackets (prevents four-backtick fences)', () => {
+    editor.setUp('', [
+      closeBrackets(),
+      markdownLanguage.data.of(markdownExtendedData),
+    ]);
+    expect(insertBracket(window.editor.state, '`')).toBeNull();
   });
 });
 

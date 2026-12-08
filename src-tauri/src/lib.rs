@@ -1,4 +1,5 @@
 pub mod bridge;
+pub mod clipboard_image;
 pub mod diagnostics;
 pub mod diagrams;
 pub mod document;
@@ -1170,6 +1171,24 @@ async fn copy_preview_clipboard(
     clipboard.set_html(html.as_str(), alt).map_err(|error| error.to_string())
 }
 
+/// Saves an image pasted into the editor (from WebView clipboard payload or native OS clipboard)
+/// into the configured destination folder and returns its relative Markdown link path.
+#[tauri::command]
+async fn save_pasted_image(
+    document_path: Option<String>,
+    destination: String,
+    image_base64: Option<String>,
+    extension: Option<String>,
+    file_name_hint: Option<String>,
+) -> Result<clipboard_image::PastedImageResult, String> {
+    let payload = clipboard_image::decode_base64_payload(image_base64, extension, file_name_hint)?;
+    let doc_path = document_path
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from);
+    clipboard_image::save_pasted_image_with_payload(doc_path.as_deref(), &destination, payload)
+}
+
 /// Watches images the preview shows (they may live in subfolders, not next to the document),
 /// so changing one refreshes the preview.
 #[tauri::command]
@@ -1769,6 +1788,7 @@ pub fn run() {
             read_file_base64,
             fetch_url_data_url,
             copy_preview_clipboard,
+            save_pasted_image,
             choose_export_path,
             write_file_base64,
             write_file_text,
