@@ -38,19 +38,6 @@ export function createFindBar(withReplace: boolean, onClose: () => void): FindBa
   const root = createElement('div', 'markedit-chrome-panel markedit-chrome-findbar');
 
   const header = createElement('div', 'markedit-chrome-findbar-row', root);
-  const searchInput = createElement('input', 'markedit-chrome-input markedit-chrome-findbar-input');
-  searchInput.type = 'text';
-  searchInput.placeholder = 'Find';
-  header.appendChild(searchInput);
-
-  const counter = createElement('span', 'markedit-chrome-counter', header, '0 of 0');
-  const previousButton = createButton('↑', () => find('previous'), 'markedit-chrome-button markedit-chrome-icon-button');
-  previousButton.title = 'Previous Match (Shift+Enter)';
-  const nextButton = createButton('↓', () => find('next'), 'markedit-chrome-button markedit-chrome-icon-button');
-  nextButton.title = 'Next Match (Enter)';
-  header.appendChild(previousButton);
-  header.appendChild(nextButton);
-
   const replaceToggle = createButton(
     replaceVisible ? '▼' : '▶',
     () => {
@@ -59,29 +46,49 @@ export function createFindBar(withReplace: boolean, onClose: () => void): FindBa
       replaceToggle.textContent = replaceVisible ? '▼' : '▶';
       refreshQuery();
     },
-    'markedit-chrome-button markedit-chrome-icon-button',
+    'markedit-chrome-button markedit-chrome-icon-button markedit-chrome-findbar-toggle',
   );
   replaceToggle.title = 'Toggle Replace (Ctrl+H)';
   header.appendChild(replaceToggle);
 
+  const searchInput = createElement('input', 'markedit-chrome-input markedit-chrome-findbar-input');
+  searchInput.type = 'text';
+  searchInput.placeholder = 'Find';
+  header.appendChild(searchInput);
+
+  const headerControls = createElement('div', 'markedit-chrome-findbar-controls', header);
+  const counter = createElement('span', 'markedit-chrome-counter', headerControls, '0 of 0');
+  const previousButton = createButton('↑', () => find('previous'), 'markedit-chrome-button markedit-chrome-icon-button');
+  previousButton.title = 'Previous Match (Shift+Enter)';
+  const nextButton = createButton('↓', () => find('next'), 'markedit-chrome-button markedit-chrome-icon-button');
+  nextButton.title = 'Next Match (Enter)';
+  headerControls.appendChild(previousButton);
+  headerControls.appendChild(nextButton);
+
   const closeButton = createButton('×', onClose, 'markedit-chrome-button markedit-chrome-icon-button markedit-chrome-close-button');
   closeButton.title = 'Close (Esc)';
-  header.appendChild(closeButton);
+  headerControls.appendChild(closeButton);
 
+  // The replace row uses the same grid as the find row, so both text fields line up and
+  // have the same width instead of the replace field being squeezed by its buttons.
   const replaceRow = createElement('div', 'markedit-chrome-findbar-row markedit-chrome-replace-row markedit-chrome-hidden');
+  createElement('div', 'markedit-chrome-findbar-spacer', replaceRow);
   const replaceInput = createElement('input', 'markedit-chrome-input markedit-chrome-findbar-input');
   replaceInput.type = 'text';
   replaceInput.placeholder = 'Replace';
   replaceRow.appendChild(replaceInput);
+  const replaceActions = createElement('div', 'markedit-chrome-replace-actions', replaceRow);
   const replaceButton = createButton('Replace', () => performReplace(false), 'markedit-chrome-button markedit-chrome-action-button');
   const replaceAllButton = createButton('Replace All', () => performReplace(true), 'markedit-chrome-button markedit-chrome-action-button');
-  replaceRow.appendChild(replaceButton);
-  replaceRow.appendChild(replaceAllButton);
+  replaceActions.appendChild(replaceButton);
+  replaceActions.appendChild(replaceAllButton);
   root.appendChild(replaceRow);
 
   replaceRow.classList.toggle('markedit-chrome-hidden', !replaceVisible);
 
   const optionsRow = createElement('div', 'markedit-chrome-findbar-row markedit-chrome-options-row', root);
+  createElement('div', 'markedit-chrome-findbar-spacer', optionsRow);
+  const options = createElement('div', 'markedit-chrome-findbar-options', optionsRow);
   const caseButton = createToggle('Aa', () => state.caseSensitive, () => { state.caseSensitive = !state.caseSensitive; refreshQuery(); refreshCounter(); });
   caseButton.title = 'Match Case';
   const wordButton = createToggle('ab', () => state.wholeWord, () => { state.wholeWord = !state.wholeWord; refreshQuery(); refreshCounter(); });
@@ -91,14 +98,14 @@ export function createFindBar(withReplace: boolean, onClose: () => void): FindBa
   const selectionButton = createToggle('⌶', () => state.inSelection, () => { state.inSelection = !state.inSelection; });
   selectionButton.title = 'Replace All in Selection';
   selectionButton.classList.add('markedit-chrome-findbar-in-selection');
-  optionsRow.appendChild(caseButton);
-  optionsRow.appendChild(wordButton);
-  optionsRow.appendChild(regexButton);
-  optionsRow.appendChild(selectionButton);
+  options.appendChild(caseButton);
+  options.appendChild(wordButton);
+  options.appendChild(regexButton);
+  options.appendChild(selectionButton);
 
   search.setState({ enabled: true });
 
-  function refreshQuery() {
+  function refreshQuery(refocus = true) {
     const options: SearchOptions = {
       search: state.query,
       caseSensitive: state.caseSensitive,
@@ -106,7 +113,7 @@ export function createFindBar(withReplace: boolean, onClose: () => void): FindBa
       wholeWord: state.wholeWord,
       literal: !state.regexp,
       regexp: state.regexp,
-      refocus: true,
+      refocus,
     };
 
     if (replaceVisible) {
@@ -133,7 +140,8 @@ export function createFindBar(withReplace: boolean, onClose: () => void): FindBa
   }
 
   function performReplace(all: boolean) {
-    refreshQuery();
+    // Keep the match the user is on; refocusing here would replace the first visible match.
+    refreshQuery(false);
     if (all && state.inSelection && search.performOperation !== undefined) {
       search.performOperation({ operation: SearchOperation.replaceAllInSelection });
     } else if (all) {
@@ -159,7 +167,8 @@ export function createFindBar(withReplace: boolean, onClose: () => void): FindBa
 
   replaceInput.addEventListener('input', () => {
     state.replace = replaceInput.value;
-    refreshQuery();
+    // Keep the current match; refocusing would jump to the first match while typing.
+    refreshQuery(false);
   });
 
   replaceInput.addEventListener('keydown', event => {
@@ -167,6 +176,29 @@ export function createFindBar(withReplace: boolean, onClose: () => void): FindBa
       performReplace(false);
       event.preventDefault();
     }
+  });
+
+  // Keep Tab inside the widget and walk it in reading order (find, replace, actions,
+  // options). Without this, Tab escapes the floating panel into the surrounding chrome.
+  root.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') {
+      return;
+    }
+
+    const controls: HTMLElement[] = [searchInput];
+    if (replaceVisible) {
+      controls.push(replaceInput, replaceButton, replaceAllButton);
+    }
+    controls.push(caseButton, wordButton, regexButton, selectionButton);
+
+    const index = controls.indexOf(document.activeElement as HTMLElement);
+    if (index === -1) {
+      return;
+    }
+
+    const step = event.shiftKey ? -1 : 1;
+    controls[(index + step + controls.length) % controls.length].focus();
+    event.preventDefault();
   });
 
   return {

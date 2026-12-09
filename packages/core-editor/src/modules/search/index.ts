@@ -2,12 +2,11 @@
 import {
   findNext as findNextCommand,
   findPrevious as findPreviousCommand,
-  replaceNext as replaceNextCommand,
   selectNextOccurrence as selectNextOccurrenceCommand,
   SearchCursor,
 } from '@codemirror/search';
 
-import { Command } from '@codemirror/view';
+import { Command, EditorView } from '@codemirror/view';
 import { EditorSelection, SelectionRange } from '@codemirror/state';
 import { SearchQuery, openSearchPanel, closeSearchPanel, setSearchQuery, getSearchQuery } from '@codemirror/search';
 import { isElementVisible, isPositionVisible, scrollIntoView, scrollSearchMatchToVisible, selectedMainText } from '../selection';
@@ -74,18 +73,27 @@ Object.defineProperty(SearchCursor.prototype, 'normalize', {
 });
 
 export function setState(enabled: boolean) {
-  if (storage.isEnabled === enabled) {
+  const editor = window.editor;
+  if (enabled) {
+    // The panel state lives on the editor view. A new view (window reload, document reset)
+    // needs it again even though search as a feature is still "enabled"; without the state
+    // field the query effect is dropped and replace silently does nothing.
+    if (storage.isEnabled && storage.activeEditor === editor) {
+      return;
+    }
+    openSearchPanel(editor);
+    storage.isEnabled = true;
+    storage.activeEditor = editor;
     return;
   }
 
-  if (enabled) {
-    openSearchPanel(window.editor);
-  } else {
-    closeSearchPanel(window.editor);
-    clearPreviewSearch();
+  if (!storage.isEnabled) {
+    return;
   }
-
-  storage.isEnabled = enabled;
+  closeSearchPanel(editor);
+  clearPreviewSearch();
+  storage.isEnabled = false;
+  storage.activeEditor = null;
 }
 
 export function updateQuery(options: SearchOptions) {
@@ -146,7 +154,40 @@ export function findPrevious(term: string) {
 }
 
 export function replaceNext() {
-  replaceNextCommand(window.editor);
+  const editor = window.editor;
+  const query = getSearchQuery(editor.state);
+  if (!query.valid) {
+    return;
+  }
+
+  const selection = editor.state.selection.main;
+  let match = firstQueryMatch(query, editor, selection.from);
+  if (!selection.empty) {
+    // Replace the selected match when it is exactly one; otherwise fall through to the
+    // first match at or after the cursor, like VS Code.
+    const cursor = query.getCursor(editor.state, selection.from, selection.to);
+    const selected = cursor.next();
+    if (selected.done !== true && selected.value.from === selection.from && selected.value.to === selection.to) {
+      match = selected.value;
+    }
+  }
+  if (match === undefined) {
+    return;
+  }
+
+  const replacement = expandReplacement(query, match);
+  const changes = editor.state.changes({ from: match.from, to: match.to, insert: replacement });
+  const next = firstQueryMatch(query, editor, match.to);
+  const selectionAfter = next === undefined
+    ? EditorSelection.cursor(changes.mapPos(match.from + replacement.length))
+    : EditorSelection.range(changes.mapPos(next.from), changes.mapPos(next.to));
+
+  editor.dispatch({
+    changes,
+    selection: selectionAfter,
+    scrollIntoView: true,
+    userEvent: 'input.replace',
+  });
   scrollSearchMatchToVisible();
 }
 
@@ -262,6 +303,61 @@ function performFindCommand(command: Command, term: string, direction: 'forward'
   return result;
 }
 
+interface QueryMatch {
+  from: number;
+  to: number;
+  match?: RegExpExecArray;
+}
+
+/** VS Code-style replacement: `$1`, `$&`, `$$`, and `\n`/`\t` in regular expression mode. */
+function expandReplacement(query: SearchQuery, result: QueryMatch): string {
+  let replacement = query.replace;
+  if (!query.literal) {
+    replacement = replacement.replace(/\\([nrt\\])/g, (_match, character: string) => {
+      if (character === 'n') {
+        return '\n';
+      }
+      if (character === 'r') {
+        return '\r';
+      }
+      if (character === 't') {
+        return '\t';
+      }
+      return '\\';
+    });
+  }
+  if (!query.regexp) {
+    return replacement;
+  }
+  return replacement.replace(/\$([$&]|\d+)/g, (whole, group: string) => {
+    if (group === '&') {
+      return result.match?.[0] ?? whole;
+    }
+    if (group === '$') {
+      return '$';
+    }
+    for (let length = group.length; length > 0; length -= 1) {
+      const index = Number(group.slice(0, length));
+      if (index > 0 && index < (result.match?.length ?? 0)) {
+        return (result.match?.[index] ?? '') + group.slice(length);
+      }
+    }
+    return whole;
+  });
+}
+
+function firstQueryMatch(query: SearchQuery, editor: EditorView, position: number): QueryMatch | undefined {
+  const forward = query.getCursor(editor.state, position);
+  const first = forward.next();
+  if (first.done !== true) {
+    return first.value;
+  }
+  // Wrap around to the beginning of the document.
+  const wrapped = query.getCursor(editor.state, 0, position);
+  const firstWrapped = wrapped.next();
+  return firstWrapped.done === true ? undefined : firstWrapped.value;
+}
+
 function getQueryRanges(query?: SearchQuery) {
   return rangesFromQuery(query ?? getSearchQuery(window.editor.state));
 }
@@ -279,12 +375,14 @@ function currentMatchIndex() {
 
 const storage: {
   isEnabled: boolean;
+  activeEditor: EditorView | null;
   hasSelection: boolean;
   options: SearchOptions | undefined;
   normalizerProperties: WeakMap<SearchCursor, Normalizer>;
   customNormalizers: Normalizer[] | undefined;
 } = {
   isEnabled: false,
+  activeEditor: null,
   hasSelection: false,
   options: undefined,
   normalizerProperties: new WeakMap<SearchCursor, Normalizer>(),
