@@ -94,8 +94,8 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
   position: absolute;
   top: 12px;
   right: 12px;
-  min-width: 360px;
-  max-width: 560px;
+  min-width: 480px;
+  max-width: 640px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -103,14 +103,52 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
 }
 
 .markedit-chrome-findbar-row {
-  display: flex;
+  display: grid;
+  /* Toggle | text field | actions. Both rows share the columns, so the Find and Replace
+     fields line up and have exactly the same width. */
+  grid-template-columns: 24px minmax(0, 1fr) 168px;
   align-items: center;
   gap: 6px;
 }
 
+.markedit-chrome-findbar-toggle {
+  grid-column: 1;
+  justify-self: start;
+}
+
 .markedit-chrome-findbar-input {
+  grid-column: 2;
+  width: 100%;
+  min-width: 0;
+}
+
+.markedit-chrome-findbar-controls {
+  grid-column: 3;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.markedit-chrome-replace-actions {
+  grid-column: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.markedit-chrome-replace-actions .markedit-chrome-action-button {
   flex: 1;
   min-width: 0;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.markedit-chrome-findbar-options {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .markedit-chrome-counter {
