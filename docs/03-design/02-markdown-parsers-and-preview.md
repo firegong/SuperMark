@@ -38,7 +38,7 @@ packages/core-editor/src/
 │  ├─ preview/                 preview parts shared by formats
 │  │  ├─ htmlPreview.ts        HTML fragment insertion
 │  │  ├─ framePreview.ts       show a complete HTML document in an isolated frame
-│  │  ├─ tabSets.ts            tab set click handling (Super Set, gmarkdown)
+│  │  ├─ tabSets.ts            tab set click handling (SuperMark Format, gmarkdown)
 │  │  └─ includeLoader.ts      pre-read and cache @include / @import files
 │  ├─ core/blockEngine.ts      block/inline engine shared by CommonMark·GFM·Extended
 │  ├─ core/htmlSanitizer.ts    raw HTML filter (shared by SuperMark Format and gmarkdown)
@@ -180,8 +180,8 @@ Editor change ─(MutationObserver, 50ms delay)─▶ markdownPreview.updateCont
 
 ### 4.3 Format-Specific Previews (`formats/markdownSuperSet/preview.ts`, `formats/gmarkdown/preview.ts`)
 
-- `@include path` (Super Set), `@import "path"` (gmarkdown): rendering is synchronous, so included files are pre-read and cached (shared `preview/includeLoader.ts`); on first encounter a "loading" line is shown until the host read arrives, then re-rendered. The cache is cleared when the document changes or the window regains focus.
-- Tab sets (Super Set §26, gmarkdown code tabs, shared `preview/tabSets.ts`): clicking a tab switches the panel and invalidates scroll anchors.
+- `@include path` (SuperMark Format), `@import "path"` (gmarkdown): rendering is synchronous, so included files are pre-read and cached (shared `preview/includeLoader.ts`); on first encounter a "loading" line is shown until the host read arrives, then re-rendered. The cache is cleared when the document changes or the window regains focus.
+- Tab sets (SuperMark Format §26, gmarkdown code tabs, shared `preview/tabSets.ts`): clicking a tab switches the panel and invalidates scroll anchors.
 
 ---
 
