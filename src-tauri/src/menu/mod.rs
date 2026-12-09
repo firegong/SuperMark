@@ -31,7 +31,7 @@ static VIEW_STATE: Mutex<Option<ViewState>> = Mutex::new(None);
 
 /// Markdown parsers offered in View → Markdown Parser (id, label).
 pub const MARKDOWN_PARSERS: &[(&str, &str)] = &[
-    ("super", "Markdown Super Set"),
+    ("super", "SuperMark Format"),
     ("markdown-it", "markdown-it (MarkEdit Preview)"),
 ];
 
@@ -603,7 +603,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         )
         .build()?;
 
-    // Markdown Super Set categorized submenus
+    // SuperMark Format categorized submenus
     let text_format_submenu = SubmenuBuilder::new(app, "Text")
         .item(&MenuItemBuilder::with_id("format.subscript", "Subscript").build(app)?)
         .item(&MenuItemBuilder::with_id("format.superscript", "Superscript").build(app)?)

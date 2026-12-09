@@ -5,7 +5,7 @@ import { resolvePreviewImages } from '../../../../common/documentPath';
 import type { PreviewRenderer } from '../../types';
 
 /**
- * Preview for Markdown Super Set: an HTML fragment like the shared htmlPreview, plus what only this format
+ * Preview for SuperMark Format: an HTML fragment like the shared htmlPreview, plus what only this format
  * has — files included with `@include` (read ahead; the preview renders again when they arrive)
  * and tab sets (§26).
  */

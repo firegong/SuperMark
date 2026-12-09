@@ -214,7 +214,7 @@ pub struct UserSettings {
     #[serde(rename = "preview.themeStyles")]
     pub preview_theme_styles: Value,
     /// Enable gMarkdown-Format guidelines (captions for tables, diagrams/code, and figures) in
-    /// Markdown Super Set without introducing incompatible core syntax.
+    /// SuperMark Format without introducing incompatible core syntax.
     #[serde(rename = "preview.gmarkdownGuidelines")]
     pub gmarkdown_guidelines: bool,
 
