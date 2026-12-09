@@ -3,7 +3,7 @@ import { SuperMarkdownEngine } from './engine';
 import { superSetPreview } from './preview';
 
 /**
- * Markdown Super Set: MultiMarkdown 6 with Pandoc, GFM and Obsidian syntax, plus merged table
+ * SuperMark Format: MultiMarkdown 6 with Pandoc, GFM and Obsidian syntax, plus merged table
  * cells, cross references, run/render chunks, includes and more (see
  * docs/05-testing/samples/MarkdownSuperSetGrammar.md). Its own engine lives in this folder.
  *

@@ -1,8 +1,8 @@
 # SuperMark
 
-**SuperMark** is a cross-platform (macOS + Windows) markdown editor ported and extended from **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** using **Tauri v2 (Rust + WebView2 / WKWebView)**.
+**SuperMark** is a cross-platform (macOS + Windows) markdown editor inspired by **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** and newly developed with **Tauri v2 (Rust + WebView2 / WKWebView)**.
 
-SuperMark was created to showcase and test **Markdown Super Set Format** — a unified markdown dialect that collects the best syntax from MultiMarkdown 6, Pandoc, markdown-it, and Obsidian. See the [Markdown Super Set Format repository](https://github.com/firegong/Markdown-Super-Set-Format) for the full specification.
+SuperMark was created to showcase and test **SuperMark Format** — a unified markdown dialect that collects the best syntax from MultiMarkdown 6, Pandoc, markdown-it, and Obsidian. See the [SuperMark Format repository](https://github.com/firegong/Markdown-Super-Set-Format) for the full specification.
 
 ## Core Highlights
 
@@ -37,7 +37,7 @@ SuperMark was created to showcase and test **Markdown Super Set Format** — a u
 
 - **Open Files or Folders**: Open individual `.md`, `.txt`, `.textbundle`, or `.textpack` files (`Cmd/Ctrl+O`), or open an entire workspace via **File → Open Folder...**.
 - **Sidebar Panels**: Toggle the sidebar with `Cmd/Ctrl+Shift+B` (or `Cmd/Ctrl+B` in the editor). Switch between **Explorer** (`Cmd/Ctrl+Shift+E`), **Outline** (document heading tree), **Search in Files** (`Cmd/Ctrl+Shift+F`), and **Git**.
-- **View Modes & Parsers**: Switch between **Editor**, **Split Preview** (`Cmd/Ctrl+Shift+P`), and **Markdown View** (`Cmd/Ctrl+Shift+V`) under the **View** menu, and select your parser (**Extended**, **Markdown Super Set**, **GFM**, or **CommonMark**).
+- **View Modes & Parsers**: Switch between **Editor**, **Split Preview** (`Cmd/Ctrl+Shift+P`), and **Markdown View** (`Cmd/Ctrl+Shift+V`) under the **View** menu, and select your parser (**Extended**, **SuperMark Format**, **GFM**, or **CommonMark**).
 
 ### 2. Diagrams, Math & One-Click Image Copy
 
@@ -61,7 +61,7 @@ SuperMark was created to showcase and test **Markdown Super Set Format** — a u
 
 - **Paste Clipboard Images as Files (VS Code Style)**: Press `Cmd/Ctrl+V` with an image or screenshot on the clipboard. SuperMark saves it to your configured folder (default `assets/` relative to the document, or bundle root for `.textbundle`) as `image.png`, `image-1.png`, etc., and inserts `![alt](assets/image.png)`.
   - Configure the destination folder in **Settings → Assistant → Image Paste → Image Folder** using relative paths or tokens such as `assets`, `.`, or `images/${documentBaseName}`.
-- **Keyboard Keys (`kbd:[...]`)**: In **Markdown Super Set**, write `kbd:[Ctrl+S]`, `kbd:[Esc]`, or `<kbd>Ctrl</kbd>` to render keycaps without conflicting with regular `[brackets]`.
+- **Keyboard Keys (`kbd:[...]`)**: In **SuperMark Format**, write `kbd:[Ctrl+S]`, `kbd:[Esc]`, or `<kbd>Ctrl</kbd>` to render keycaps without conflicting with regular `[brackets]`.
 - **Text Replacements & Custom Shortcuts**: Configure instant symbol replacements (`->` → `→`), snippet triggers (`/date`, `/todo`, `/table`, `/puml`), and custom keybindings in **Settings → Assistant**.
 
 ### 5. Keyboard Shortcuts Reference
@@ -126,8 +126,6 @@ cargo build --release
 
 ## License & Credits
 
-- Original project: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) cyanzhong and contributors)
-- SuperMark is a Tauri v2 port and extension of MarkEdit.
+- Reference project: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) cyanzhong and contributors)
+- SuperMark is inspired by MarkEdit and newly developed with Tauri v2.
 - See `LICENSE` for the full license and third-party notices.
-
-EOF

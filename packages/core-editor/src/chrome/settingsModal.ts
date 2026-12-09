@@ -83,7 +83,7 @@ export interface UserSettings {
   d2Command: string;
   /** Preview typography per theme, see previewThemeStyles.ts. */
   previewThemeStyles: PreviewThemeStyles;
-  /** Apply gMarkdown-Format caption guidelines in Markdown Super Set. */
+  /** Apply gMarkdown-Format caption guidelines in SuperMark Format. */
   gmarkdownGuidelines: boolean;
 }
 
@@ -1912,12 +1912,12 @@ export function createSettingsModal(
   }
 
   function renderPreviewTab(): void {
-    const guidelinesSection = createSection('Markdown Super Set');
+    const guidelinesSection = createSection('SuperMark Format');
     guidelinesSection.appendChild(createToggle('gMarkdown Caption Guidelines', settings.gmarkdownGuidelines, value => {
       void updateSetting('gmarkdownGuidelines', value);
     }));
     createElement('div', 'markedit-settings-hint', guidelinesSection,
-      'Applies gMarkdown-Format caption conventions for tables, diagrams, and figures without changing core Markdown Super Set syntax.');
+      'Applies gMarkdown-Format caption conventions for tables, diagrams, and figures without changing core SuperMark Format syntax.');
 
     const options = previewStyleThemeOptions();
     const current = options.find(option => option.value === previewStyleThemeKey);

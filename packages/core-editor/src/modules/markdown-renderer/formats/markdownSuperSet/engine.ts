@@ -374,7 +374,7 @@ function resolvePlaceholders(html: string, context: SuperContext): string {
 
 export class SuperMarkdownEngine implements MarkdownRendererEngine {
   readonly id = 'super';
-  readonly name = 'Markdown Super Set';
+  readonly name = 'SuperMark Format';
   readonly standard = 'super';
   private readonly blockPlugins: MarkdownBlockPlugin[] = [];
   private gmarkdownGuidelinesEnabled = true;

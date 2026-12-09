@@ -4,7 +4,7 @@ import { htmlPreview } from '../preview/htmlPreview';
 import { superSetFormat } from './markdownSuperSet';
 
 /**
- * The Markdown formats that ship with the app. Only Markdown Super Set ships built in;
+ * The Markdown formats that ship with the app. Only SuperMark Format ships built in;
  * every other parser is delivered as an extension (see SuperMark-extensions registry).
  *
  * To add a format, create its folder and list it here. markdown-it (markdownIt/) is added at

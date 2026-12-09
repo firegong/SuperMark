@@ -107,7 +107,7 @@
 
 | Item | Design & Enforcement |
 | --- | --- |
-| Raw HTML in Preview | Common block engine escapes HTML; Markdown Super Set enforces strict tag filtering. Hostile URI schemes (`javascript:`, `vbscript:`, `data:`) blocked |
+| Raw HTML in Preview | Common block engine escapes HTML; SuperMark Format enforces strict tag filtering. Hostile URI schemes (`javascript:`, `vbscript:`, `data:`) blocked |
 | Extension Renderers | Rendered in sandboxed iframe (`sandbox="allow-scripts"`) without parent access |
 | Links | In-page navigation prevented. `links.rs`: `http(s)` and `mailto` open in system browser; Markdown files open in app; other local files are revealed in file manager (never executed directly); unsafe schemes ignored |
 | Extension Installation | Restricted to HTTPS; enforces fixed SHA-256 checksums; extension homepages must use HTTPS |

@@ -19,7 +19,7 @@ Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 | Phase 4 | 2026-11-09 ~ 11-21 | Preview/Parsers, Themes/Settings, Windows Quality, Robustness, Rebranding | Completed |
 | Phase 5 | Next | Data Integrity, Real Windows Device Verification, Security Finalization | Planned (P0) |
 | Phase 6 | Next | Extension APIs, Export & Convenience Features | Planned (P1) |
-| Phase 7 | Later | Markdown Super Set Advanced Features, Word Suggestions, Performance | Planned (P2) |
+| Phase 7 | Later | SuperMark Format Advanced Features, Word Suggestions, Performance | Planned (P2) |
 
 ---
 
@@ -47,13 +47,13 @@ Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 ### Phase 4: Preview, Themes, Windows Quality (2026-11-09 ~ 11-21)
 - [x] **M4.1 App Chrome & Extension Manager**: Settings, version history, extension manager (discover, install, update, sha256 checksums, update behavior) modals, platform-adaptive window controls
 - [x] **M4.2 Preview**: Split / Markdown preview views, bidirectional interpolated scroll sync (paused during edit/selection), checkboxes, code copy, secure link routing
-- [x] **M4.3 Parsers**: CommonMark, GFM, Extended, Markdown Super Set, micromark (via mdast), gmarkdown Markdown (`docs/reference/GMARKDOWN-SYNTAX.md`), markdown-it — modular architecture where each format has its own folder (`formats/`) containing parser + preview, shared preview components and engines, preview markup contract helpers, and parser contract tests (`DES-002`)
+- [x] **M4.3 Parsers**: CommonMark, GFM, Extended, SuperMark Format, micromark (via mdast), gmarkdown Markdown (`docs/reference/GMARKDOWN-SYNTAX.md`), markdown-it — modular architecture where each format has its own folder (`formats/`) containing parser + preview, shared preview components and engines, preview markup contract helpers, and parser contract tests (`DES-002`)
 - [x] **M4.4 Renderer Plugins**: Mermaid (bundled), PlantUML, D2, Graphviz (local) + Kroki server fallback; LaTeX → MathML; ~60 language code syntax highlighting (shared between editor and preview, theme colors)
 - [x] **M4.5 Themes & Settings**: Theme picker with swatches, 16 per-theme preview default and custom styles, theme extension selection, settings migration (`DES-003`)
 - [x] **M4.6 Windows Quality**: Opaque panels by default, Korean font stacks (Pretendard & D2Coding bundled), DPI-aware window sizing, Windows-native scrollbars
 - [x] **M4.7 Reliability**: Crash recovery enabled by default, single instance enforcement, bring existing window to front on open, version history deletion and ID validation
 - [x] **M4.8 Robustness**: Malformed, hostile, and randomized input test suite, nesting depth limits, linear-time paragraphs, corrupted config fault tolerance
-- [x] **M4.9 Rebranding**: App name SuperMark, syntax Markdown Super Set, executable `SuperMark.exe`, repository `firegong/SuperMark`
+- [x] **M4.9 Rebranding**: App name SuperMark, syntax SuperMark Format, executable `SuperMark.exe`, repository `firegong/SuperMark`
 - [x] **M4.10 Self-Updater**: `tauri-plugin-updater`, public release repository `firegong/SuperMark-releases`, signed update files with `latest.json`, menu and startup check, skip version (`ARCH-001` §8.1, release procedure `docs/06-release/01-release-procedure.md`)
 
 ---
@@ -86,7 +86,7 @@ Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 
 | ID | Task | Basis | Scale |
 | --- | --- | --- | :---: |
-| M7.1 | Markdown Super Set execution chunks (§13): interpreter execution (timeouts, permission settings), output rendering — requires security review before implementation | FR-05.3 | L |
+| M7.1 | SuperMark Format execution chunks (§13): interpreter execution (timeouts, permission settings), output rendering — requires security review before implementation | FR-05.3 | L |
 | M7.2 | Chunk result caching `.cache/<label>` (§13.5, §14.4) | FR-05.3 | M |
 | M7.3 | Diagram `format: png` support (§14.2) | FR-05.3 | S–M |
 | M7.4 | Note embeds `![[note]]` (reuse @include loader) | FR-05.3 | M |

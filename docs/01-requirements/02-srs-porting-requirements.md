@@ -11,7 +11,7 @@ Status Legend: ✅ Implemented · ⚠️ Partially Implemented · ⛔ Not Implem
 
 ## 1. Purpose & Scope
 
-**SuperMark** (formerly MarkEdit-Win) is a desktop Markdown editor that ports the macOS editor `MarkEdit` to Windows 10/11 (with macOS build support), while adding live preview and an extended syntax (**Markdown Super Set**). This document defines the functional and non-functional requirements alongside the current implementation status for each item.
+**SuperMark** (formerly MarkEdit-Win) is a desktop Markdown editor that ports the macOS editor `MarkEdit` to Windows 10/11 (with macOS build support), while adding live preview and an extended syntax (**SuperMark Format**). This document defines the functional and non-functional requirements alongside the current implementation status for each item.
 
 ---
 
@@ -70,8 +70,8 @@ Status Legend: ✅ Implemented · ⚠️ Partially Implemented · ⛔ Not Implem
 | ID | Requirement | Status | Notes |
 | --- | --- | --- | --- |
 | FR-05.1 | Split / Markdown view preview, auto-refresh on edit | ✅ | |
-| FR-05.2 | Pluggable parsers: Markdown Super Set (default), markdown-it (extension). Other legacy parsers backed up on `backup/all-parsers` branch and provided as separate parser repositories | ✅ | Generic registration API `MarkEdit.registerMarkdownRenderer(engine)`; saved-preference handling on registration |
-| FR-05.3 | Markdown Super Set syntax (`MarkdownSuperSetGrammar.md` §0–30) | ⚠️ | Code execution chunks (§13), chunk cache, PNG diagrams, note embeds pending |
+| FR-05.2 | Pluggable parsers: SuperMark Format (default), markdown-it (extension). Other legacy parsers backed up on `backup/all-parsers` branch and provided as separate parser repositories | ✅ | Generic registration API `MarkEdit.registerMarkdownRenderer(engine)`; saved-preference handling on registration |
+| FR-05.3 | SuperMark Format syntax (`MarkdownSuperSetGrammar.md` §0–30) | ⚠️ | Code execution chunks (§13), chunk cache, PNG diagrams, note embeds pending |
 | FR-05.4 | Diagrams (Mermaid, PlantUML, D2, Graphviz, draw.io): local tools with Kroki server fallback | ✅ | |
 | FR-05.5 | Math rendering (LaTeX → MathML, offline) | ✅ | |
 | FR-05.6 | Syntax highlighting in preview code blocks (theme colors), code copy button | ✅ | |

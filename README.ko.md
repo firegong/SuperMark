@@ -1,8 +1,8 @@
 # SuperMark
 
-**SuperMark**는 macOS용 오픈소스 경량 마크다운 에디터 **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** 를 기반으로, **Tauri v2 (Rust + Microsoft Edge WebView2)** 를 사용해 macOS와 Windows에서 동작하도록 포팅·확장한 마크다운 에디터입니다.
+**SuperMark**는 macOS용 오픈소스 경량 마크다운 에디터 **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** 를 모티브로, **Tauri v2 (Rust + Microsoft Edge WebView2)** 를 사용해 macOS와 Windows에서 동작하도록 새로 개발한 마크다운 에디터입니다.
 
-SuperMark는 **Markdown Super Set Format** — MultiMarkdown 6, Pandoc, markdown-it, Obsidian의 장점을 모은 통합 마크다운 방언 — 을 시험하고 선보이기 위해 만들어졌습니다. 전체 사양은 [Markdown Super Set Format 저장소](https://github.com/firegong/Markdown-Super-Set-Format)를 참조하세요.
+SuperMark는 **SuperMark Format** — MultiMarkdown 6, Pandoc, markdown-it, Obsidian의 장점을 모은 통합 마크다운 방언 — 을 시험하고 선보이기 위해 만들어졌습니다. 전체 사양은 [SuperMark Format 저장소](https://github.com/firegong/Markdown-Super-Set-Format)를 참조하세요.
 
 ## 핵심 특징 (Core Highlights)
 
@@ -37,7 +37,7 @@ SuperMark는 **Markdown Super Set Format** — MultiMarkdown 6, Pandoc, markdown
 
 - **파일 및 폴더 열기**: `.md`, `.txt`, `.textbundle`, `.textpack` 문서를 직접 열거나(`Cmd/Ctrl+O`), **File → Open Folder...**로 작업 폴더 전체를 엽니다.
 - **사이드바 패널**: `Cmd/Ctrl+Shift+B`(에디터 내 `Cmd/Ctrl+B`)로 사이드바를 열고 닫을 수 있습니다. 왼쪽 액티비티 바에서 **Explorer**(`Cmd/Ctrl+Shift+E`), **Outline**(문서 제목 트리), **Search in Files**(`Cmd/Ctrl+Shift+F`), **Git** 패널을 전환합니다.
-- **보기 모드 및 파서 선택**: **View** 메뉴에서 **Editor**, **Split Preview**(`Cmd/Ctrl+Shift+P`), **Markdown View**(`Cmd/Ctrl+Shift+V`)를 전환하고, 파서(**Extended**, **Markdown Super Set**, **GFM**, **CommonMark**)를 선택할 수 있습니다.
+- **보기 모드 및 파서 선택**: **View** 메뉴에서 **Editor**, **Split Preview**(`Cmd/Ctrl+Shift+P`), **Markdown View**(`Cmd/Ctrl+Shift+V`)를 전환하고, 파서(**Extended**, **SuperMark Format**, **GFM**, **CommonMark**)를 선택할 수 있습니다.
 
 ### 2. 다이어그램·수식 렌더링 및 원클릭 그림 복사
 
@@ -61,7 +61,7 @@ SuperMark는 **Markdown Super Set Format** — MultiMarkdown 6, Pandoc, markdown
 
 - **클립보드 이미지 자동 저장 붙여넣기 (VS Code 방식)**: 에디터에서 스크린샷이나 이미지 파일을 `Cmd/Ctrl+V`로 붙여넣으면 지정된 폴더(기본값: 문서 폴더 내 `assets/`, `.textbundle`은 번들 루트 `assets/`)에 `image.png`, `image-1.png`… 형태로 저장하고 `![alt](assets/image.png)` 링크를 자동 삽입합니다.
   - **Settings → Assistant → Image Paste → Image Folder**에서 `assets`, `.`, `images/${documentBaseName}` 등 VS Code 스타일 상대 경로와 토큰을 설정할 수 있습니다.
-- **키보드 키 표기 (`kbd:[...]`)**: **Markdown Super Set**에서 `kbd:[Ctrl+S]`, `kbd:[Esc]` 또는 HTML `<kbd>Ctrl</kbd>` 태그로 키보드 키를 표시할 수 있어 일반 대괄호 `[...]`와 충돌하지 않습니다.
+- **키보드 키 표기 (`kbd:[...]`)**: **SuperMark Format**에서 `kbd:[Ctrl+S]`, `kbd:[Esc]` 또는 HTML `<kbd>Ctrl</kbd>` 태그로 키보드 키를 표시할 수 있어 일반 대괄호 `[...]`와 충돌하지 않습니다.
 - **기호 자동 치환 및 사용자 단축키**: **Settings → Assistant**에서 입력 자동 치환(`->` → `→`), 스니펫(`/date`, `/todo`, `/table`, `/puml`), 사용자 지정 단축키를 설정할 수 있습니다.
 
 ### 5. 주요 단축키 요약
@@ -116,6 +116,6 @@ cargo build --release
 
 ## 라이선스 및 출처
 
-- 원작 프로젝트: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) cyanzhong and contributors)
-- SuperMark는 MarkEdit을 기반으로 Tauri v2로 포팅·확장한 프로젝트입니다.
+- 참고 프로젝트: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) cyanzhong and contributors)
+- SuperMark는 MarkEdit을 모티브로 Tauri v2로 새로 개발한 프로젝트입니다.
 - See `LICENSE` for the full license and third-party notices.

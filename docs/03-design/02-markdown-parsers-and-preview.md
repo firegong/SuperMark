@@ -31,7 +31,7 @@ packages/core-editor/src/
 │  │  ├─ commonmark/           CommonMark (strict)            — shared block engine + HTML preview
 │  │  ├─ gfm/                  GitHub Flavored Markdown     — same
 │  │  ├─ extended/             Extended (default)            — same
-│  │  ├─ markdownSuperSet/     Markdown Super Set — own engine (engine·blocks·inline·attributes·context) + preview.ts (@include, tab sets)
+│  │  ├─ markdownSuperSet/     SuperMark Format — own engine (engine·blocks·inline·attributes·context) + preview.ts (@include, tab sets)
 │  │  ├─ micromark/            micromark — parser.ts (micromark → mdast → shared mdast renderer) + HTML preview
 │  │  ├─ gmarkdown/                gmarkdown Markdown — engine.ts (preprocess·blocks·tables·inline·context) + preview.ts (@import, code tabs)
 │  │  └─ markdownIt/           markdown-it (provided only when the MarkEdit Preview extension is installed) + frame preview
@@ -41,7 +41,7 @@ packages/core-editor/src/
 │  │  ├─ tabSets.ts            tab set click handling (Super Set, gmarkdown)
 │  │  └─ includeLoader.ts      pre-read and cache @include / @import files
 │  ├─ core/blockEngine.ts      block/inline engine shared by CommonMark·GFM·Extended
-│  ├─ core/htmlSanitizer.ts    raw HTML filter (shared by Markdown Super Set and gmarkdown)
+│  ├─ core/htmlSanitizer.ts    raw HTML filter (shared by SuperMark Format and gmarkdown)
 │  ├─ core/mdastRenderer.ts    mdast syntax tree → preview HTML (shared by tree-based parsers)
 │  └─ plugins/                 diagram, math, code highlighting renderers
 └─ chrome/
@@ -83,7 +83,7 @@ Every parser implements `MarkdownRendererEngine` (`types.ts`).
 | CommonMark (`commonmark`) | `formats/commonmark/` | `core/blockEngine.ts` | Core syntax only. No tables, task lists, strikethrough, footnotes, math, diagrams, code highlighting |
 | GitHub Flavored Markdown (`gfm`) | `formats/gfm/` | same | CommonMark + tables, task lists, strikethrough, autolinks, footnotes, code highlighting |
 | Extended Markdown (`extended`, default) | `formats/extended/` | same | GFM + front matter, math, diagrams such as Mermaid, callouts |
-| Markdown Super Set (`super`) | `formats/markdownSuperSet/` | own engine | MultiMarkdown 6 + Pandoc·GFM·Obsidian syntax, cell merging, cross-references, execution/render chunks, file inclusion, etc. (`docs/05-testing/samples/MarkdownSuperSetGrammar.md`) |
+| SuperMark Format (`super`) | `formats/markdownSuperSet/` | own engine | MultiMarkdown 6 + Pandoc·GFM·Obsidian syntax, cell merging, cross-references, execution/render chunks, file inclusion, etc. (`docs/05-testing/samples/MarkdownSuperSetGrammar.md`) |
 | gmarkdown Markdown (`gmarkdown`) | `formats/gmarkdown/` | own engine | gmarkdown (Markdown → Confluence tool) syntax (`docs/reference/GMARKDOWN-SYNTAX.md`): line break inside a paragraph = `<br>`, blockquote ending in a blank line, lists without blank lines with depth markers, MPE tables (3 caption types, `>` and trailing empty cells, `^` merging, lists and `!` nested tables inside cells), `:::` containers, code tabs, `???` foldables, attribute blocks `{…}`, `@ref`, wikilinks, abbreviations, `@import` (md·csv·html·code), typography, alerts, PlantUML·Graphviz diagrams |
 | micromark (`micromark`) | `formats/micromark/` | micromark → mdast → `core/mdastRenderer.ts` | Strict CommonMark + GFM (tables, task lists, strikethrough, autolinks, footnotes) + math. Diagrams and code highlighting via shared plugins. No front matter or callouts |
 | markdown-it (`markdown-it`) | `formats/markdownIt/` | MarkEdit Preview extension | Added to the list only when the extension is installed. Returns a complete document via `renderDocument` |
@@ -91,7 +91,7 @@ Every parser implements `MarkdownRendererEngine` (`types.ts`).
 - CommonMark·GFM·Extended are instances of the same engine (`DefaultMarkdownEngine`), each file defining its own **syntax feature set (`SyntaxFeatures`)**.
 - micromark is a **tree-based parser**: syntax analysis (micromark → mdast) and HTML generation (`core/mdastRenderer.ts`) are separated (§3.6).
 - `formats/index.ts`'s `builtInFormats` defines menu order (`builtInParsers` is the parser list). Adding a format means creating a folder and adding one line to that list. Extension parsers register via `registerMarkdownRenderer(engine)` (default preview) or `registerMarkdownFormat({ engine, preview })`.
-- The built-in extension (Markdown Super Set) can be turned off in Extensions → Installed. A disabled parser disappears from the list; if it was active, another parser is chosen (`setMarkdownRendererAvailable`).
+- The built-in extension (SuperMark Format) can be turned off in Extensions → Installed. A disabled parser disappears from the list; if it was active, another parser is chosen (`setMarkdownRendererAvailable`).
 
 ### 3.3 Replace and Update Rules
 
@@ -130,11 +130,11 @@ Differences from gmarkdown output (preview purpose):
 Line classification → (front matter) → block loop: horizontal rule → heading → fenced code (including diagram plugins) → table → callout (`> [!note]`) → list → quote → math block → user block plugins → paragraph. Inline syntax inside paragraphs (code span, links/images, emphasis, math, footnotes, etc.) is handled by `parseInline`.
 
 - Fence: 3+ backticks/tildes; closing fence must be the same character, at least as long, followed only by whitespace (CommonMark rule).
-- Nesting limit: quotes/lists recurse, so beyond **64 levels** the rest is shown as plain text (stack overflow prevention). The Markdown Super Set engine does the same.
+- Nesting limit: quotes/lists recurse, so beyond **64 levels** the rest is shown as plain text (stack overflow prevention). The SuperMark Format engine does the same.
 
 ### 3.6 Tree-Based Parser (mdast)
 
-External parser libraries produce an **mdast syntax tree** (with position info), and `core/mdastRenderer.ts`'s `renderMdast(tree, hooks)` turns it into HTML. The renderer honors the markup contract, so the parser side only owns the tree. The existing engines (shared engine, Markdown Super Set) still build HTML directly and are used alongside.
+External parser libraries produce an **mdast syntax tree** (with position info), and `core/mdastRenderer.ts`'s `renderMdast(tree, hooks)` turns it into HTML. The renderer honors the markup contract, so the parser side only owns the tree. The existing engines (shared engine, SuperMark Format) still build HTML directly and are used alongside.
 
 - `hooks`: connects code highlighting (`highlightCode`), math (`renderMath`), and diagrams (`renderDiagram`) to the shared plugins.
 - Raw HTML is shown as text; links/images with dangerous URLs keep only their text. 64-level nesting limit; deep trees are extracted as text without recursion.
@@ -200,7 +200,7 @@ Editor change ─(MutationObserver, 50ms delay)─▶ markdownPreview.updateCont
 
 | Threat | Mitigation |
 | --- | --- |
-| Script in raw HTML | Shared engine escapes HTML. Markdown Super Set and gmarkdown use the tag-level filter in `core/htmlSanitizer.ts` (blocks script/style/iframe/form/etc., removes event attributes) |
+| Script in raw HTML | Shared engine escapes HTML. SuperMark Format and gmarkdown use the tag-level filter in `core/htmlSanitizer.ts` (blocks script/style/iframe/form/etc., removes event attributes) |
 | Dangerous URLs | `isUnsafeUrl`: control characters stripped, then `javascript:`, `vbscript:`, `data:` blocked |
 | Extension renderer documents | Isolated in `sandbox="allow-same-origin"` frame (no scripts), separated from app CSS |
 | Link clicks | Host `open_link`: only http(s)/mailto leave the app; documents open in the app; other files are only revealed in the file manager (never executed) |
@@ -217,7 +217,7 @@ Editor change ─(MutationObserver, 50ms delay)─▶ markdownPreview.updateCont
 | `test/parserContract.test.ts` | Preview markup contract for every built-in parser (block/checkbox line numbers, code blocks, tables) |
 | `test/gmarkdownParser.test.ts` | gmarkdown syntax checked section by section (§2–9), full reference document render |
 | `test/micromarkParser.test.ts` | micromark syntax accuracy, safety, Korean heading ids, pathological-input handling |
-| `test/superMarkdown.test.ts`, `superMarkdownMetadata.test.ts` | Markdown Super Set syntax overall, Korean metadata keys |
+| `test/superMarkdown.test.ts`, `superMarkdownMetadata.test.ts` | SuperMark Format syntax overall, Korean metadata keys |
 | `test/syntaxHighlight.test.ts` | Per-language tokenization, theme classes, 4+ backtick fences |
 | `test/robustness.test.ts` | Broken/adversarial/random input: no exceptions, no delays, no script |
 | `test/previewLinks.test.ts` | Link click handling |
