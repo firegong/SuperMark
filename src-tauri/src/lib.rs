@@ -20,8 +20,8 @@ use serde_json::{json, Value};
 use settings::SettingsManager;
 use std::path::PathBuf;
 use tauri::{
-    AppHandle, Manager, RunEvent, Runtime, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    WindowEvent,
+    AppHandle, DragDropEvent, Manager, RunEvent, Runtime, State, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
 };
 
 /// Whether a file on disk is the text the session already has in memory. The session keeps
@@ -1737,6 +1737,31 @@ pub fn run() {
             menu::handle_menu_event(app, event.id().as_ref());
         })
         .on_window_event(|window, event| {
+            // Files dropped from Finder or Explorer open exactly like a double-click. Folders
+            // open in the sidebar of the window they were dropped on. `dragDropEnabled`
+            // defaults to true, so the webview never receives HTML5 drop events itself.
+            if let WindowEvent::DragDrop(drag) = event {
+                let app = window.app_handle().clone();
+                let label = window.label().to_string();
+                match drag {
+                    DragDropEvent::Drop { paths, .. } => {
+                        crate::diagnostics::log(&format!("drag drop {paths:?} on {label}"));
+                        let _ = window.set_focus();
+                        for path in paths {
+                            if path.is_dir() {
+                                let path_json = serde_json::to_string(&path.to_string_lossy().into_owned())
+                                    .unwrap_or_else(|_| "null".to_string());
+                                if let Some(webview) = app.get_webview_window(&label) {
+                                    let _ = webview.eval(&format!("window.__markeditOpenFolder?.({path_json});"));
+                                }
+                            } else {
+                                menu::open_document_path_from(&app, path.clone(), Some(&label));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
             if let WindowEvent::Destroyed = event {
                 persist_last_session(window.app_handle(), Some(window.label()));
             }

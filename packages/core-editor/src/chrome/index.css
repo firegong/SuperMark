@@ -94,39 +94,55 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
   position: absolute;
   top: 12px;
   right: 12px;
-  min-width: 480px;
-  max-width: 640px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  min-width: 560px;
+  max-width: 760px;
+  /* Three columns shared by both rows: text field, control icons, third-column actions. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 6px;
+  row-gap: 4px;
   padding: 8px;
 }
 
+/* Rows are layout-neutral so their children take part in the root grid and the columns
+   stay aligned across Find and Replace. */
 .markedit-chrome-findbar-row {
-  display: grid;
-  /* Toggle | text field | actions. Both rows share the columns, so the Find and Replace
-     fields line up and have exactly the same width. */
-  grid-template-columns: 24px minmax(0, 1fr) 168px;
+  display: contents;
+}
+
+.markedit-chrome-findbar-field {
+  grid-column: 1;
+  display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 
 .markedit-chrome-findbar-toggle {
-  grid-column: 1;
-  justify-self: start;
+  width: 24px;
+  flex: 0 0 24px;
+  padding-left: 0;
+  padding-right: 0;
+  text-align: center;
+}
+
+/* Empty stand-in for the replace toggle, so both text fields start at the same x. */
+.markedit-chrome-findbar-gutter {
+  width: 24px;
+  flex: 0 0 24px;
 }
 
 .markedit-chrome-findbar-input {
-  grid-column: 2;
+  flex: 1;
   width: 100%;
   min-width: 0;
 }
 
 .markedit-chrome-findbar-controls {
-  grid-column: 3;
+  grid-column: 2;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 4px;
 }
 
@@ -137,18 +153,11 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
   gap: 4px;
 }
 
-.markedit-chrome-replace-actions .markedit-chrome-action-button {
-  flex: 1;
-  min-width: 0;
-  padding-left: 6px;
-  padding-right: 6px;
-}
-
-.markedit-chrome-findbar-options {
-  grid-column: 2;
-  display: flex;
-  align-items: center;
-  gap: 4px;
+/* Third-column actions are right-aligned with each other: close sits where Replace /
+   Replace All sit, so the control icons in the middle column line up too. */
+.markedit-chrome-close-button {
+  grid-column: 3;
+  justify-self: end;
 }
 
 .markedit-chrome-counter {

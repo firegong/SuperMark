@@ -1,19 +1,16 @@
 // Imagine this entire file as a front-end to the @codemirror/search module
 import {
-  findNext as findNextCommand,
-  findPrevious as findPreviousCommand,
   selectNextOccurrence as selectNextOccurrenceCommand,
   SearchCursor,
 } from '@codemirror/search';
 
-import { Command, EditorView } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import { EditorSelection, SelectionRange } from '@codemirror/state';
 import { SearchQuery, openSearchPanel, closeSearchPanel, setSearchQuery, getSearchQuery } from '@codemirror/search';
-import { isElementVisible, isPositionVisible, scrollIntoView, scrollSearchMatchToVisible, selectedMainText } from '../selection';
+import { isElementVisible, scrollIntoView, scrollSearchMatchToVisible, selectedMainText } from '../selection';
 
 import SearchOptions from './options';
 import SearchCounterInfo from './counterInfo';
-import matchFromQuery from './matchFromQuery';
 import rangesFromQuery from './rangesFromQuery';
 import searchOccurrences from './searchOccurrences';
 import hasSelection from '../selection/hasSelection';
@@ -115,29 +112,30 @@ export function updateQuery(options: SearchOptions) {
 
   // Get ranges and refocus if needed
   const ranges = rangesFromQuery(query);
-  if (options.refocus) {
-    // Try ranges in viewport
-    for (const range of ranges) {
-      if (isPositionVisible(range.from)) {
-        reselect(EditorSelection.range(range.from, range.to));
-        return;
-      }
-    }
+  if (!options.refocus) {
+    return;
+  }
 
-    // Failed to get a range in viewport, try harder
-    if (storage.hasSelection) {
-      const anchor = matchFromQuery(query)?.from ?? (ranges.length > 0 ? ranges[0].from : undefined);
-      if (anchor !== undefined) {
-        scrollIntoView(anchor, 'center');
-      }
-    } else {
-      const nextFound = findNext(options.search) || findPrevious(options.search);
-      if (!nextFound && ranges.length === 0) {
-        // Cancel selection when nothing was found
-        const cursor = editor.state.selection.main.to;
-        reselect(EditorSelection.cursor(cursor));
-      }
-    }
+  const selection = editor.state.selection.main;
+  // Keep the current match while the query is being refined; only pick a new one when the
+  // selection is not a match anymore.
+  const isSelectedMatch = ranges.some(range => range.from === selection.from && range.to === selection.to);
+  if (isSelectedMatch) {
+    return;
+  }
+
+  if (ranges.length > 0) {
+    // Follow the caret: the first match at or after it, wrapping to the first match.
+    const target = firstQueryMatch(query, editor, selection.from) ?? ranges[0];
+    const range = EditorSelection.range(target.from, target.to);
+    reselect(range);
+    scrollIntoView(range, 'center');
+    return;
+  }
+
+  // Cancel selection when nothing was found
+  if (!storage.hasSelection) {
+    reselect(EditorSelection.cursor(selection.to));
   }
 }
 
@@ -146,11 +144,11 @@ export function updateHasSelection() {
 }
 
 export function findNext(term: string) {
-  return performFindCommand(findNextCommand, term, 'forward');
+  return navigateToMatch(term, 'forward');
 }
 
 export function findPrevious(term: string) {
-  return performFindCommand(findPreviousCommand, term, 'backward');
+  return navigateToMatch(term, 'backward');
 }
 
 export function replaceNext() {
@@ -284,23 +282,46 @@ function prepareNavigation(search: string) {
   window.editor.dispatch({ effects: setSearchQuery.of(query) });
 }
 
-function performFindCommand(command: Command, term: string, direction: 'forward' | 'backward') {
+/**
+ * Move the selection to the next or previous match, wrapping around the document.
+ *
+ * Walks the query ranges directly instead of delegating to @codemirror/search's findNext:
+ * that command decides where it is from DOM highlight nodes, which lag behind the query
+ * while the user is typing, so repeated clicks could land on the same match again.
+ */
+function navigateToMatch(term: string, direction: 'forward' | 'backward') {
   prepareNavigation(term);
-  const matches = [...document.querySelectorAll('.cm-searchMatch')].filter(node => isElementVisible(node));
-  const index = matches.findIndex(node => node.classList.contains('cm-searchMatch-selected'));
-  const boundary = direction === 'backward' ? 0 : (matches.length - 1);
-  const result = command(window.editor);
 
-  // We need to scroll when we don't have a visible match, or the next/previous one is not visible
-  if (matches.length === 0 || (index === boundary && getQueryRanges().length > 1)) {
-    scrollSearchMatchToVisible();
+  const editor = window.editor;
+  const query = getSearchQuery(editor.state);
+  if (!query.valid) {
+    return false;
   }
+
+  const ranges = rangesFromQuery(query);
+  if (ranges.length === 0) {
+    return false;
+  }
+
+  const selection = editor.state.selection.main;
+  // Start after the selection going forward (so Next moves off the selected match), and
+  // before it going backward.
+  const target = direction === 'forward'
+    ? ranges.find(range => range.from >= (selection.empty ? selection.from : selection.to)) ?? ranges[0]
+    : ranges.slice().reverse().find(range => range.to <= selection.from) ?? ranges[ranges.length - 1];
+
+  const range = EditorSelection.range(target.from, target.to);
+  editor.dispatch({
+    selection: range,
+    userEvent: 'select.search.match',
+  });
+  scrollIntoView(range, 'center');
 
   // In overlay mode the editor is hidden and the preview is the primary view;
   // sync its current-match indicator to the match the editor just landed on.
   setPreviewSearchMatchIndex();
 
-  return result;
+  return true;
 }
 
 interface QueryMatch {
@@ -363,14 +384,11 @@ function getQueryRanges(query?: SearchQuery) {
 }
 
 function currentMatchIndex() {
-  const element = searchMatchElement();
-  if (element === null) {
-    return -1; // Invalid result of Array.findIndex too
-  }
-
-  const position = window.editor.posAtDOM(element);
+  // Read the selection instead of the DOM: highlight nodes are only updated after the
+  // editor renders, so reading them right after a navigation reports the previous match.
+  const selection = window.editor.state.selection.main;
   const ranges = getQueryRanges();
-  return ranges.findIndex(({ from }) => from === position);
+  return ranges.findIndex(({ from, to }) => from === selection.from && to === selection.to);
 }
 
 const storage: {
