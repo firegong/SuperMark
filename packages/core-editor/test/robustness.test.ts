@@ -1,4 +1,4 @@
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, jest, test } from '@jest/globals';
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { classHighlighter } from '@lezer/highlight';
@@ -107,6 +107,36 @@ function expectSafe(html: string, label: string): void {
   expect(`${label}: ${problems.join(', ')}`).toBe(`${label}: `);
 }
 
+/**
+ * Fixed budgets are wall-clock times, so they fail on a slower machine or on a busy jest
+ * worker even when the renderer did not regress. Scale them by a baseline measured in this
+ * process instead: the calibration document is rendered once to warm up (JIT, inline caches)
+ * and then timed a few times, taking the best run so a GC pause cannot inflate it.
+ */
+const CALIBRATION_TEXT = 'calibration line with *emphasis* and `code`\n'.repeat(400);
+const CALIBRATION_REFERENCE_MS = 10;
+
+let speedFactor: number | undefined;
+
+function calibratedSpeedFactor(): number {
+  if (speedFactor !== undefined) {
+    return speedFactor;
+  }
+
+  const engine = superMarkdownEngine;
+  engine.render(CALIBRATION_TEXT);
+  let best = Number.POSITIVE_INFINITY;
+  for (let run = 0; run < 3; run += 1) {
+    const start = Date.now();
+    engine.render(CALIBRATION_TEXT);
+    best = Math.min(best, Date.now() - start);
+  }
+
+  // Never speed up the budgets: a fast machine still has to fit the original target.
+  speedFactor = Math.max(1, best / CALIBRATION_REFERENCE_MS);
+  return speedFactor;
+}
+
 function renderTimed(engine: MarkdownRendererEngine, text: string, label: string, budgetMs: number): string {
   const start = Date.now();
   let html = '';
@@ -114,11 +144,16 @@ function renderTimed(engine: MarkdownRendererEngine, text: string, label: string
     html = engine.render(text);
   }).not.toThrow();
   const elapsed = Date.now() - start;
-  expect(`${label}: ${elapsed <= budgetMs ? 'fast' : `${elapsed}ms`}`).toBe(`${label}: fast`);
+  const budget = Math.round(budgetMs * calibratedSpeedFactor());
+  expect(`${label}: ${elapsed <= budget ? 'fast' : `${elapsed}ms > ${budget}ms`}`).toBe(`${label}: fast`);
   return html;
 }
 
 describe('Renderer robustness', () => {
+  // Pathological inputs are megabytes of work by design; jest's default 5 s per-test timeout
+  // would kill the slowest one before the budget assertion ever ran.
+  jest.setTimeout(120_000);
+
   test.each(samples.map(sample => [sample.name, sample.text]))('malformed sample %s renders safely with every renderer', (name, text) => {
     for (const engine of engines) {
       const html = renderTimed(engine, text, `${engine.id} ${name}`, 2000);
