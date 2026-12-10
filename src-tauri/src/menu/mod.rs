@@ -410,11 +410,11 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
 
     let find_submenu = SubmenuBuilder::new(app, "Find")
         .item(
-            &MenuItemBuilder::with_id("edit.find", shortcut_hint("Find...", "Ctrl+F"))
+            &shortcut_item("edit.find", "Find...", "Ctrl+F")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.replace", shortcut_hint("Find and Replace...", "Ctrl+H"))
+            &shortcut_item("edit.replace", "Find and Replace...", "Ctrl+H")
                 .build(app)?,
         )
         .item(
@@ -464,40 +464,40 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&MenuItemBuilder::with_id("edit.select_line", "Select Line").build(app)?)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("edit.move_line_up", shortcut_hint("Move Line Up", "Alt+Up"))
+            &shortcut_item("edit.move_line_up", "Move Line Up", "Alt+Up")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.move_line_down", shortcut_hint("Move Line Down", "Alt+Down"))
+            &shortcut_item("edit.move_line_down", "Move Line Down", "Alt+Down")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.copy_line_up", shortcut_hint("Copy Line Up", "Shift+Alt+Up"))
+            &shortcut_item("edit.copy_line_up", "Copy Line Up", "Shift+Alt+Up")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.copy_line_down", shortcut_hint("Copy Line Down", "Shift+Alt+Down"))
+            &shortcut_item("edit.copy_line_down", "Copy Line Down", "Shift+Alt+Down")
                 .build(app)?,
         )
-        .item(&MenuItemBuilder::with_id("edit.delete_line", shortcut_hint("Delete Line", "Ctrl+Shift+K")).build(app)?)
+        .item(&shortcut_item("edit.delete_line", "Delete Line", "Ctrl+Shift+K").build(app)?)
         .item(&MenuItemBuilder::with_id("edit.insert_blank_line", "Insert Blank Line").build(app)?)
-        .item(&MenuItemBuilder::with_id("edit.split_line", shortcut_hint("Split Line", "Ctrl+Enter")).build(app)?)
+        .item(&shortcut_item("edit.split_line", "Split Line", "Ctrl+Enter").build(app)?)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("edit.indent_more", shortcut_hint("Indent More", "Ctrl+]"))
+            &shortcut_item("edit.indent_more", "Indent More", "Ctrl+]")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.indent_less", shortcut_hint("Indent Less", "Ctrl+["))
+            &shortcut_item("edit.indent_less", "Indent Less", "Ctrl+[")
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("edit.toggle_comment", shortcut_hint("Toggle Line Comment", "Ctrl+/"))
+            &shortcut_item("edit.toggle_comment", "Toggle Line Comment", "Ctrl+/")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.toggle_block_comment", shortcut_hint("Toggle Block Comment", "Shift+Alt+A"))
+            &shortcut_item("edit.toggle_block_comment", "Toggle Block Comment", "Shift+Alt+A")
                 .build(app)?,
         )
         .separator()
@@ -526,16 +526,16 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
 
     let toc_submenu = SubmenuBuilder::new(app, "Table of Contents")
         .item(
-            &MenuItemBuilder::with_id("view.toc", shortcut_hint("Show Table of Contents", "Ctrl+Shift+O"))
+            &shortcut_item("view.toc", "Show Table of Contents", "Ctrl+Shift+O")
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("go.prev_section", shortcut_hint("Select Previous Section", "Ctrl+Up"))
+            &shortcut_item("go.prev_section", "Select Previous Section", "Ctrl+Up")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("go.next_section", shortcut_hint("Select Next Section", "Ctrl+Down"))
+            &shortcut_item("go.next_section", "Select Next Section", "Ctrl+Down")
                 .build(app)?,
         )
         .build()?;
@@ -565,7 +565,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&MenuItemBuilder::with_id("edit.read_only", "Toggle Read Only Mode").build(app)?)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("view.stats", shortcut_hint("Statistics...", "Ctrl+Shift+I"))
+            &shortcut_item("view.stats", "Statistics...", "Ctrl+Shift+I")
                 .build(app)?,
         )
         .build()?;
@@ -813,7 +813,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
     let go_menu = SubmenuBuilder::new(app, "Go")
         .item(&MenuItemBuilder::with_id("go.back", "Go Back").build(app)?)
         .item(
-            &MenuItemBuilder::with_id("edit.goto_line", shortcut_hint("Go to Line...", "Ctrl+G"))
+            &shortcut_item("edit.goto_line", "Go to Line...", "Ctrl+G")
                 .build(app)?,
         )
         .item(
@@ -1746,6 +1746,19 @@ pub fn reveal_in_file_manager(path: &Path) {
 /// These keys are not registered as menu accelerators: the page already handles them, and an
 /// accelerator as well could run the action twice. On Windows, text after a tab is drawn as the
 /// item's shortcut column, like a real accelerator.
+/// Menu item that shows `shortcut` in the native, right-aligned accelerator column.
+///
+/// macOS renders accelerators as symbols (⌃F) in their own column, so the label stays clean and
+/// the shortcut also works from the menu. Windows keeps the tab-separated hint in the label,
+/// which is how Win32 menus display shortcuts and what users there are used to.
+fn shortcut_item(id: &str, label: &str, shortcut: &str) -> MenuItemBuilder {
+    if cfg!(target_os = "windows") {
+        return MenuItemBuilder::with_id(id.to_string(), shortcut_hint(label, shortcut));
+    }
+
+    MenuItemBuilder::with_id(id.to_string(), label.to_string()).accelerator(shortcut)
+}
+
 fn shortcut_hint(label: &str, shortcut: &str) -> String {
     if cfg!(target_os = "windows") {
         format!("{label}\t{shortcut}")
@@ -1815,6 +1828,16 @@ pub fn open_in_shell(target: &str) {
 }
 
 pub fn open_document_path<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
+    open_document_path_from(app, path, None);
+}
+
+/// Same as [`open_document_path`], but prefers `preferred_label` as the window to reuse when
+/// the caller knows which window the action came from (a drop lands on a specific window).
+pub fn open_document_path_from<R: Runtime>(
+    app: &AppHandle<R>,
+    path: PathBuf,
+    preferred_label: Option<&str>,
+) {
     // Already open: bring that window forward instead of opening the file twice.
     let doc_mgr = app.state::<DocumentManager>();
     if let Some(window) = doc_mgr
@@ -1838,7 +1861,9 @@ pub fn open_document_path<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
     }
 
     let doc_mgr = app.state::<DocumentManager>();
-    let target = focused_webview(app);
+    let target = preferred_label
+        .and_then(|label| app.get_webview_window(label))
+        .or_else(|| focused_webview(app));
     let target_label = target
         .as_ref()
         .map(|w| w.label().to_string())

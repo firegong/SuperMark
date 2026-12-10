@@ -18,7 +18,7 @@ describe('Find bar: Replace All in Selection', () => {
     const bar = createFindBar(true, () => undefined);
     document.body.appendChild(bar.element);
 
-    const replaceAll = Array.from(bar.element.querySelectorAll('button')).find(button => button.textContent === 'Replace All') as HTMLButtonElement;
+    const replaceAll = bar.element.querySelector('button[aria-label="Replace All"]') as HTMLButtonElement;
     replaceAll.click();
     expect(search.replaceAll).toHaveBeenCalledTimes(1);
     expect(search.performOperation).not.toHaveBeenCalled();
