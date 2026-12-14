@@ -1,36 +1,52 @@
 import { SearchQuery } from '@codemirror/search';
-import { cursorFromQuery } from '../queryCursor';
-import SearchOptions from '../options';
+import SearchOptions, { SearchSelectionRange } from '../options';
 import selectedRanges from '../../selection/selectedRanges';
+import { expandReplacement, QueryMatch } from '../replacement';
 
-export default function replaceAllInSelection(options: SearchOptions) {
-  const cursor = cursorFromQuery(new SearchQuery(options));
-  if (cursor === null) {
-    return;
+export default function replaceAllInSelection(
+  options: SearchOptions,
+  scopeOverride?: SearchSelectionRange[],
+) {
+  const query = new SearchQuery(options);
+  if (!query.valid) {
+    return undefined;
   }
 
   const editor = window.editor;
-  const matches = cursor.matchAll(editor.state, 1e9) ?? [];
-  if (matches.length === 0) {
-    return;
+  const rawScopes = scopeOverride ?? selectedRanges().map(r => ({ from: r.from, to: r.to }));
+  const scopes = rawScopes.filter(r => r.to > r.from);
+  if (scopes.length === 0) {
+    return undefined;
   }
 
-  const changes = matches.map(match => ({
-    from: match.from,
-    to: match.to,
-    insert: cursor.getReplacement(match),
-  }));
-
-  const selections = selectedRanges();
-  editor.dispatch({
-    changes: changes.filter(({ from, to }) => {
-      for (const selection of selections) {
-        if (from >= selection.from && to <= selection.to) {
-          return true;
-        }
+  const seen = new Set<string>();
+  const changes: { from: number; to: number; insert: string }[] = [];
+  for (const scope of scopes) {
+    const cursor = query.getCursor(editor.state, scope.from, scope.to);
+    for (let next = cursor.next(); next.done !== true; next = cursor.next()) {
+      const match = next.value as QueryMatch;
+      const key = `${match.from}:${match.to}`;
+      if (seen.has(key)) {
+        continue;
       }
+      seen.add(key);
+      const matchedText = editor.state.sliceDoc(match.from, match.to);
+      changes.push({
+        from: match.from,
+        to: match.to,
+        insert: expandReplacement(query, match, matchedText, options.preserveCase),
+      });
+    }
+  }
 
-      return false;
-    }),
+  if (changes.length === 0) {
+    return undefined;
+  }
+
+  const changeSet = editor.state.changes(changes);
+  editor.dispatch({
+    changes: changeSet,
+    userEvent: 'input.replace.all',
   });
+  return changeSet;
 }

@@ -39,11 +39,11 @@ describe('Replace', () => {
     expect(window.editor.state.doc.toString()).toBe('1:foo bar=2');
   });
 
-  test('understands $&, $$ and escaped newlines in regular expressions', () => {
+  test('understands $&, $0, $$ and escaped newlines in regular expressions', () => {
     editor.setUp('tag');
-    search.updateQuery({ ...base, search: 'tag', literal: false, regexp: true, replace: '<$&>$$\\n' });
+    search.updateQuery({ ...base, search: 'tag', literal: false, regexp: true, replace: '<$&|$0>$$\\n' });
     search.replaceAll();
-    expect(window.editor.state.doc.toString()).toBe('<tag>$\n');
+    expect(window.editor.state.doc.toString()).toBe('<tag|tag>$\n');
   });
 
   test('replaces the match at the cursor and selects the next one', () => {
@@ -52,5 +52,49 @@ describe('Replace', () => {
     search.updateQuery({ ...base, search: 'one', literal: true, regexp: false, replace: 'X' });
     search.replaceNext();
     expect(window.editor.state.doc.toString()).toBe('one two X');
+  });
+
+  test('preserves match casing on replaceNext and replaceAll (VS Code Preserve Case)', () => {
+    editor.setUp('foo Foo FOO fooBar');
+    search.updateQuery({
+      ...base,
+      search: 'foo',
+      literal: true,
+      regexp: false,
+      replace: 'Bar',
+      preserveCase: true,
+    });
+    search.replaceAll();
+    expect(window.editor.state.doc.toString()).toBe('bar Bar BAR barBar');
+
+    editor.setUp('ALPHA Beta');
+    window.editor.dispatch({ selection: { anchor: 0 } });
+    search.updateQuery({
+      ...base,
+      search: 'alpha|beta',
+      literal: false,
+      regexp: true,
+      replace: 'omega',
+      preserveCase: true,
+    });
+    search.replaceNext();
+    expect(window.editor.state.doc.toString()).toBe('OMEGA Beta');
+  });
+
+  test('scopes replaceNext and replaceAll to selectionRanges when inSelection is active', () => {
+    editor.setUp('one two one two one');
+    search.updateQuery({
+      ...base,
+      search: 'one',
+      literal: true,
+      regexp: false,
+      replace: 'X',
+      inSelection: true,
+      selectionRanges: [{ from: 4, to: 15 }],
+    });
+
+    expect(search.searchCounterInfo()).toEqual({ numberOfItems: 1, currentIndex: -1 });
+    search.replaceNext();
+    expect(window.editor.state.doc.toString()).toBe('one two X two one');
   });
 });

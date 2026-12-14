@@ -37,10 +37,11 @@ export function taskCheckboxHtml(line: number, checked: boolean, extraClass = ''
 }
 
 /** A code block: `codeHtml` is the (highlighted, escaped) code, `lang` the fence language. */
-export function codeBlockHtml(codeHtml: string, lang: string): string {
+export function codeBlockHtml(codeHtml: string, lang: string, extraClass = ''): string {
+  const classes = extraClass.length > 0 ? `${previewClasses.codeBlock} ${extraClass}` : previewClasses.codeBlock;
   const langAttr = lang.length > 0 ? ` data-language="${escapeHtml(lang)}"` : '';
   const langLabel = lang.length > 0 ? `<span class="${previewClasses.codeLanguage}">${escapeHtml(lang)}</span>` : '';
-  return `<div class="${previewClasses.codeBlock}"${langAttr}>${langLabel}<button type="button" class="${previewClasses.codeCopy}">Copy</button><pre><code>${codeHtml}</code></pre></div>`;
+  return `<div class="${classes}"${langAttr}>${langLabel}<button type="button" class="${previewClasses.codeCopy}">Copy</button><pre><code>${codeHtml}</code></pre></div>`;
 }
 
 /** The opening tag of a table; `extraAttributes` (already escaped) starts with a space. */

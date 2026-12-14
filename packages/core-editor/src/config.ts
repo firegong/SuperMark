@@ -91,6 +91,7 @@ export interface Dynamics {
   autoCharacterPairs?: Compartment;
   extensionConfigurator?: Compartment;
   markdownConfigurator?: Compartment;
+  markdownDecorations?: Compartment;
 }
 
 export type { WebFontFace };

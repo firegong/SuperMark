@@ -173,4 +173,99 @@ describe('Find bar: keyboard flow', () => {
     expect(search.performOperation).toHaveBeenCalledWith({ operation: SearchOperation.replaceAllInSelection });
     bar.dispose();
   });
+
+  test('supports VS Code Alt+C/W/R/P/L shortcuts and Ctrl+Alt+Enter for Replace All', () => {
+    const search = createSearchMock();
+    window.webModules = { search } as unknown as typeof window.webModules;
+    const bar = createFindBar(true, () => undefined);
+    document.body.appendChild(bar.element);
+
+    const findInput = bar.element.querySelector('input[placeholder="Find"]') as HTMLInputElement;
+    findInput.value = 'test';
+    findInput.dispatchEvent(new Event('input'));
+
+    bar.element.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC', altKey: true, bubbles: true, cancelable: true }));
+    bar.element.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', altKey: true, bubbles: true, cancelable: true }));
+    bar.element.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyR', altKey: true, bubbles: true, cancelable: true }));
+    bar.element.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP', altKey: true, bubbles: true, cancelable: true }));
+
+    const lastCall = (search.updateQuery as jest.Mock).mock.calls.at(-1)?.[0] as {
+      options: { caseSensitive: boolean; wholeWord: boolean; regexp: boolean; preserveCase: boolean };
+    };
+    expect(lastCall.options).toMatchObject({
+      caseSensitive: true,
+      wholeWord: true,
+      regexp: true,
+      preserveCase: true,
+    });
+
+    bar.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, altKey: true, bubbles: true, cancelable: true }));
+    expect(search.replaceAll).toHaveBeenCalledTimes(1);
+    bar.dispose();
+  });
+
+  test('Ctrl+H inside Find bar reveals Replace without losing the current query', () => {
+    const search = createSearchMock();
+    window.webModules = { search } as unknown as typeof window.webModules;
+    const bar = createFindBar(false, () => undefined);
+    document.body.appendChild(bar.element);
+
+    const findInput = bar.element.querySelector('input[placeholder="Find"]') as HTMLInputElement;
+    findInput.value = 'keepme';
+    findInput.dispatchEvent(new Event('input'));
+
+    bar.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'h', ctrlKey: true, bubbles: true, cancelable: true }));
+    const replaceRow = bar.element.querySelector('.markedit-chrome-replace-row') as HTMLElement;
+    expect(replaceRow.classList.contains('markedit-chrome-hidden')).toBe(false);
+    expect(findInput.value).toBe('keepme');
+    bar.dispose();
+  });
+
+  test('displays invalid regex state and "No results" badge', () => {
+    const search = createSearchMock();
+    window.webModules = { search } as unknown as typeof window.webModules;
+    const bar = createFindBar(false, () => undefined);
+    document.body.appendChild(bar.element);
+
+    const regexBtn = bar.element.querySelector('button[title^="Use Regular Expression"]') as HTMLButtonElement;
+    regexBtn.click();
+
+    const findInput = bar.element.querySelector('input[placeholder="Find"]') as HTMLInputElement;
+    findInput.value = '(';
+    findInput.dispatchEvent(new Event('input'));
+
+    const findBox = bar.element.querySelector('.markedit-chrome-findbar-input-box') as HTMLElement;
+    const errorBanner = bar.element.querySelector('.markedit-chrome-findbar-error') as HTMLElement;
+    const counter = bar.element.querySelector('.markedit-chrome-counter') as HTMLElement;
+
+    expect(findBox.classList.contains('is-invalid')).toBe(true);
+    expect(errorBanner.classList.contains('markedit-chrome-hidden')).toBe(false);
+    expect(counter.textContent).toBe('No results');
+    expect(counter.classList.contains('is-no-results')).toBe(true);
+    bar.dispose();
+  });
+
+  test('dims action buttons when no matches exist and supports Alt+Enter select all', () => {
+    const search = createSearchMock();
+    window.webModules = { search } as unknown as typeof window.webModules;
+    const bar = createFindBar(true, () => undefined);
+    document.body.appendChild(bar.element);
+
+    const next = bar.element.querySelector('button[title^="Next Match"]') as HTMLButtonElement;
+    const replace = bar.element.querySelector('button[aria-label="Replace"]') as HTMLButtonElement;
+    expect(next.classList.contains('is-disabled')).toBe(true);
+    expect(replace.getAttribute('aria-disabled')).toBe('true');
+
+    search.getCounterInfo = jest.fn(() => ({ numberOfItems: 2, currentIndex: 0 }));
+    const findInput = bar.element.querySelector('input[placeholder="Find"]') as HTMLInputElement;
+    findInput.value = 'word';
+    findInput.dispatchEvent(new Event('input'));
+
+    expect(next.classList.contains('is-disabled')).toBe(false);
+    expect(replace.getAttribute('aria-disabled')).toBe('false');
+
+    findInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', altKey: true, bubbles: true, cancelable: true }));
+    expect(search.performOperation).toHaveBeenCalledWith({ operation: SearchOperation.selectAll });
+    bar.dispose();
+  });
 });

@@ -1252,11 +1252,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         // Capture the window that had focus before the modal dialog steals it,
         // so the chosen file opens in the window the user is actually working in.
         let target = focused_webview(app);
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter(
-                "Markdown & TextPack",
-                &["md", "markdown", "mdown", "mkd", "txt", "textpack", "textbundle"],
-            )
+        if let Some(path) = crate::document::add_document_file_filters(rfd::FileDialog::new(), true)
             .pick_file()
         {
             // Open directly into the captured window instead of creating a new one.

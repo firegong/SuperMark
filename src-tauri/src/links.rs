@@ -7,9 +7,6 @@
 
 use std::path::{Path, PathBuf};
 
-/// Extensions the app opens as documents.
-const DOCUMENT_EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd", "mkdn", "txt", "textbundle"];
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum LinkTarget {
     /// http(s) or mailto, opened by the system.
@@ -47,7 +44,10 @@ fn percent_decode(text: &str) -> String {
 fn is_document(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
-        .map(|extension| DOCUMENT_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
+        .map(|extension| {
+            crate::document::ALL_SUPPORTED_TEXT_EXTENSIONS
+                .contains(&extension.to_ascii_lowercase().as_str())
+        })
         .unwrap_or(false)
 }
 
@@ -168,11 +168,19 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         fs::write(dir.path().join("Note.md"), "# note").unwrap();
         fs::write(dir.path().join("한글 문서.md"), "# 한글").unwrap();
+        fs::write(dir.path().join("main.rs"), "fn main() {}").unwrap();
+        fs::write(dir.path().join("app.py"), "print(1)").unwrap();
+        fs::write(dir.path().join("lib.cpp"), "int main() { return 0; }").unwrap();
+        fs::write(dir.path().join("notes.txt"), "hello").unwrap();
         fs::write(dir.path().join("tool.exe"), "MZ").unwrap();
         fs::create_dir(dir.path().join("sub")).unwrap();
         let base = Some(dir.path());
 
         assert_eq!(resolve_link("Note.md", base), LinkTarget::Document(dir.path().join("Note.md")));
+        assert_eq!(resolve_link("main.rs", base), LinkTarget::Document(dir.path().join("main.rs")));
+        assert_eq!(resolve_link("app.py", base), LinkTarget::Document(dir.path().join("app.py")));
+        assert_eq!(resolve_link("lib.cpp", base), LinkTarget::Document(dir.path().join("lib.cpp")));
+        assert_eq!(resolve_link("notes.txt", base), LinkTarget::Document(dir.path().join("notes.txt")));
         // Wikilink without extension, with an anchor.
         assert_eq!(resolve_link("Note#section", base), LinkTarget::Document(dir.path().join("Note.md")));
         // encodeURI'd Korean name with a space.

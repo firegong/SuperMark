@@ -21,7 +21,8 @@ import {
   type ScrollAnchor,
 } from './scrollSync';
 import { globalState } from '../common/store';
-import { bumpPreviewAssetVersion, getDocumentPath, resolvePreviewImages } from '../common/documentPath';
+import { bumpPreviewAssetVersion, getDocumentPath, onDocumentPathChange, resolvePreviewImages } from '../common/documentPath';
+import { previewCodeLanguageForPath } from '../common/documentKind';
 import {
   createPdfExportModal,
   type PaginatedExportFormat,
@@ -42,7 +43,12 @@ import {
   clearSuperSetIncludes,
   previewFor,
   previewFrame,
+  removePreviewFrame,
+  patchPreviewHtml,
+  resetPreviewDomCache,
+  renderCodeDocumentHtml,
   superMarkdownEngine,
+  type MarkdownRendererEngine,
   type MarkdownSyntaxStandard,
   type PreviewHost,
 } from '../modules/markdown-renderer';
@@ -374,6 +380,7 @@ function showPreviewContextMenu(x: number, y: number, target: EventTarget | null
       // Rendered images point at the asset protocol, which caches by URL. Bump the version so
       // the new render fetches the current bytes from disk instead of the cached copy.
       bumpPreviewAssetVersion();
+      resetPreviewDomCache(previewState.body);
       updateContent(true);
     }));
     menu.appendChild(divider);
@@ -514,6 +521,32 @@ function getEditorLineRange(line: number): { from: number; to: number } {
   return { from: lineObj.from, to: lineObj.to };
 }
 
+function renderPreviewContent(
+  body: HTMLElement,
+  text: string,
+  engine: MarkdownRendererEngine,
+  host: PreviewHost,
+): string | null {
+  const codeLang = previewCodeLanguageForPath(getDocumentPath());
+  if (codeLang !== null) {
+    removePreviewFrame(body);
+    patchPreviewHtml(body, renderCodeDocumentHtml(text, codeLang));
+    host.didRenderHtml(body);
+    return null;
+  }
+  const preview = previewFor(engine);
+  preview.render(body, text, engine, host);
+  return preview.id;
+}
+
+onDocumentPathChange(() => {
+  previewState.lastContent = '';
+  resetPreviewDomCache(previewState.body);
+  if (previewState.mode !== 'editor') {
+    updateContent(true);
+  }
+});
+
 function updateContent(force = false): void {
   const body = previewState.body;
   if (body === null || previewState.mode === 'editor') {
@@ -529,7 +562,7 @@ function updateContent(force = false): void {
     previewState.lastContent = text;
     // Each format shows its parser's output with its own preview (modules/markdown-renderer/formats/).
     const engine = getActiveMarkdownRenderer();
-    previewFor(engine).render(body, text, engine, previewHost);
+    renderPreviewContent(body, text, engine, previewHost);
   };
 
   if (force) {
@@ -627,20 +660,27 @@ async function openLink(invoke: (cmd: string, args?: Record<string, unknown>) =>
   }
 }
 
-function attachPreviewInteractions(): void {
-  if (previewState.body === null) {
+const delegatedPreviewBodies = new WeakSet<HTMLElement>();
+
+function ensurePreviewDelegation(body: HTMLElement): void {
+  if (delegatedPreviewBodies.has(body)) {
     return;
   }
+  delegatedPreviewBodies.add(body);
 
-  // Task list checkboxes
-  previewState.body.querySelectorAll<HTMLInputElement>('.markedit-preview-task-checkbox').forEach(checkbox => {
-    checkbox.addEventListener('click', event => {
+  body.addEventListener('click', async event => {
+    const target = event.target as Element | null;
+    if (target === null) {
+      return;
+    }
+
+    const checkbox = target.closest<HTMLInputElement>('.markedit-preview-task-checkbox');
+    if (checkbox !== null && body.contains(checkbox)) {
       event.preventDefault();
       const lineAttr = checkbox.dataset.line;
       if (lineAttr === undefined) {
         return;
       }
-
       const line = parseInt(lineAttr, 10);
       const { from, to } = getEditorLineRange(line);
       const lineText = getEditorView()?.state.doc.sliceString(from, to) ?? '';
@@ -648,60 +688,79 @@ function attachPreviewInteractions(): void {
       if (updated !== null && updated !== lineText) {
         getEditorView()?.dispatch({ changes: { from, to, insert: updated } });
       }
-    });
-  });
+      return;
+    }
 
-  // Double-click blocks to jump to source line
-  previewState.body.querySelectorAll<HTMLElement>('.markedit-preview-block').forEach(block => {
-    block.addEventListener('dblclick', () => {
-      const lineAttr = block.dataset.line;
-      if (lineAttr === undefined) {
-        return;
-      }
+    const codeCopy = target.closest<HTMLButtonElement>('.markedit-preview-code-copy');
+    if (codeCopy !== null && body.contains(codeCopy)) {
+      const code = codeCopy.parentElement?.querySelector('code')?.textContent ?? '';
+      await copyToClipboard(code, codeCopy, 'Copied!');
+      return;
+    }
 
-      const line = parseInt(lineAttr, 10);
-      const pos = getEditorLineStart(line);
-      getEditorView()?.dispatch({ selection: { anchor: pos } });
-      getEditorView()?.focus();
-    });
-  });
-
-  // Copy code blocks
-  previewState.body.querySelectorAll<HTMLButtonElement>('.markedit-preview-code-copy').forEach(button => {
-    button.addEventListener('click', () => {
-      const code = button.parentElement?.querySelector('code')?.textContent ?? '';
-      void copyToClipboard(code, button, 'Copied!');
-    });
-  });
-
-  // Mermaid / diagram source toggle
-  previewState.body.querySelectorAll<HTMLButtonElement>('.markedit-mermaid-toggle').forEach(button => {
-    button.addEventListener('click', () => {
-      const container = button.closest('.markedit-preview-mermaid');
+    const toggleBtn = target.closest<HTMLButtonElement>('.markedit-mermaid-toggle');
+    if (toggleBtn !== null && body.contains(toggleBtn)) {
+      const container = toggleBtn.closest('.markedit-preview-mermaid');
       if (container !== null) {
         container.classList.toggle('is-source-visible');
         invalidateScrollAnchors();
       }
-    });
-  });
+      return;
+    }
 
-  // Diagram "Copy Image" button (next to "Source")
-  previewState.body.querySelectorAll<HTMLButtonElement>('.markedit-diagram-copy').forEach(button => {
-    button.addEventListener('click', async event => {
+    const diagramCopy = target.closest<HTMLButtonElement>('.markedit-diagram-copy');
+    if (diagramCopy !== null && body.contains(diagramCopy)) {
       event.preventDefault();
       event.stopPropagation();
-      const container = button.closest('.markedit-preview-mermaid');
+      const container = diagramCopy.closest('.markedit-preview-mermaid');
       const media = container?.querySelector('.markedit-mermaid-diagram img.markedit-diagram-image, .markedit-mermaid-diagram svg');
-      if (media === null || media === undefined) {
-        return;
+      if (media !== null && media !== undefined) {
+        await copySinglePictureElement(media);
+        flashButtonFeedback(diagramCopy, 'Copied!');
       }
-      await copySinglePictureElement(media);
-      flashButtonFeedback(button, 'Copied!');
-    });
+      return;
+    }
+
+    const imageCopy = target.closest<HTMLButtonElement>('.markedit-preview-image-copy');
+    if (imageCopy !== null && body.contains(imageCopy)) {
+      event.preventDefault();
+      event.stopPropagation();
+      const frame = imageCopy.closest('.markedit-preview-image-frame');
+      const media = frame?.querySelector('img.markedit-preview-image')
+        ?? imageCopy.closest('.msm-diagram')?.querySelector('img.markedit-diagram-image, svg');
+      if (media !== null && media !== undefined) {
+        await copySinglePictureElement(media);
+        flashButtonFeedback(imageCopy, 'Copied!');
+      }
+    }
   });
 
-  // Hover Copy button on rendered images and standalone render-chunk diagrams
-  previewState.body.querySelectorAll<HTMLImageElement>('img.markedit-preview-image').forEach(image => {
+  body.addEventListener('dblclick', event => {
+    const block = (event.target as Element | null)?.closest<HTMLElement>('.markedit-preview-block');
+    if (block === null || block === undefined || !body.contains(block)) {
+      return;
+    }
+    const lineAttr = block.dataset.line;
+    if (lineAttr === undefined) {
+      return;
+    }
+    const line = parseInt(lineAttr, 10);
+    const pos = getEditorLineStart(line);
+    getEditorView()?.dispatch({ selection: { anchor: pos } });
+    getEditorView()?.focus();
+  });
+}
+
+function attachPreviewInteractions(): void {
+  const body = previewState.body;
+  if (body === null) {
+    return;
+  }
+
+  ensurePreviewDelegation(body);
+
+  // Hover Copy button on newly inserted images and standalone render-chunk diagrams.
+  body.querySelectorAll<HTMLImageElement>('img.markedit-preview-image').forEach(image => {
     if (image.closest('.markedit-preview-diagram, .markedit-preview-image-frame') !== null) {
       return;
     }
@@ -715,16 +774,10 @@ function attachPreviewInteractions(): void {
     button.className = 'markedit-preview-image-copy';
     button.textContent = 'Copy';
     button.title = 'Copy Image';
-    button.addEventListener('click', async event => {
-      event.preventDefault();
-      event.stopPropagation();
-      await copySinglePictureElement(image);
-      flashButtonFeedback(button, 'Copied!');
-    });
     frame.appendChild(button);
   });
 
-  previewState.body.querySelectorAll<HTMLElement>('.msm-diagram').forEach(diagram => {
+  body.querySelectorAll<HTMLElement>('.msm-diagram').forEach(diagram => {
     if (diagram.querySelector('.markedit-preview-image-copy') !== null) {
       return;
     }
@@ -733,16 +786,6 @@ function attachPreviewInteractions(): void {
     button.className = 'markedit-preview-image-copy';
     button.textContent = 'Copy';
     button.title = 'Copy Diagram Image';
-    button.addEventListener('click', async event => {
-      event.preventDefault();
-      event.stopPropagation();
-      const media = diagram.querySelector('img.markedit-diagram-image, svg');
-      if (media === null) {
-        return;
-      }
-      await copySinglePictureElement(media);
-      flashButtonFeedback(button, 'Copied!');
-    });
     diagram.appendChild(button);
   });
 }
@@ -1521,6 +1564,7 @@ function setupExternalAssetRefresh(): void {
     if (previewState.mode === 'editor') {
       // Hidden preview: let the next switch render it with the new bytes.
       bumpPreviewAssetVersion();
+      resetPreviewDomCache(previewState.body);
       previewState.lastContent = '';
       return;
     }
@@ -1531,6 +1575,7 @@ function setupExternalAssetRefresh(): void {
     externalAssetTimer = setTimeout(() => {
       externalAssetTimer = null;
       bumpPreviewAssetVersion();
+      resetPreviewDomCache(previewState.body);
       updateContent(true);
     }, 200);
   };
@@ -2070,10 +2115,9 @@ async function renderPdfBody(body: HTMLElement): Promise<void> {
   };
 
   const engine = getActiveMarkdownRenderer();
-  const preview = previewFor(engine);
-  preview.render(body, getEditorText(), engine, host);
+  const previewId = renderPreviewContent(body, getEditorText(), engine, host);
 
-  if (preview.id === 'frame') {
+  if (previewId === 'frame') {
     // An extension parser renders a complete document into a frame asynchronously; folding its
     // styles and body into the page makes the capture span the whole document.
     const adoptedFrame = await adoptPreviewFrame(body);

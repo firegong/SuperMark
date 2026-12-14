@@ -88,84 +88,159 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
   display: none !important;
 }
 
-/* Find bar */
+/* Find bar (VS Code Find/Replace widget layout) */
 
 .markedit-chrome-findbar {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  min-width: 560px;
-  max-width: 760px;
-  /* Three columns shared by both rows: text field, control icons, third-column actions. */
+  top: 0;
+  right: 24px;
+  width: 456px;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 6px;
+  column-gap: 4px;
   row-gap: 4px;
-  padding: 8px;
+  padding: 4px 6px 5px;
+  background: var(--chrome-bg-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-top: none;
+  border-radius: 0 0 4px 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
-/* Rows are layout-neutral so their children take part in the root grid and the columns
-   stay aligned across Find and Replace. */
+.markedit-chrome-findbar-toggle {
+  grid-column: 1;
+  grid-row: 1;
+  width: 20px;
+  height: 100%;
+  min-height: 26px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+}
+
+.markedit-chrome-findbar.has-replace .markedit-chrome-findbar-toggle {
+  grid-row: 1 / span 2;
+}
+
+/* Rows are layout-neutral so Find and Replace input boxes align across columns. */
 .markedit-chrome-findbar-row {
   display: contents;
 }
 
-.markedit-chrome-findbar-field {
-  grid-column: 1;
+.markedit-chrome-findbar-input-box {
+  grid-column: 2;
   display: flex;
   align-items: center;
-  gap: 6px;
+  height: 26px;
+  box-sizing: border-box;
   min-width: 0;
+  background: var(--chrome-input-bg);
+  border: 1px solid var(--chrome-border);
+  border-radius: 2px;
+  padding: 1px 3px 1px 6px;
+  gap: 2px;
+  transition: border-color 140ms ease;
 }
 
-.markedit-chrome-findbar-toggle {
-  width: 24px;
-  flex: 0 0 24px;
-  padding-left: 0;
-  padding-right: 0;
-  text-align: center;
+.markedit-chrome-findbar-input-box:focus-within {
+  border-color: var(--chrome-accent);
 }
 
-/* Empty stand-in for the replace toggle, so both text fields start at the same x. */
-.markedit-chrome-findbar-gutter {
-  width: 24px;
-  flex: 0 0 24px;
+.markedit-chrome-findbar-input-box.is-invalid {
+  border-color: #f14c4c;
 }
 
 .markedit-chrome-findbar-input {
   flex: 1;
   width: 100%;
   min-width: 0;
+  border: none !important;
+  background: transparent !important;
+  padding: 2px 4px 2px 0 !important;
+  font-size: 13px;
+  line-height: 18px;
 }
 
-.markedit-chrome-findbar-controls {
-  grid-column: 2;
+.markedit-chrome-findbar-inline-toggles {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 1px;
+  flex-shrink: 0;
 }
 
+.markedit-chrome-findbar-icon-toggle {
+  min-width: 20px !important;
+  width: 20px;
+  height: 20px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+}
+
+.markedit-chrome-findbar-icon-toggle.markedit-chrome-active {
+  background: color-mix(in srgb, var(--chrome-accent) 24%, transparent);
+  border-color: var(--chrome-accent);
+  color: var(--chrome-text);
+}
+
+.markedit-chrome-findbar-controls,
 .markedit-chrome-replace-actions {
   grid-column: 3;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
-/* Third-column actions are right-aligned with each other: close sits where Replace /
-   Replace All sit, so the control icons in the middle column line up too. */
-.markedit-chrome-close-button {
-  grid-column: 3;
-  justify-self: end;
+.markedit-chrome-findbar .markedit-chrome-icon-button {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+}
+
+.markedit-chrome-findbar .markedit-chrome-icon-button.is-disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.markedit-chrome-findbar .markedit-chrome-icon-button.is-disabled:hover {
+  background: transparent;
 }
 
 .markedit-chrome-counter {
-  font-size: 12px;
+  font-size: 11px;
   color: var(--chrome-text-secondary);
   font-variant-numeric: tabular-nums;
   padding: 0 4px;
+  min-width: 68px;
+  text-align: left;
   white-space: nowrap;
+}
+
+.markedit-chrome-counter.is-no-results {
+  color: #f14c4c;
+}
+
+.markedit-chrome-findbar-error {
+  grid-column: 2 / -1;
+  font-size: 11px;
+  line-height: 1.3;
+  color: #f14c4c;
+  padding: 2px 4px;
+  background: color-mix(in srgb, #f14c4c 12%, transparent);
+  border: 1px solid color-mix(in srgb, #f14c4c 45%, transparent);
+  border-radius: 3px;
 }
 
 .markedit-chrome-options-row {
@@ -2527,7 +2602,8 @@ li.markedit-preview-task-item > p {
   display: none;
 }
 
-.markedit-mermaid-source {
+.markedit-mermaid-source,
+.markedit-mermaid-source.markedit-preview-code-block {
   display: none;
   margin: 0 16px 16px;
   border-radius: 4px;

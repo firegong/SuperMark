@@ -266,6 +266,15 @@ body.is-col-resizing * {
   font-weight: 500;
 }
 
+.markedit-filetree-item.is-unsupported {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.markedit-filetree-item.is-unsupported:hover {
+  background: transparent;
+}
+
 .markedit-filetree-arrow {
   display: flex;
   align-items: center;

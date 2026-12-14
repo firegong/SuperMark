@@ -3,7 +3,7 @@ import { Extension } from '@codemirror/state';
 import { LanguageDescription, LanguageSupport } from '@codemirror/language';
 import { MarkdownConfig } from '@lezer/markdown';
 import { EditorConfigChange, MarkEdit, RuntimeInfo } from 'markedit-api';
-import { markdownConfigurations } from '../extensions';
+import { markdownConfigurationsForPath } from '../extensions';
 import { playSystemBeep as beep } from '../common/utils';
 
 type EditorReadyListener = (editor: EditorView) => void;
@@ -143,7 +143,7 @@ export function userHTMLLanguage(): HTMLLanguage | undefined {
 function reconfigureMarkdown() {
   if (isEditorReady()) {
     window.editor.dispatch({
-      effects: window.dynamics.markdownConfigurator?.reconfigure(markdownConfigurations()),
+      effects: window.dynamics.markdownConfigurator?.reconfigure(markdownConfigurationsForPath()),
     });
   }
 }

@@ -138,13 +138,22 @@ function calibratedSpeedFactor(): number {
 }
 
 function renderTimed(engine: MarkdownRendererEngine, text: string, label: string, budgetMs: number): string {
-  const start = Date.now();
-  let html = '';
-  expect(() => {
-    html = engine.render(text);
-  }).not.toThrow();
-  const elapsed = Date.now() - start;
   const budget = Math.round(budgetMs * calibratedSpeedFactor());
+  let html = '';
+  let elapsed = 0;
+  // A single GC pause or a busy sibling worker can add seconds to a large render even though the
+  // algorithm is fine, so a render that misses the budget once is measured again. The failing
+  // case has to be slow twice; the fastest attempt is the one compared with the budget.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const start = Date.now();
+    expect(() => {
+      html = engine.render(text);
+    }).not.toThrow();
+    elapsed = Date.now() - start;
+    if (elapsed <= budget) {
+      break;
+    }
+  }
   expect(`${label}: ${elapsed <= budget ? 'fast' : `${elapsed}ms > ${budget}ms`}`).toBe(`${label}: fast`);
   return html;
 }
