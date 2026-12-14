@@ -47,6 +47,42 @@
         "CodeGen_Self": "Self",
         "CodeGen_Dict": "[String: Any]"
       }
+    },
+    "rust": {
+      "renders": [
+        {
+          "target": "config",
+          "template": "rust-config.mustache",
+          "outputPath": "../../../../src-tauri/src/bridge/generated/config.rs"
+        },
+        {
+          "target": "native",
+          "template": "rust-native-module.mustache",
+          "outputPath": "../../../../src-tauri/src/bridge/generated/native"
+        }
+      ],
+      "namedTypesTemplatePath": "rust-shared-types.mustache",
+      "namedTypesOutputPath": "../../../../src-tauri/src/bridge/generated/shared_types.rs",
+      "typeNameMap": {
+        "CodeGen_Int": "i64",
+        "CodeGen_UInt64": "u64",
+        "CodeGen_Self": "serde_json::Value",
+        "CodeGen_Dict": "serde_json::Map<String, serde_json::Value>",
+        "WebMenuItem": "super::super::MenuItem",
+        "WebPoint": "serde_json::Value",
+        "OpenPanelOptions": "serde_json::Value",
+        "SavePanelOptions": "serde_json::Value",
+        "PrintPanelOptions": "serde_json::Value",
+        "CreateFileOptions": "serde_json::Value",
+        "MoveFileOptions": "serde_json::Value",
+        "LanguageModelAvailability": "serde_json::Value",
+        "LanguageModelResponse": "serde_json::Value",
+        "LanguageModelGenerationOptions": "serde_json::Value",
+        "NativeModuleAPI_openDocument_args_target": "String",
+        "NativeModuleCore_notifyWindowResize_args_method": "String",
+        "NativeModuleCore_notifyWindowMove_args_method": "String",
+        "LineColumnInfo": "super::super::LineColumnInfo"
+      }
     }
   }
 }

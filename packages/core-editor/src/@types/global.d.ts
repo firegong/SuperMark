@@ -72,6 +72,7 @@ declare global {
     toggleToc(): void;
     toggleStatistics(): void;
     openGotoLine(): void;
+    showAlert(options?: { title?: string; message?: string; buttons?: string[] }): Promise<number>;
     showTextBox(options?: { title?: string; defaultValue?: string; placeholder?: string }): Promise<string | undefined>;
     showContextMenu(options: { items: WebMenuItem[]; location?: WebPoint }): void;
     openExtensionsManager(initialTab?: 'discover' | 'installed' | 'updates'): void;
@@ -91,7 +92,7 @@ declare global {
     setThemeExtension(capability: string): void;
     /** Preview typography per theme (`preview.themeStyles`). */
     setPreviewThemeStyles(styles: unknown): void;
-    setGmarkdownGuidelines(enabled: boolean): void;
+    setSupermarkCaptionGuidelines(enabled: boolean): void;
     toggleEditorLivePreview(): void;
     copyPreviewHtml(): void;
     exportPdf(): void;

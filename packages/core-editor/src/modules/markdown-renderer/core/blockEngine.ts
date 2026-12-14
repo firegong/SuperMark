@@ -1,5 +1,5 @@
 import { escapeHtml, isUnsafeUrl, slugify, parseLinkDestination } from '../utils';
-import { blockAttributes, codeBlockHtml, tableOpenTag, taskCheckboxHtml } from '../previewMarkup';
+import { alertSymbolHtml, blockAttributes, codeBlockHtml, tableOpenTag, taskCheckboxHtml } from '../previewMarkup';
 import { renderMermaidToSvg } from '../plugins/mermaidPlugin';
 import { hasDiagramPlugin, renderDiagramWithPlugin, renderMathWithPlugin } from '../plugins/registry';
 import { diagramBlockHtml, registerBuiltinRendererPlugins } from '../plugins/builtin';
@@ -21,12 +21,12 @@ function renderInlineMath(escapedLatex: string, displayMode: boolean): string {
   return displayMode ? `<div class="markedit-math-block">${math}</div>` : `<span class="markedit-math-inline">${math}</span>`;
 }
 
-const alertTitles: Record<string, { label: string; icon: string }> = {
-  note: { label: 'Note', icon: 'M8 1a7 7 0 100 14A7 7 0 008 1zm0 11a.75.75 0 010-1.5.75.75 0 010 1.5zm0-3c.41 0 .75-.34.75-.75V4.5a.75.75 0 00-1.5 0v3.75c0 .41.34.75.75.75z' },
-  tip: { label: 'Tip', icon: 'M9.5 1a4.5 4.5 0 00-4.3 5.9L1.5 11h3v3h7v-3h3l-3.7-4.1A4.5 4.5 0 009.5 1z' },
-  important: { label: 'Important', icon: 'M8 1L1 14h14L8 1zm0 3.5L11 7l1.5 1.5 1.5-1.5L14 2.5l-1.5 1.5-.5-.5-1.5 1.5 1.5 1.5zM7.5 8v3h1V8h-1z' },
-  warning: { label: 'Warning', icon: 'M8.88 1.4a1 1 0 00-1.76 0l-7 13A1 1 0 001 15.5h14a1 1 0 00.88-1.6l-7-13.5zM8 12a1 1 0 110-2 1 1 0 010 2zm0-3V6h1v3H8z' },
-  caution: { label: 'Caution', icon: 'M8 1a7 7 0 100 14A7 7 0 008 1zm0 3.5a.75.75 0 01.75.75v4a.75.75 0 01-1.5 0v-4A.75.75 0 018 4.5zm0 7a.75.75 0 110-1.5.75.75 0 010 1.5z' },
+const alertTitles: Record<string, string> = {
+  note: 'Note',
+  tip: 'Tip',
+  important: 'Important',
+  warning: 'Warning',
+  caution: 'Caution',
 };
 
 function classifyLine(raw: string, lineNumber = 0): Line {
@@ -221,7 +221,7 @@ function renderAlert(lines: Line[], context: RenderContext): { html: string; con
   }
 
   const type = alertMatch[1].toLowerCase();
-  const title = alertMatch[2].trim().length > 0 ? alertMatch[2].trim() : alertTitles[type].label;
+  const title = alertMatch[2].trim().length > 0 ? alertMatch[2].trim() : alertTitles[type];
   const startLine = lines[0].lineNumber;
 
   const contentLines: Line[] = [];
@@ -246,8 +246,8 @@ function renderAlert(lines: Line[], context: RenderContext): { html: string; con
   }
 
   const inner = renderBlocks(contentLines, context);
-  const iconSvg = `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="${alertTitles[type].icon}"/></svg>`;
-  const html = `<div ${blockAttributes(startLine)}><div class="markedit-preview-alert is-${type}"><div class="markedit-preview-alert-title">${iconSvg}${escapeHtml(title)}</div><div class="markedit-preview-alert-content">${inner}</div></div></div>`;
+  const symbol = alertSymbolHtml(type);
+  const html = `<div ${blockAttributes(startLine)}><div class="markedit-preview-alert is-${type}"><div class="markedit-preview-alert-title">${symbol}${escapeHtml(title)}</div><div class="markedit-preview-alert-content">${inner}</div></div></div>`;
 
   return { html, consumed };
 }

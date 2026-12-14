@@ -86,6 +86,14 @@ impl WebBridge {
     pub fn mark_content_clean() -> String {
         Self::format_call("history", "markContentClean", None)
     }
+
+    pub fn document_meta_changed(encoding: &str, line_endings: &str) -> String {
+        let payload = serde_json::json!({
+            "encoding": encoding,
+            "lineEndings": line_endings,
+        });
+        format!("window.__markeditDocumentMetaChanged?.({payload});")
+    }
 }
 
 /// Core pure dispatcher logic (testable without an active WebView instance).
@@ -133,9 +141,16 @@ fn handle_core_module(
                     Ok::<(), String>(())
                 });
             }
-            let (initial_text, pending_restore, path) = doc_mgr.with_session(window_label, |s| {
-                (s.content_cache.clone(), s.pending_restore_text.take(), s.file_path.clone())
-            });
+            let (initial_text, pending_restore, path, encoding, line_endings) =
+                doc_mgr.with_session(window_label, |s| {
+                    (
+                        s.content_cache.clone(),
+                        s.pending_restore_text.take(),
+                        s.file_path.clone(),
+                        s.display_encoding(),
+                        s.line_ending_label().to_string(),
+                    )
+                });
             let extensions = doc_mgr.extensions().extension_bootstrap();
             crate::diagnostics::log(&format!(
                 "window {window_label} loaded: document {:?} ({} chars), {} extension script(s), {} style(s)",
@@ -153,6 +168,8 @@ fn handle_core_module(
                     "restoreText": pending_restore,
                     "extensions": extensions,
                     "filePath": path.map(|p| p.to_string_lossy().into_owned()),
+                    "encoding": encoding,
+                    "lineEndings": line_endings,
                 }),
                 None,
             ))

@@ -62,6 +62,7 @@ SuperMark는 **SuperMark Format** — MultiMarkdown 6, Pandoc, markdown-it, Obsi
 - **클립보드 이미지 자동 저장 붙여넣기 (VS Code 방식)**: 에디터에서 스크린샷이나 이미지 파일을 `Cmd/Ctrl+V`로 붙여넣으면 지정된 폴더(기본값: 문서 폴더 내 `assets/`, `.textbundle`은 번들 루트 `assets/`)에 `image.png`, `image-1.png`… 형태로 저장하고 `![alt](assets/image.png)` 링크를 자동 삽입합니다.
   - **Settings → Assistant → Image Paste → Image Folder**에서 `assets`, `.`, `images/${documentBaseName}` 등 VS Code 스타일 상대 경로와 토큰을 설정할 수 있습니다.
 - **키보드 키 표기 (`kbd:[...]`)**: **SuperMark Format**에서 `kbd:[Ctrl+S]`, `kbd:[Esc]` 또는 HTML `<kbd>Ctrl</kbd>` 태그로 키보드 키를 표시할 수 있어 일반 대괄호 `[...]`와 충돌하지 않습니다.
+- **SuperMark Caption Guidelines**: **Settings → Preview → SuperMark Caption Guidelines**에서 활성화하여 **다이어그램·표·코드·그림** 4종의 캡션을 일관되게 렌더링합니다(`<!-- diagram/table/code/figure title="..." -->`, 블록 앞 줄 `Diagram:`/`Table:`/`Code:`/`Figure:` 또는 `도표:`/`표:`/`코드:`/`그림:`, 속성 `{title="..."}`/`{caption="..."}`, 블록 뒤 `[Diagram: ...]` 등 지원).
 - **기호 자동 치환 및 사용자 단축키**: **Settings → Assistant**에서 입력 자동 치환(`->` → `→`), 스니펫(`/date`, `/todo`, `/table`, `/puml`), 사용자 지정 단축키를 설정할 수 있습니다.
 
 ### 5. 주요 단축키 요약

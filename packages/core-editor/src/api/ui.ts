@@ -58,11 +58,17 @@ export function showContextMenu(items: MenuItem[], location?: WebPoint, options?
 
 export function showAlert(spec: Alert): Promise<number> {
   const alert = typeof spec === 'string' ? { title: spec } : spec;
+  if (window.webkit?.messageHandlers?.bridge === undefined && window.chromeUI?.showAlert !== undefined) {
+    return window.chromeUI.showAlert(alert);
+  }
   return window.nativeModules.api.showAlert(alert);
 }
 
 export function showTextBox(spec?: TextBox): Promise<string | undefined> {
   const textBox = typeof spec === 'string' ? { title: spec } : spec;
+  if (window.webkit?.messageHandlers?.bridge === undefined && window.chromeUI?.showTextBox !== undefined) {
+    return window.chromeUI.showTextBox(textBox ?? {});
+  }
   return window.nativeModules.api.showTextBox(textBox ?? {});
 }
 

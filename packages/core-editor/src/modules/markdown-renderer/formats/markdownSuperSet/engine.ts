@@ -377,14 +377,14 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
   readonly name = 'SuperMark Format';
   readonly standard = 'super';
   private readonly blockPlugins: MarkdownBlockPlugin[] = [];
-  private gmarkdownGuidelinesEnabled = true;
+  private captionGuidelinesEnabled = true;
 
-  setGmarkdownGuidelines(enabled: boolean): void {
-    this.gmarkdownGuidelinesEnabled = enabled;
+  setSupermarkCaptionGuidelines(enabled: boolean): void {
+    this.captionGuidelinesEnabled = enabled;
   }
 
-  isGmarkdownGuidelinesEnabled(): boolean {
-    return this.gmarkdownGuidelinesEnabled;
+  isSupermarkCaptionGuidelinesEnabled(): boolean {
+    return this.captionGuidelinesEnabled;
   }
 
   registerBlockPlugin(plugin: MarkdownBlockPlugin): void {
@@ -404,7 +404,7 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
       enableMermaid: true,
       enableCallouts: true,
       enableCodeHighlight: true,
-      enableGmarkdownGuidelines: this.gmarkdownGuidelinesEnabled,
+      enableSupermarkCaptionGuidelines: this.captionGuidelinesEnabled,
       outputFormat: 'html',
       ...options,
     };

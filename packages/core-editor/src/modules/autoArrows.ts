@@ -71,7 +71,7 @@ export const DEFAULT_TEXT_REPLACEMENTS: readonly TextReplacementRule[] = [
   { id: 'snip-code', trigger: '/code', replacement: '```$0\n\n```', enabled: true, mode: 'boundary', category: 'snippets', description: 'Fenced code block' },
   { id: 'snip-mermaid', trigger: '/mermaid', replacement: '```mermaid\ngraph TD;\n  $0A --> B;\n```', enabled: true, mode: 'boundary', category: 'snippets', description: 'Mermaid diagram' },
   { id: 'snip-puml', trigger: '/puml', replacement: '```plantuml\n@startuml\n$0\n@enduml\n```', enabled: true, mode: 'boundary', category: 'snippets', description: 'PlantUML diagram' },
-  { id: 'snip-fig', trigger: '/fig', replacement: '![그림 제목]($0){caption=""}', enabled: true, mode: 'boundary', category: 'snippets', description: 'gMarkdown figure' },
+  { id: 'snip-fig', trigger: '/fig', replacement: '![그림 제목]($0){caption=""}', enabled: true, mode: 'boundary', category: 'snippets', description: 'SuperMark figure' },
 ];
 
 const EXCLUDED_SYNTAX_NODES = new Set([

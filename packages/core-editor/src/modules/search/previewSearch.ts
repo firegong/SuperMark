@@ -20,6 +20,21 @@ declare global {
   }
 }
 
+export interface BuiltinPreviewSearchAdapter {
+  revealMatch(from: number, to: number, matchedText: string): void;
+  clearMatches(): void;
+}
+
+let builtinAdapter: BuiltinPreviewSearchAdapter | undefined;
+
+export function registerBuiltinPreviewSearch(adapter: BuiltinPreviewSearchAdapter): void {
+  builtinAdapter = adapter;
+}
+
+export function revealBuiltinPreviewMatch(from: number, to: number, matchedText: string): void {
+  builtinAdapter?.revealMatch(from, to, matchedText);
+}
+
 export function performPreviewSearch(options: SearchOptions) {
   _previewSPI()?.performSearch(options);
 }
@@ -41,6 +56,7 @@ export function setPreviewSearchMatchIndex() {
 
 export function clearPreviewSearch() {
   _previewSPI()?.clearSearch();
+  builtinAdapter?.clearMatches();
 }
 
 export function previewSearchCounterInfo() {

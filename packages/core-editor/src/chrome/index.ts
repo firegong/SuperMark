@@ -8,6 +8,7 @@ import { createFindBar, FindBarApi, FindBarSessionState } from './findBar';
 import { createTocPopover } from './tocPopover';
 import { createStatisticsPopover } from './statisticsPopover';
 import { createGotoLinePrompt } from './gotoLine';
+import { createAlertModal } from './alertModal';
 import { createPromptModal } from './promptModal';
 import { showContextMenu } from './contextMenu';
 import { setupEditorContextMenu } from './editorContextMenu';
@@ -24,7 +25,7 @@ import {
   getMarkdownStandard,
   registerMarkdownRenderer,
   setMarkdownRenderer,
-  setGmarkdownGuidelines,
+  setSupermarkCaptionGuidelines,
   refreshMarkdownPreview,
   publishViewState,
   togglePreviewSyncScroll,
@@ -173,6 +174,21 @@ export function initChromeUI(): void {
       root.appendChild(activePanel);
       activePanel.querySelector('input')?.focus();
     },
+    showAlert(options) {
+      closeActive();
+
+      const modal = createAlertModal(options, () => {
+        activePanel = null;
+        activeCloseHandler = null;
+      });
+
+      activePanel = modal.element;
+      activeCloseHandler = modal.close;
+      root.appendChild(activePanel);
+      modal.focus();
+
+      return modal.promise;
+    },
     showTextBox(options) {
       closeActive();
 
@@ -296,8 +312,8 @@ export function initChromeUI(): void {
     setPreviewThemeStyles(styles) {
       setPreviewThemeStyles(styles);
     },
-    setGmarkdownGuidelines(enabled) {
-      setGmarkdownGuidelines(enabled);
+    setSupermarkCaptionGuidelines(enabled) {
+      setSupermarkCaptionGuidelines(enabled);
     },
     toggleEditorLivePreview() {
       const enabled = !isEditorLivePreview();
@@ -344,9 +360,10 @@ export function initChromeUI(): void {
   if (typeof savedRenderer === 'string' && savedRenderer.length > 0) {
     setMarkdownRenderer(savedRenderer);
   }
-  const savedGmarkdownGuidelines = savedSettings?.gmarkdownGuidelines ?? savedSettings?.['preview.gmarkdownGuidelines'];
-  if (typeof savedGmarkdownGuidelines === 'boolean') {
-    setGmarkdownGuidelines(savedGmarkdownGuidelines);
+  const savedCaptionGuidelines = savedSettings?.supermarkCaptionGuidelines
+    ?? savedSettings?.['preview.supermarkCaptionGuidelines'];
+  if (typeof savedCaptionGuidelines === 'boolean') {
+    setSupermarkCaptionGuidelines(savedCaptionGuidelines);
   }
   const reducedTransparency = savedSettings?.reduceTransparency ?? savedSettings?.['window.reduceTransparency'];
   if (reducedTransparency !== undefined) {

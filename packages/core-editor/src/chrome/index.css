@@ -608,6 +608,14 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
   font-weight: 600;
 }
 
+.markedit-chrome-modal-message {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--chrome-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .markedit-chrome-modal-input {
   width: 100%;
   box-sizing: border-box;
@@ -2104,6 +2112,12 @@ body > .markedit-preview-resizer {
   color: var(--pv-text, inherit);
 }
 
+.markedit-preview-body::highlight(markedit-preview-find),
+::highlight(markedit-preview-find) {
+  background-color: rgba(255, 213, 79, 0.45);
+  color: inherit;
+}
+
 /* A readable column anchored to the left edge (not centered), in split view and Markdown view. */
 .markedit-preview-body > * {
   max-width: 860px;
@@ -2289,8 +2303,11 @@ body > .markedit-preview-resizer {
   margin-bottom: 6px;
 }
 
-.markedit-preview-alert-title svg {
+.markedit-preview-alert-icon {
   flex-shrink: 0;
+  font-style: normal;
+  font-variant-emoji: text;
+  line-height: 1;
 }
 
 .markedit-preview-alert-content p:last-child {
@@ -3454,39 +3471,7 @@ li.markedit-preview-task-item > p {
   display: none;
 }
 
-/* gMarkdown set (formats/gmarkdown) */
-
-.markedit-preview-body .gmarkdown-header details summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-
-.markedit-preview-body .gmarkdown-header pre {
-  margin: 6px 0 0;
-  font-size: 12px;
-  white-space: pre-wrap;
-}
-
-.markedit-preview-body .gmarkdown-table-caption {
-  margin: 0 0 6px;
-}
-
-.markedit-preview-body .gmarkdown-code-title {
-  margin: 12px 0 -10px;
-  font-size: 0.9em;
-  font-weight: 600;
-  opacity: 0.85;
-}
-
-.markedit-preview-body .gmarkdown-diagram {
-  margin: 16px 0;
-}
-
-.markedit-preview-body .gmarkdown-figure-caption {
-  text-align: center;
-  font-size: 0.92em;
-  opacity: 0.85;
-}
+/* SuperMark Format extensions (containers, admonitions, definitions, lists) */
 
 .markedit-preview-body .container {
   margin: 14px 0;
@@ -3541,32 +3526,8 @@ li.markedit-preview-task-item > p {
 .markedit-preview-body ul[data-marker="square"] { list-style-type: square; }
 .markedit-preview-body ul[data-marker="hollow-square"] { list-style-type: "▫ "; }
 
-.markedit-preview-body .gmarkdown-definitions dt {
-  font-weight: 600;
-}
-
-.markedit-preview-body .gmarkdown-definitions dd {
-  margin: 0 0 8px 24px;
-}
-
 .markedit-preview-body hr.cell-sep {
   margin: 4px 0;
-}
-
-.markedit-preview-body .gmarkdown-cell-list {
-  margin: 0;
-  padding-left: 18px;
-}
-
-.markedit-preview-body table.gmarkdown-nested-table {
-  border-collapse: collapse;
-  font-size: 0.95em;
-}
-
-.markedit-preview-body table.gmarkdown-nested-table th,
-.markedit-preview-body table.gmarkdown-nested-table td {
-  padding: 2px 8px;
-  border: 1px solid rgba(127, 127, 127, 0.4);
 }
 
 .markedit-preview-body abbr[title] {
@@ -3582,6 +3543,7 @@ li.markedit-preview-task-item > p {
 @media print {
   html,
   body,
+  #markedit-workspace-column,
   #markedit-main-area {
     height: auto !important;
     min-height: 0 !important;
@@ -3627,7 +3589,140 @@ li.markedit-preview-task-item > p {
     break-inside: avoid;
     page-break-inside: avoid;
   }
-  .markedit-preview-context-menu {
+  .markedit-preview-context-menu,
+  .markedit-status-bar {
     display: none !important;
   }
+}
+
+/* Status bar (M6.1) */
+
+.markedit-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 24px;
+  padding: 0 10px;
+  flex-shrink: 0;
+  font-size: 12px;
+  line-height: 24px;
+  color: var(--chrome-text-secondary, #6e7781);
+  background: var(--chrome-bg, #f6f8fa);
+  border-top: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.2));
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.markedit-status-bar-left,
+.markedit-status-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.markedit-status-bar-item {
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.markedit-status-bar-button {
+  appearance: none;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  line-height: 22px;
+  padding: 0 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.markedit-status-bar-button:hover {
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.14));
+  color: var(--chrome-text, inherit);
+}
+
+/* External change 3-way merge modal (M5.1) */
+
+.markedit-merge-modal {
+  max-width: 720px;
+  max-height: 82vh;
+}
+
+.markedit-merge-chunks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  max-height: 52vh;
+  padding-right: 4px;
+}
+
+.markedit-merge-chunk {
+  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.25));
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: var(--chrome-surface, rgba(128, 128, 128, 0.04));
+}
+
+.markedit-merge-chunk.is-conflict {
+  border-color: #d97706;
+}
+
+.markedit-merge-chunk-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.markedit-merge-chunk-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.markedit-merge-chunk-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.markedit-merge-choice-btn {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+.markedit-merge-choice-btn.is-selected {
+  background: var(--chrome-accent, #005fb8);
+  color: #ffffff;
+  border-color: var(--chrome-accent, #005fb8);
+}
+
+.markedit-merge-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.markedit-merge-side-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chrome-text-secondary);
+  margin-bottom: 2px;
+}
+
+.markedit-merge-code {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  max-height: 140px;
+  overflow: auto;
+  background: rgba(128, 128, 128, 0.08);
+  white-space: pre-wrap;
+  word-break: break-word;
 }

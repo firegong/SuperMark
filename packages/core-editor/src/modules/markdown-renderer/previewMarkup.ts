@@ -19,7 +19,22 @@ export const previewClasses = {
   codeBlock: 'markedit-preview-code-block',
   codeLanguage: 'markedit-preview-code-lang',
   codeCopy: 'markedit-preview-code-copy',
+  alertIcon: 'markedit-preview-alert-icon',
 } as const;
+
+const alertSymbols: Record<string, string> = {
+  note: '\u24D8',
+  tip: '\u2726',
+  important: '\u203C\uFE0E',
+  warning: '\u26A0\uFE0E',
+  caution: '\u2298',
+};
+
+/** Text symbol span for a callout/alert header so copying preserves the symbol. */
+export function alertSymbolHtml(style: string): string {
+  const symbol = alertSymbols[style] ?? alertSymbols.note;
+  return `<span class="${previewClasses.alertIcon}">${symbol}</span> `;
+}
 
 /** `class` and `data-line` attributes of a top-level block that starts at source line `line`. */
 export function blockAttributes(line: number, extraClass = ''): string {

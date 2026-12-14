@@ -201,9 +201,13 @@ describe('SuperMarkdown: quotes, callouts, breaks (§5, §17, §22)', () => {
     const plain = render('> [!NOTE] 제목\n> body');
     expect(plain).toContain('msm-callout is-note');
     expect(plain).toContain('제목');
+    expect(plain).toContain('<span class="markedit-preview-alert-icon">\u24D8</span> 제목');
+    expect(plain).not.toContain('<svg');
     expect(render('> [!tip]+ t\n> b')).toContain('<details class="markedit-preview-alert msm-callout is-tip msm-callout-tip" data-callout="tip" open>');
     expect(render('> [!bug]- t\n> b')).not.toContain(' open>');
-    expect(render('> [!question]\n> b')).toContain('>Question</div>');
+    expect(render('> [!question]\n> b')).toContain('<span class="markedit-preview-alert-icon">\u203C\uFE0E</span> Question</div>');
+    expect(render('> [!warning]\n> b')).toContain('<span class="markedit-preview-alert-icon">\u26A0\uFE0E</span> Warning</div>');
+    expect(render('> [!caution]\n> b')).toContain('<span class="markedit-preview-alert-icon">\u2298</span> Caution</div>');
   });
 
   test('nested callouts', () => {
@@ -475,7 +479,7 @@ describe('SuperMarkdown: sample document', () => {
   });
 });
 
-describe('SuperMarkdown: gMarkdown-Format caption guidelines', () => {
+describe('SuperMarkdown: SuperMark Caption Guidelines', () => {
   test('supports table captions above pipe and grid tables and comment priority', () => {
     const commentTable = render('<!-- table title="성능 요약" -->\n\n| 항목 | 값 |\n|---|---|\n| 지연 | 12ms |');
     expect(commentTable).toContain('<caption class="msm-caption">성능 요약</caption>');
@@ -554,7 +558,7 @@ describe('SuperMarkdown: gMarkdown-Format caption guidelines', () => {
     ].join('\n');
 
     const disabled = render(md, {
-      enableGmarkdownGuidelines: false,
+      enableSupermarkCaptionGuidelines: false,
       diagramRenderer: () => '<svg></svg>',
     });
     expect(disabled).not.toContain('<caption class="msm-caption">');
@@ -562,11 +566,74 @@ describe('SuperMarkdown: gMarkdown-Format caption guidelines', () => {
     expect(disabled).not.toContain('<figcaption');
 
     const localEngine = new SuperMarkdownEngine();
-    localEngine.setGmarkdownGuidelines(false);
-    expect(localEngine.isGmarkdownGuidelinesEnabled()).toBe(false);
+    localEngine.setSupermarkCaptionGuidelines(false);
+    expect(localEngine.isSupermarkCaptionGuidelinesEnabled()).toBe(false);
     expect(localEngine.render('Table: 비활성\n| A |\n|---|\n| 1 |')).not.toContain('<caption');
 
-    localEngine.setGmarkdownGuidelines(true);
+    localEngine.setSupermarkCaptionGuidelines(true);
     expect(localEngine.render('Table: 활성\n| A |\n|---|\n| 1 |')).toContain('<caption class="msm-caption">');
+  });
+
+  test('supports full SuperMark Caption Guidelines across diagram, table, code, and figure blocks', () => {
+    // 1. Table: [표: ...] post-caption and spaced numbered caption
+    const tablePost = render('| A | B |\n|---|---|\n| 1 | 2 |\n[표: 요약 테이블] [#tbl:summary]');
+    expect(tablePost).toContain('<caption class="msm-caption">');
+    expect(tablePost).toContain('표 1:');
+    expect(tablePost).toContain('요약 테이블');
+    expect(tablePost).toContain('id="tbl:summary"');
+
+    // 2. Diagram: comment pre-caption, line pre-caption, [도표: ...] post-caption, and fallback caption when unrendered
+    const diagramPreComment = render(
+      '<!-- diagram title="Diagram 2-1: 시퀀스" -->\n```plantuml\nAlice -> Bob\n```',
+      { diagramRenderer: () => '<svg></svg>' },
+    );
+    expect(diagramPreComment).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">Diagram 2-1:</span> 시퀀스</figcaption>');
+
+    const diagramPreLine = render(
+      '도표 2-2: 요청 처리 흐름\n```mermaid\ngraph TD; A-->B;\n```',
+      { diagramRenderer: () => '<svg></svg>' },
+    );
+    expect(diagramPreLine).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">도표 2-2:</span> 요청 처리 흐름</figcaption>');
+
+    const diagramPost = render(
+      '```mermaid\ngraph TD; A-->B;\n```\n[Diagram: 아키텍처 개요]',
+      { diagramRenderer: () => '<svg></svg>' },
+    );
+    expect(diagramPost).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">Diagram:</span> 아키텍처 개요</figcaption>');
+
+    const diagramFallback = render(
+      '<!-- diagram title="Diagram 2-3: Fallback" -->\n```plantuml\nA -> B\n```',
+      { diagramRenderer: () => null },
+    );
+    expect(diagramFallback).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">Diagram 2-3:</span> Fallback</figcaption>');
+
+    // 3. Code: comment pre-caption, line pre-caption, and [코드: ...] post-caption
+    const codePreComment = render('<!-- code title="Code 3-1: 초기화 코드" -->\n```ts\nconst x = 1;\n```');
+    expect(codePreComment).toContain('<div class="msm-caption msm-code-caption"><span class="msm-caption-label">Code 3-1:</span> 초기화 코드</div>');
+
+    const codePreLine = render('코드 3-2: 설정 파서\n```rust\nfn main() {}\n```');
+    expect(codePreLine).toContain('<div class="msm-caption msm-code-caption"><span class="msm-caption-label">코드 3-2:</span> 설정 파서</div>');
+
+    const codePost = render('```python\nprint("hi")\n```\n[Listing: 파이썬 예제] [#lst:py-ex]');
+    expect(codePost).toContain('id="lst:py-ex"');
+    expect(codePost).toContain('<div class="msm-caption msm-code-caption"><span class="msm-caption-label">목록 1:</span> 파이썬 예제</div>');
+
+    // 4. Figure: {title="..."}, comment pre-caption, line pre-caption, and [그림: ...] post-caption
+    const figAttrTitle = render('![image](shot.png){title="Figure 4-1: 메인 화면"}');
+    expect(figAttrTitle).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">Figure 4-1:</span> 메인 화면</figcaption>');
+
+    const figPreLine = render('그림 4-2: 실행 결과\n![image](result.png)');
+    expect(figPreLine).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">그림 4-2:</span> 실행 결과</figcaption>');
+
+    const figPreComment = render('<!-- figure title="Figure 4-3: 구조 비교" -->\n![image](cmp.png)');
+    expect(figPreComment).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">Figure 4-3:</span> 구조 비교</figcaption>');
+
+    const figPost = render('![image](flow.png)\n[그림 4-4: 플로우 차트]');
+    expect(figPost).toContain('<figcaption class="msm-caption"><span class="msm-caption-label">그림 4-4:</span> 플로우 차트</figcaption>');
+
+    // Non-matching pre-caption line stays a normal paragraph
+    const orphanLine = render('본문 시작\n\nFigure: 일반 문단입니다.\n\n그냥 본문 텍스트.');
+    expect(orphanLine).not.toContain('<figure');
+    expect(orphanLine).toContain('>Figure: 일반 문단입니다.</p>');
   });
 });

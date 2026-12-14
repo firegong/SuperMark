@@ -23,6 +23,7 @@ import {
 import { globalState } from '../common/store';
 import { bumpPreviewAssetVersion, getDocumentPath, onDocumentPathChange, resolvePreviewImages } from '../common/documentPath';
 import { previewCodeLanguageForPath } from '../common/documentKind';
+import { registerBuiltinPreviewSearch } from '../modules/search/previewSearch';
 import {
   createPdfExportModal,
   type PaginatedExportFormat,
@@ -1161,6 +1162,196 @@ function isScrollEcho(side: ScrollSide, top: number): boolean {
   return false;
 }
 
+const PREVIEW_FIND_HIGHLIGHT = 'markedit-preview-find';
+
+type HighlightConstructor = new (...ranges: AbstractRange[]) => unknown;
+type CssWithHighlights = { highlights?: { set: (name: string, h: unknown) => void; delete: (name: string) => void } };
+
+function previewHighlightsFor(doc: Document): CssWithHighlights['highlights'] | undefined {
+  const win = doc.defaultView as ({ CSS?: CssWithHighlights } | null);
+  return win?.CSS?.highlights;
+}
+
+function clearPreviewSearchHighlight(): void {
+  const doc = previewState.body === null ? document : previewFrame(previewState.body)?.contentDocument ?? document;
+  previewHighlightsFor(doc)?.delete(PREVIEW_FIND_HIGHLIGHT);
+}
+
+function findBlockForLine(root: HTMLElement, line: number): { block: HTMLElement; startLine: number; endLine: number } {
+  const blocks = Array.from(root.querySelectorAll<HTMLElement>('[data-line]'));
+  let bestIndex = -1;
+  let bestLine = -1;
+  for (let i = 0; i < blocks.length; i += 1) {
+    const raw = blocks[i].getAttribute('data-line');
+    if (raw === null) {
+      continue;
+    }
+    const blockLine = Number(raw);
+    if (Number.isFinite(blockLine) && blockLine <= line && blockLine >= bestLine) {
+      bestLine = blockLine;
+      bestIndex = i;
+    }
+  }
+  if (bestIndex === -1) {
+    return { block: root, startLine: 0, endLine: Number.MAX_SAFE_INTEGER };
+  }
+  const nextLine = bestIndex + 1 < blocks.length
+    ? Number(blocks[bestIndex + 1].getAttribute('data-line') ?? Number.MAX_SAFE_INTEGER)
+    : Number.MAX_SAFE_INTEGER;
+  return {
+    block: blocks[bestIndex],
+    startLine: bestLine,
+    endLine: Number.isFinite(nextLine) ? nextLine : Number.MAX_SAFE_INTEGER,
+  };
+}
+
+function createTextMatchRange(block: HTMLElement, queryText: string, ratio: number): Range | null {
+  if (queryText.length === 0) {
+    return null;
+  }
+  const doc = block.ownerDocument;
+  const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement;
+      if (parent === null) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      if (parent.closest('.markedit-preview-code-copy, .markedit-preview-code-lang, .markedit-diagram-actions') !== null) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      const mermaidSource = parent.closest('.markedit-mermaid-source');
+      if (mermaidSource !== null && mermaidSource.closest('.is-source-visible') === null) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+
+  const segments: { node: Text; start: number; end: number }[] = [];
+  let joined = '';
+  let current = walker.nextNode();
+  while (current !== null) {
+    const textNode = current as Text;
+    const len = textNode.data.length;
+    if (len > 0) {
+      segments.push({ node: textNode, start: joined.length, end: joined.length + len });
+      joined += textNode.data;
+    }
+    current = walker.nextNode();
+  }
+  if (joined.length === 0) {
+    return null;
+  }
+
+  const hits: number[] = [];
+  let searchFrom = 0;
+  while (searchFrom <= joined.length - queryText.length) {
+    const idx = joined.indexOf(queryText, searchFrom);
+    if (idx === -1) {
+      break;
+    }
+    hits.push(idx);
+    searchFrom = idx + Math.max(1, queryText.length);
+  }
+  if (hits.length === 0) {
+    const lowerJoined = joined.toLowerCase();
+    const lowerQuery = queryText.toLowerCase();
+    searchFrom = 0;
+    while (searchFrom <= lowerJoined.length - lowerQuery.length) {
+      const idx = lowerJoined.indexOf(lowerQuery, searchFrom);
+      if (idx === -1) {
+        break;
+      }
+      hits.push(idx);
+      searchFrom = idx + Math.max(1, lowerQuery.length);
+    }
+  }
+  if (hits.length === 0) {
+    return null;
+  }
+
+  const targetOffset = Math.max(0, Math.min(1, ratio)) * joined.length;
+  let bestStart = hits[0];
+  let bestDist = Math.abs(bestStart - targetOffset);
+  for (let i = 1; i < hits.length; i += 1) {
+    const dist = Math.abs(hits[i] - targetOffset);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestStart = hits[i];
+    }
+  }
+  const bestEnd = bestStart + queryText.length;
+
+  const startSeg = segments.find(seg => bestStart >= seg.start && bestStart < seg.end);
+  const endSeg = segments.find(seg => bestEnd > seg.start && bestEnd <= seg.end);
+  if (startSeg === undefined || endSeg === undefined) {
+    return null;
+  }
+
+  const range = doc.createRange();
+  range.setStart(startSeg.node, bestStart - startSeg.start);
+  range.setEnd(endSeg.node, bestEnd - endSeg.start);
+  return range;
+}
+
+/**
+ * Scrolls (and highlights when supported) the rendered preview pane so the active Find match at
+ * `[from, to]` is brought into view in both Split Preview and Markdown View modes.
+ */
+export function revealSearchMatchInPreview(from: number, _to: number, matchedText: string): void {
+  if (previewState.body === null || previewState.mode === 'editor') {
+    return;
+  }
+  const editor = getEditorView();
+  const surface = previewSurface();
+  if (editor === undefined || surface === null) {
+    return;
+  }
+
+  const doc = editor.state.doc;
+  const clampedFrom = Math.max(0, Math.min(from, doc.length));
+  const line = doc.lineAt(clampedFrom).number - 1;
+  scrollSyncState.lastInput.editor = now();
+
+  const { block, startLine, endLine } = findBlockForLine(surface.root, line);
+  const startOffset = doc.line(Math.min(Math.max(1, startLine + 1), doc.lines)).from;
+  const endOffset = endLine >= doc.lines
+    ? doc.length
+    : doc.line(Math.min(Math.max(1, endLine + 1), doc.lines)).from;
+  const ratio = (clampedFrom - startOffset) / Math.max(1, endOffset - startOffset);
+
+  const matchRange = createTextMatchRange(block, matchedText, ratio);
+  const highlights = previewHighlightsFor(surface.root.ownerDocument);
+  const HighlightCtor = (surface.root.ownerDocument.defaultView as ({ Highlight?: HighlightConstructor } | null))?.Highlight;
+  if (highlights !== undefined && HighlightCtor !== undefined) {
+    if (matchRange !== null) {
+      highlights.set(PREVIEW_FIND_HIGHLIGHT, new HighlightCtor(matchRange));
+    } else {
+      highlights.delete(PREVIEW_FIND_HIGHLIGHT);
+    }
+  }
+
+  const scroller = surface.scroller;
+  let targetY: number | null = null;
+  if (matchRange !== null && typeof matchRange.getBoundingClientRect === 'function') {
+    const rect = matchRange.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      const baseTop = surface.framed ? 0 : scroller.getBoundingClientRect().top;
+      targetY = scroller.scrollTop + (rect.top - baseTop) - Math.max(0, (scroller.clientHeight - rect.height) / 2);
+    }
+  }
+  if (targetY === null) {
+    const lineOffset = lineToOffset(previewAnchors(surface, doc.lines), line);
+    targetY = lineOffset - Math.max(0, (scroller.clientHeight - 24) / 2);
+  }
+  setSyncedScrollTop('preview', scroller, Math.max(0, targetY));
+}
+
+registerBuiltinPreviewSearch({
+  revealMatch: revealSearchMatchInPreview,
+  clearMatches: clearPreviewSearchHighlight,
+});
+
 /** Editor → preview: shows the part of the preview that matches the editor's viewport. */
 export function syncScroll(): void {
   if (!isScrollSyncActive()) {
@@ -1715,9 +1906,9 @@ export function setMarkdownRenderer(id: string): void {
   }
 }
 
-export function setGmarkdownGuidelines(enabled: boolean): void {
-  const changed = superMarkdownEngine.isGmarkdownGuidelinesEnabled() !== enabled;
-  superMarkdownEngine.setGmarkdownGuidelines(enabled);
+export function setSupermarkCaptionGuidelines(enabled: boolean): void {
+  const changed = superMarkdownEngine.isSupermarkCaptionGuidelinesEnabled() !== enabled;
+  superMarkdownEngine.setSupermarkCaptionGuidelines(enabled);
   if (changed) {
     updateContent(true);
   }
@@ -1838,6 +2029,7 @@ function showExportError(title: string, message: string): void {
 interface ExportLayoutOptions {
   width?: number;
   padding?: string;
+  outputFormat?: 'html' | 'pdf';
 }
 
 /**
@@ -1878,7 +2070,7 @@ async function withExportLayout<T>(
   document.body.style.cursor = 'progress';
 
   try {
-    await renderPdfBody(body);
+    await renderPdfBody(body, options.outputFormat);
     return await task(root, body, { background, color });
   } finally {
     document.documentElement.classList.remove('markedit-exporting-pdf');
@@ -1920,7 +2112,7 @@ export async function exportMarkdownPdf(initialFormat: PaginatedExportFormat = '
   const capturePaginatedPdf = async (
     paperSize: PdfPaperSize,
     orientation: PdfOrientation,
-  ): Promise<PdfPrepareResult> => withExportLayout({}, async () => (
+  ): Promise<PdfPrepareResult> => withExportLayout({ outputFormat: 'pdf' }, async () => (
     await invoke('prepare_pdf_export', { paperSize, orientation }) as PdfPrepareResult
   ));
 
@@ -1969,7 +2161,7 @@ async function exportMarkdownImage(initialFormat: ImageExportFormat): Promise<vo
   const baseFileName = exportFileNameFor(documentPath, initialFormat);
 
   const prepareImageCapture = async (targetWidth: number, targetScale: number): Promise<ImagePrepareResult> => (
-    withExportLayout({ width: targetWidth, padding: defaultImageExportPadding }, async (_root, body, colors) => {
+    withExportLayout({ width: targetWidth, padding: defaultImageExportPadding, outputFormat: 'html' }, async (_root, body, colors) => {
       const width = Math.max(targetWidth, Math.ceil(body.scrollWidth));
       const height = Math.max(1, Math.ceil(body.scrollHeight));
       try {
@@ -2005,7 +2197,7 @@ async function exportMarkdownImage(initialFormat: ImageExportFormat): Promise<vo
     scale: number,
     quality: number,
   ): Promise<void> => withExportLayout(
-    { width: targetWidth, padding: defaultImageExportPadding },
+    { width: targetWidth, padding: defaultImageExportPadding, outputFormat: 'html' },
     async (_root, body, colors) => {
       const width = Math.max(targetWidth, Math.ceil(body.scrollWidth));
       const height = Math.max(1, Math.ceil(body.scrollHeight));
@@ -2102,9 +2294,10 @@ export async function exportMarkdownHtml(): Promise<void> {
 }
 
 /** Renders the active format into the export page and waits until it can be captured. */
-async function renderPdfBody(body: HTMLElement): Promise<void> {
+async function renderPdfBody(body: HTMLElement, outputFormat: 'html' | 'pdf' = 'pdf'): Promise<void> {
   let hydration: Promise<void> = Promise.resolve();
   const host: PreviewHost = {
+    outputFormat,
     // Includes that arrive late are already in the cache; a re-render would restart the export.
     rerender() {},
     didRenderHtml(target) {

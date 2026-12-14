@@ -256,14 +256,20 @@ export function initSidebar(): void {
 
   sidebar.append(sidebarHeader, sidebarContent, resizer);
 
-  // 4. Main Workspace Area (Hosts #editor and markdown preview pane)
+  // 4. Main Workspace Column (Hosts main area + bottom status bar)
+  const workspaceColumn = document.createElement('div');
+  workspaceColumn.id = 'markedit-workspace-column';
+  workspaceColumn.className = 'markedit-workspace-column';
+
   const mainArea = document.createElement('main');
   mainArea.id = 'markedit-main-area';
   mainArea.className = 'markedit-main-area';
   mainArea.appendChild(editor);
 
+  workspaceColumn.appendChild(mainArea);
+
   // Put everything into the layout
-  appLayout.append(activityBar, sidebar, mainArea);
+  appLayout.append(activityBar, sidebar, workspaceColumn);
 
   // Preserve chrome root (modals, findbar, etc.)
   const chromeRoot = document.querySelector('.markedit-chrome-root');
