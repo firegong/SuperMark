@@ -185,7 +185,8 @@ async fn show_save_panel(window: &WebviewWindow, params: &Value) -> bool {
 fn play_system_beep() {
     #[cfg(target_os = "windows")]
     unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::{MessageBeep, MB_OK};
+        use windows::Win32::System::Diagnostics::Debug::MessageBeep;
+        use windows::Win32::UI::WindowsAndMessaging::MB_OK;
         let _ = MessageBeep(MB_OK);
     }
     #[cfg(target_os = "macos")]

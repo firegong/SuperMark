@@ -205,15 +205,17 @@ impl SecretProtector for OsSecretProtector {
     fn protect(&self, key: &str, plain: &[u8]) -> Result<String, String> {
         #[cfg(target_os = "windows")]
         {
-            return Self::dpapi_protect(plain);
+            let _ = key;
+            Self::dpapi_protect(plain)
         }
-        #[cfg(all(target_os = "macos", not(test)))]
+        #[cfg(not(target_os = "windows"))]
         {
+            #[cfg(all(target_os = "macos", not(test)))]
             if let Ok(token) = Self::keychain_protect(key, plain) {
                 return Ok(token);
             }
+            Ok(self.sealed_protect(key, plain))
         }
-        Ok(self.sealed_protect(key, plain))
     }
 
     fn unprotect(&self, key: &str, token: &str) -> Result<Vec<u8>, String> {
