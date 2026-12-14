@@ -9,8 +9,8 @@ import {
   keymap,
 } from '@codemirror/view';
 
-import { Compartment, EditorState } from '@codemirror/state';
-import { indentUnit as indentUnitFacet, indentOnInput, bracketMatching, foldKeymap } from '@codemirror/language';
+import { Compartment, EditorState, type Extension } from '@codemirror/state';
+import { LanguageDescription, LanguageSupport, indentUnit as indentUnitFacet, indentOnInput, bracketMatching, foldKeymap } from '@codemirror/language';
 import { yamlFrontmatter as frontMatter } from '@codemirror/lang-yaml';
 import { defaultKeymap } from '@codemirror/commands';
 import { highlightSelectionMatches, search } from '@codemirror/search';
@@ -29,10 +29,12 @@ import { paragraphIndentStyle, lineIndentStyle } from './styling/nodes/indent';
 import { gutterExtensions } from './styling/nodes/gutter';
 import { IndentBehavior } from './config';
 import { bundledLanguages } from './languages';
-import { streamCodeLanguages } from './codeLanguages';
+import { streamCodeLanguages, streamLanguage } from './codeLanguages';
+import { isMarkdownFilePath, previewCodeLanguageForPath } from './common/documentKind';
+import { getDocumentPath, onDocumentPathChange } from './common/documentPath';
 import { editingState } from './common/store';
 import { playSystemBeep } from './common/utils';
-import { livePreviewExtension } from './chrome/liveEditorPreview';
+import { livePreviewExtension, reconfigureLivePreviewForDocument } from './chrome/liveEditorPreview';
 
 import { isActive as isWritingToolsActive } from './modules/writingTools';
 import { localizePhrases } from './modules/localization';
@@ -59,6 +61,7 @@ const selectionHighlight = new Compartment;
 const autoCharacterPairs = new Compartment;
 const extensionConfigurator = new Compartment;
 const markdownConfigurator = new Compartment;
+const markdownDecorations = new Compartment;
 
 window.dynamics = {
   theme,
@@ -74,6 +77,7 @@ window.dynamics = {
   autoCharacterPairs,
   extensionConfigurator,
   markdownConfigurator,
+  markdownDecorations,
 };
 
 export function extensions(options: { lineBreak?: string }) {
@@ -152,11 +156,8 @@ export function extensions(options: { lineBreak?: string }) {
       ...customizedCommandsKeymap,
     ]),
 
-    // Markdown
-    markdownConfigurator.of(markdownConfigurations()),
-    markdownLanguage.data.of(markdownExtendedData),
-    markdownLanguage.data.of(standardLinkCompletion),
-    markdownLanguage.data.of(referenceLinkCompletion),
+    // Document language & Markdown-only decorations (disabled for plain-text / source files)
+    markdownConfigurator.of(markdownConfigurationsForPath(getDocumentPath())),
 
     // Enable autocomplete from language data
     autocompleteExtensions,
@@ -164,10 +165,8 @@ export function extensions(options: { lineBreak?: string }) {
     // Styling
     classHighlighters,
     theme.of(loadTheme(window.config.theme)),
-    renderExtensions,
-    actionExtensions,
+    markdownDecorations.of(markdownDecorationsForPath(getDocumentPath())),
     invisibles.of(invisiblesExtension(window.config.invisiblesBehavior, editingState.hasSelection)), // Must after actionExtensions to have line breaks at the end
-    linkStyles, // Must after invisibles because whitespaces can break this
     selectedLines.of(window.config.focusMode ? selectedLinesDecoration : []),
 
     // Optional rendering of tables, math, diagrams… inside the editor (off by default)
@@ -208,8 +207,52 @@ export function markdownConfigurations() {
     htmlTagLanguage: html({ matchClosingTags: false }),
   });
 
-  return frontMatter({ content });
+  return [
+    frontMatter({ content }),
+    markdownLanguage.data.of(markdownExtendedData),
+    markdownLanguage.data.of(standardLinkCompletion),
+    markdownLanguage.data.of(referenceLinkCompletion),
+  ];
 }
+
+function nonMarkdownLanguageExtension(filePath: string | null): Extension {
+  const lang = previewCodeLanguageForPath(filePath);
+  if (lang === null || lang === 'text') {
+    return [];
+  }
+  const userMatch = LanguageDescription.matchLanguageName(userCodeLanguages(), lang, true);
+  if (userMatch?.support !== undefined) {
+    return userMatch.support;
+  }
+  const stream = streamLanguage(lang);
+  return stream === undefined ? [] : new LanguageSupport(stream);
+}
+
+export function markdownConfigurationsForPath(filePath: string | null = getDocumentPath()): Extension {
+  return isMarkdownFilePath(filePath)
+    ? markdownConfigurations()
+    : nonMarkdownLanguageExtension(filePath);
+}
+
+export function markdownDecorationsForPath(filePath: string | null = getDocumentPath()): Extension {
+  return isMarkdownFilePath(filePath)
+    ? [renderExtensions, actionExtensions, linkStyles]
+    : [];
+}
+
+onDocumentPathChange(filePath => {
+  const editor = window.editor as typeof window.editor | undefined;
+  if (editor !== undefined && typeof editor.dispatch === 'function') {
+    editor.dispatch({
+      effects: [
+        markdownConfigurator.reconfigure(markdownConfigurationsForPath(filePath)),
+        markdownDecorations.reconfigure(markdownDecorationsForPath(filePath)),
+      ],
+    });
+    editor.contentDOM.dataset.language = previewCodeLanguageForPath(filePath) ?? 'markdown';
+  }
+  reconfigureLivePreviewForDocument();
+});
 
 function indentBehaviorExtension() {
   switch (window.config.indentBehavior) {

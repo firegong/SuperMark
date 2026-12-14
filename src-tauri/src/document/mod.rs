@@ -18,6 +18,98 @@ use textbundle::{
 };
 use versions::VersionManager;
 
+/// Extensions for Markdown and TextBundle/TextPack documents (`"md"` is listed first so Windows
+/// Save dialogs keep `"md"` as the default extension).
+pub const MARKDOWN_OPEN_EXTENSIONS: &[&str] = &[
+    "md", "markdown", "mdown", "mkd", "mkdn", "textpack", "textbundle",
+];
+
+/// Plain-text, configuration, and source-code extensions supported alongside Markdown.
+pub const SOURCE_AND_TEXT_EXTENSIONS: &[&str] = &[
+    "txt", "text", "log", "csv", "tsv",
+    "rs", "c", "h", "cpp", "cc", "cxx", "hpp", "hh", "hxx", "ino",
+    "py", "pyw", "pyi", "py3", "gyp",
+    "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts",
+    "json", "jsonc", "json5", "geojson",
+    "yaml", "yml", "toml", "ini", "cfg", "conf", "properties", "env",
+    "html", "htm", "xhtml", "xml", "svg", "css", "scss", "less", "sass",
+    "sh", "bash", "zsh", "ksh", "fish", "ps1", "psm1",
+    "go", "java", "kt", "kts", "cs", "swift", "dart", "rb", "php",
+    "sql", "lua", "pl", "pm", "r", "hs", "scala", "sc", "m", "mm",
+    "cmake", "proto", "diff", "patch", "tex", "v", "sv", "vhd", "vhdl",
+    "clj", "cljs", "edn", "lisp", "el", "rkt", "ml", "fs", "erl", "elm", "jl", "d",
+    "f90", "f95", "pas", "tcl",
+];
+
+/// Every extension accepted as an editable text document (Markdown first, then source/text).
+pub const ALL_SUPPORTED_TEXT_EXTENSIONS: &[&str] = &[
+    "md", "markdown", "mdown", "mkd", "mkdn", "textpack", "textbundle",
+    "txt", "text", "log", "csv", "tsv",
+    "rs", "c", "h", "cpp", "cc", "cxx", "hpp", "hh", "hxx", "ino",
+    "py", "pyw", "pyi", "py3", "gyp",
+    "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts",
+    "json", "jsonc", "json5", "geojson",
+    "yaml", "yml", "toml", "ini", "cfg", "conf", "properties", "env",
+    "html", "htm", "xhtml", "xml", "svg", "css", "scss", "less", "sass",
+    "sh", "bash", "zsh", "ksh", "fish", "ps1", "psm1",
+    "go", "java", "kt", "kts", "cs", "swift", "dart", "rb", "php",
+    "sql", "lua", "pl", "pm", "r", "hs", "scala", "sc", "m", "mm",
+    "cmake", "proto", "diff", "patch", "tex", "v", "sv", "vhd", "vhdl",
+    "clj", "cljs", "edn", "lisp", "el", "rkt", "ml", "fs", "erl", "elm", "jl", "d",
+    "f90", "f95", "pas", "tcl",
+];
+
+/// Extensionless or dotfile basenames accepted as editable text documents.
+pub const SUPPORTED_BASENAMES: &[&str] = &[
+    "dockerfile", "containerfile", "makefile", "cmakelists.txt",
+    "cargo.lock", "gemfile", "rakefile", "podfile",
+    "license", "readme", "changelog", "notice", "authors",
+    ".gitignore", ".gitattributes", ".editorconfig", ".env",
+    ".bashrc", ".zshrc", ".bash_profile", ".profile",
+];
+
+/// True when `path` is a Markdown, TextBundle/TextPack, plain-text, or source-code file that
+/// SuperMark can safely load as a document.
+pub fn is_supported_document_path(path: &Path) -> bool {
+    if is_textbundle_path(path) || is_textpack_path(path) {
+        return true;
+    }
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        if ALL_SUPPORTED_TEXT_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()) {
+            return true;
+        }
+    }
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        return SUPPORTED_BASENAMES.contains(&name.to_ascii_lowercase().as_str());
+    }
+    false
+}
+
+fn is_likely_binary_bytes(bytes: &[u8]) -> bool {
+    !bytes.starts_with(&[0xFF, 0xFE]) && !bytes.starts_with(&[0xFE, 0xFF]) && bytes.contains(&0)
+}
+
+/// Attaches the shared Open/Save file-type filters (Markdown, Text & Source Code).
+pub fn add_document_file_filters(dialog: rfd::FileDialog, include_textbundle: bool) -> rfd::FileDialog {
+    let all_exts: Vec<&str> = ALL_SUPPORTED_TEXT_EXTENSIONS
+        .iter()
+        .copied()
+        .filter(|ext| include_textbundle || *ext != "textbundle")
+        .collect();
+    let md_exts: Vec<&str> = MARKDOWN_OPEN_EXTENSIONS
+        .iter()
+        .copied()
+        .filter(|ext| include_textbundle || *ext != "textbundle")
+        .collect();
+    let dialog = dialog
+        .add_filter("Markdown, Text & Code", &all_exts)
+        .add_filter("Markdown & TextPack", &md_exts)
+        .add_filter("Text & Source Code", SOURCE_AND_TEXT_EXTENSIONS);
+    #[cfg(target_os = "windows")]
+    let dialog = dialog.add_filter("All Files", &["*"]);
+    dialog
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum LineEndings {
     #[serde(rename = "\n")]
@@ -129,6 +221,10 @@ impl DocumentSession {
     pub fn load_from_path(&mut self, path: impl AsRef<Path>) -> Result<String, String> {
         let path_ref = path.as_ref();
 
+        if !is_supported_document_path(path_ref) {
+            return Err(format!("Unsupported file type: {}", path_ref.display()));
+        }
+
         if is_textbundle_path(path_ref) {
             let raw_text = read_textbundle(path_ref)?;
             let line_endings = LineEndings::detect(&raw_text);
@@ -158,6 +254,9 @@ impl DocumentSession {
         }
 
         let bytes = fs::read(path_ref).map_err(|e| e.to_string())?;
+        if is_likely_binary_bytes(&bytes) {
+            return Err(format!("Cannot open binary file: {}", path_ref.display()));
+        }
         let (bom, encoding, raw_text) = decode_bytes(&bytes);
 
         let line_endings = LineEndings::detect(&raw_text);
@@ -180,11 +279,17 @@ impl DocumentSession {
         encoding_label: &str,
     ) -> Result<String, String> {
         let path_ref = path.as_ref();
+        if !is_supported_document_path(path_ref) {
+            return Err(format!("Unsupported file type: {}", path_ref.display()));
+        }
         if is_textbundle_path(path_ref) || is_textpack_path(path_ref) {
             return self.load_from_path(path_ref);
         }
 
         let bytes = fs::read(path_ref).map_err(|e| e.to_string())?;
+        if is_likely_binary_bytes(&bytes) {
+            return Err(format!("Cannot open binary file: {}", path_ref.display()));
+        }
         let upper = encoding_label.trim().to_ascii_uppercase();
         let (bom, encoding_name, raw_text) = match upper.as_str() {
             "UTF-8-BOM" => {
@@ -1006,5 +1111,32 @@ mod tests {
         let mut s3 = DocumentSession::new("main");
         let loaded_pack = s3.load_from_path(&pack_path).expect("load textpack");
         assert_eq!(loaded_pack, "# Pack Header\nLine 2");
+    }
+
+    #[test]
+    fn rejects_unsupported_and_binary_files_without_corrupting_session() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let md_path = tmp.path().join("note.md");
+        let png_path = tmp.path().join("image.png");
+        let exe_path = tmp.path().join("tool.exe");
+        let nul_txt = tmp.path().join("corrupt.txt");
+
+        fs::write(&md_path, "# Keep Me").unwrap();
+        fs::write(&png_path, [0x89, 0x50, 0x4E, 0x47, 0x00]).unwrap();
+        fs::write(&exe_path, b"MZ\x00\x00").unwrap();
+        fs::write(&nul_txt, b"abc\x00def").unwrap();
+
+        assert!(is_supported_document_path(&md_path));
+        assert!(is_supported_document_path(&tmp.path().join("main.rs")));
+        assert!(is_supported_document_path(&tmp.path().join("Dockerfile")));
+        assert!(!is_supported_document_path(&png_path));
+        assert!(!is_supported_document_path(&exe_path));
+
+        let mut session = DocumentSession::new("main");
+        session.load_from_path(&md_path).expect("load md");
+        assert!(session.load_from_path(&png_path).is_err());
+        assert!(session.load_from_path(&nul_txt).is_err());
+        assert_eq!(session.file_path.as_deref(), Some(md_path.as_path()));
+        assert_eq!(session.content_cache, "# Keep Me");
     }
 }

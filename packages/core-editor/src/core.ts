@@ -2,6 +2,8 @@ import { EditorView } from '@codemirror/view';
 import { EditorSelection, EditorState } from '@codemirror/state';
 import { extensions } from './extensions';
 import { globalState, editingState } from './common/store';
+import { previewCodeLanguageForPath } from './common/documentKind';
+import { getDocumentPath } from './common/documentPath';
 import { tryGetEditor, focusedEditor, almostEqual, afterDomUpdate, getViewportScale, isReleaseMode, isMotionReduced, documentLength, toDocumentLineBreaks } from './common/utils';
 
 import hasSelection from './modules/selection/hasSelection';
@@ -123,7 +125,7 @@ export async function resetEditor(
   setTimeout(ensureLineHeight, 1000);
 
   const contentDOM = editor.contentDOM;
-  contentDOM.dataset.language = 'markdown'; // Because of the front-matter wrapper
+  contentDOM.dataset.language = previewCodeLanguageForPath(getDocumentPath()) ?? 'markdown';
   contentDOM.addEventListener('blur', handleFocusLost);
 
   updateTextChecker(contentDOM, {

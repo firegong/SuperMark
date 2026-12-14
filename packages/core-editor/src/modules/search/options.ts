@@ -1,3 +1,8 @@
+export interface SearchSelectionRange {
+  from: number;
+  to: number;
+}
+
 export default interface SearchOptions {
   search: string;
   caseSensitive: boolean;
@@ -7,4 +12,7 @@ export default interface SearchOptions {
   regexp: boolean;
   refocus: boolean;
   replace?: string;
+  preserveCase?: boolean;
+  inSelection?: boolean;
+  selectionRanges?: SearchSelectionRange[];
 }

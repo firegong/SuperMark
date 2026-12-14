@@ -1,4 +1,5 @@
-import { getDocumentPath } from '../common/documentPath';
+import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
+import { isMarkdownFilePath, isSupportedDocumentPath } from '../common/documentKind';
 import { renderSearch } from './searchPanel';
 import { renderGit } from './gitPanel';
 import { EditorView } from '@codemirror/view';
@@ -1038,15 +1039,36 @@ function renderDirectoryNode(node: FolderNode, parentEl: HTMLElement, depth: num
   renderNodeChildren(node.children, childrenContainer, depth + 1);
 }
 
+function syncActiveFileInTree(activePath: string | null): void {
+  const tree = document.querySelector('.markedit-filetree');
+  if (tree === null) {
+    return;
+  }
+  const lowerActive = activePath?.toLowerCase() ?? null;
+  tree.querySelectorAll<HTMLElement>('.markedit-filetree-file').forEach(el => {
+    const nodePath = el.dataset.path?.toLowerCase() ?? '';
+    const isActive = !el.classList.contains('is-unsupported')
+      && lowerActive !== null
+      && (lowerActive === nodePath || (nodePath.length > 0 && lowerActive.endsWith(nodePath)));
+    el.classList.toggle('is-active', isActive);
+  });
+}
+
+let pathChangeSubscribed = false;
+
 function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number): void {
+  const supported = isSupportedDocumentPath(node.path);
   const currentPath = getDocumentPath();
-  const isActive = currentPath !== null && (currentPath.toLowerCase() === node.path.toLowerCase() || currentPath.toLowerCase().endsWith(node.path.toLowerCase()));
+  const isActive = supported && currentPath !== null && (currentPath.toLowerCase() === node.path.toLowerCase() || currentPath.toLowerCase().endsWith(node.path.toLowerCase()));
 
   const fileItem = document.createElement('div');
-  fileItem.className = `markedit-filetree-item markedit-filetree-file${isActive ? ' is-active' : ''}`;
+  fileItem.className = `markedit-filetree-item markedit-filetree-file${isActive ? ' is-active' : ''}${supported ? '' : ' is-unsupported'}`;
   fileItem.dataset.path = node.path;
   fileItem.style.paddingLeft = `${depth * 14 + 12}px`;
-  fileItem.title = node.path;
+  fileItem.title = supported ? node.path : `${node.path} (Unsupported file type)`;
+  if (!supported) {
+    fileItem.setAttribute('aria-disabled', 'true');
+  }
 
   const icon = document.createElement('span');
   icon.className = 'markedit-filetree-icon';
@@ -1059,20 +1081,25 @@ function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number):
   fileItem.append(icon, label);
   parentEl.appendChild(fileItem);
 
-  fileItem.addEventListener('click', () => {
-    // Highlight clicked file
-    parentEl.closest('.markedit-filetree')?.querySelectorAll('.markedit-filetree-file').forEach(el => {
-      el.classList.remove('is-active');
-    });
-    fileItem.classList.add('is-active');
+  if (!supported) {
+    return;
+  }
 
+  if (!pathChangeSubscribed) {
+    pathChangeSubscribed = true;
+    onDocumentPathChange(syncActiveFileInTree);
+  }
+
+  fileItem.addEventListener('click', () => {
     const inv = invoke();
     if (inv !== undefined) {
       void (async () => {
         try {
           await inv('open_document', { path: node.path });
+          syncActiveFileInTree(getDocumentPath());
         } catch (err) {
           console.error('[MarkEdit] Failed to open document:', err);
+          syncActiveFileInTree(getDocumentPath());
         }
       })();
     }
@@ -1110,6 +1137,14 @@ export function refreshOutline(): void {
 
 function renderOutline(container: HTMLElement): void {
   container.innerHTML = '';
+
+  if (!isMarkdownFilePath(getDocumentPath())) {
+    const empty = document.createElement('div');
+    empty.className = 'markedit-sidebar-empty';
+    empty.textContent = 'No headings found in document';
+    container.appendChild(empty);
+    return;
+  }
 
   const text = getEditorContentText();
 

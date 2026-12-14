@@ -1,5 +1,6 @@
 import { clearIncludeCache, includeOptions } from '../../preview/includeLoader';
 import { removePreviewFrame } from '../../preview/framePreview';
+import { patchPreviewHtml } from '../../preview/htmlPreview';
 import { attachTabSets } from '../../preview/tabSets';
 import { resolvePreviewImages } from '../../../../common/documentPath';
 import type { PreviewRenderer } from '../../types';
@@ -13,7 +14,7 @@ export const superSetPreview: PreviewRenderer = {
   id: 'super-set',
   render(body, text, engine, host) {
     removePreviewFrame(body);
-    body.innerHTML = engine.render(text, includeOptions(text, () => host.rerender()));
+    patchPreviewHtml(body, engine.render(text, includeOptions(text, () => host.rerender())));
     attachTabSets(body, host);
     resolvePreviewImages(body);
     host.didRenderHtml(body);

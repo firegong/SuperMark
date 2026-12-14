@@ -117,6 +117,19 @@ describe('Chrome UI', () => {
     expect(replaceRow?.classList.contains('markedit-chrome-hidden')).toBe(false);
   });
 
+  test('openFindBar expands replace in-place without clearing query and seeds single-line selection', () => {
+    (mockedWebModules.selection as Record<string, unknown>).getText = jest.fn(() => 'selectedWord');
+    (window.chromeUI as ChromeUI).openFindBar(false);
+
+    const findInput = document.querySelector('.markedit-chrome-findbar-input') as HTMLInputElement;
+    expect(findInput.value).toBe('selectedWord');
+
+    (window.chromeUI as ChromeUI).openFindBar(true);
+    const replaceRow = document.querySelector('.markedit-chrome-replace-row') as HTMLElement;
+    expect(replaceRow.classList.contains('markedit-chrome-hidden')).toBe(false);
+    expect((document.querySelector('.markedit-chrome-findbar-input') as HTMLInputElement).value).toBe('selectedWord');
+  });
+
   test('toggleToc renders headings and supports filtering', () => {
     (window.chromeUI as ChromeUI).toggleToc();
 

@@ -121,7 +121,7 @@ export { superMarkdownEngine };
 export { SuperMarkdownEngine, clearSuperSetIncludes } from './formats/markdownSuperSet';
 export { builtInFormats, defaultFormat, builtInParsers, defaultParser } from './formats';
 export { markdownItEngine, markdownItEngineId, markdownItFormat, isMarkdownItAvailable } from './formats/markdownIt';
-export { htmlPreview } from './preview/htmlPreview';
+export { htmlPreview, patchPreviewHtml, resetPreviewDomCache } from './preview/htmlPreview';
 export { framePreview, previewFrame, removePreviewFrame } from './preview/framePreview';
 export {
   registerDiagramPlugin,
@@ -142,6 +142,7 @@ export {
 export type { DiagramPlugin, MathPlugin, DiagramRenderContext, DiagramRendering } from './plugins/registry';
 export { clearDiagramCache, renderDiagramSources, RendererUnavailableError } from './plugins/strategy';
 export { registerBuiltinRendererPlugins } from './plugins/builtin';
+export { renderCodeDocumentHtml } from './plugins/syntaxHighlight';
 export type { SuperMarkdownOptions } from './formats/markdownSuperSet';
 export type { MarkdownFormat, MarkdownRendererEngine, MarkdownRenderOptions, MarkdownSyntaxStandard, PreviewHost, PreviewRenderer };
 

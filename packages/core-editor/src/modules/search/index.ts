@@ -5,17 +5,18 @@ import {
 } from '@codemirror/search';
 
 import { EditorView } from '@codemirror/view';
-import { EditorSelection, SelectionRange } from '@codemirror/state';
+import { EditorSelection, SelectionRange, ChangeDesc } from '@codemirror/state';
 import { SearchQuery, openSearchPanel, closeSearchPanel, setSearchQuery, getSearchQuery } from '@codemirror/search';
 import { isElementVisible, scrollIntoView, scrollSearchMatchToVisible, selectedMainText } from '../selection';
 
-import SearchOptions from './options';
+import SearchOptions, { SearchSelectionRange } from './options';
 import SearchCounterInfo from './counterInfo';
 import rangesFromQuery from './rangesFromQuery';
 import searchOccurrences from './searchOccurrences';
 import hasSelection from '../selection/hasSelection';
 import searchMatchElement from '../selection/searchMatchElement';
 import selectWithRanges from '../selection/selectWithRanges';
+import { expandReplacement, QueryMatch } from './replacement';
 
 // Search operations
 import {
@@ -91,9 +92,42 @@ export function setState(enabled: boolean) {
   clearPreviewSearch();
   storage.isEnabled = false;
   storage.activeEditor = null;
+  storage.selectionScope = undefined;
+}
+
+export function captureSelectionRanges(): SearchSelectionRange[] {
+  const ranges = window.editor.state.selection.ranges;
+  return ranges.filter(range => !range.empty).map(range => ({ from: range.from, to: range.to }));
+}
+
+function activeSelectionScope(options?: SearchOptions): SearchSelectionRange[] | undefined {
+  if (options?.inSelection !== true) {
+    return undefined;
+  }
+  return storage.selectionScope ?? [];
+}
+
+function mapSelectionScope(changes: ChangeDesc): void {
+  if (storage.selectionScope === undefined) {
+    return;
+  }
+  storage.selectionScope = storage.selectionScope.map(({ from, to }) => ({
+    from: changes.mapPos(from, -1),
+    to: changes.mapPos(to, 1),
+  }));
 }
 
 export function updateQuery(options: SearchOptions) {
+  if (options.inSelection === true) {
+    if (options.selectionRanges !== undefined) {
+      storage.selectionScope = options.selectionRanges;
+    } else if (storage.selectionScope === undefined) {
+      storage.selectionScope = captureSelectionRanges();
+    }
+  } else {
+    storage.selectionScope = undefined;
+  }
+
   storage.options = options;
   setState(true);
   performPreviewSearch(options);
@@ -111,7 +145,7 @@ export function updateQuery(options: SearchOptions) {
   };
 
   // Get ranges and refocus if needed
-  const ranges = rangesFromQuery(query);
+  const ranges = getScopedQueryRanges(query);
   if (!options.refocus) {
     return;
   }
@@ -126,7 +160,7 @@ export function updateQuery(options: SearchOptions) {
 
   if (ranges.length > 0) {
     // Follow the caret: the first match at or after it, wrapping to the first match.
-    const target = firstQueryMatch(query, editor, selection.from) ?? ranges[0];
+    const target = ranges.find(range => range.from >= selection.from) ?? ranges[0];
     const range = EditorSelection.range(target.from, target.to);
     reselect(range);
     scrollIntoView(range, 'center');
@@ -134,7 +168,7 @@ export function updateQuery(options: SearchOptions) {
   }
 
   // Cancel selection when nothing was found
-  if (!storage.hasSelection) {
+  if (!storage.hasSelection && options.inSelection !== true) {
     reselect(EditorSelection.cursor(selection.to));
   }
 }
@@ -158,27 +192,27 @@ export function replaceNext() {
     return;
   }
 
-  const selection = editor.state.selection.main;
-  let match = firstQueryMatch(query, editor, selection.from);
-  if (!selection.empty) {
-    // Replace the selected match when it is exactly one; otherwise fall through to the
-    // first match at or after the cursor, like VS Code.
-    const cursor = query.getCursor(editor.state, selection.from, selection.to);
-    const selected = cursor.next();
-    if (selected.done !== true && selected.value.from === selection.from && selected.value.to === selection.to) {
-      match = selected.value;
-    }
-  }
-  if (match === undefined) {
+  const matches = getScopedQueryMatches(query);
+  if (matches.length === 0) {
     return;
   }
 
-  const replacement = expandReplacement(query, match);
+  const selection = editor.state.selection.main;
+  let match = matches.find(m => m.from === selection.from && m.to === selection.to);
+  if (match === undefined) {
+    match = matches.find(m => m.from >= selection.from) ?? matches[0];
+  }
+
+  const matchedText = editor.state.sliceDoc(match.from, match.to);
+  const replacement = expandReplacement(query, match, matchedText, storage.options?.preserveCase);
   const changes = editor.state.changes({ from: match.from, to: match.to, insert: replacement });
-  const next = firstQueryMatch(query, editor, match.to);
-  const selectionAfter = next === undefined
+  mapSelectionScope(changes);
+
+  const nextCandidate = matches.find(m => m.from >= match.to && (m.from !== match.from || m.to !== match.to))
+    ?? matches.find(m => m.from !== match.from || m.to !== match.to);
+  const selectionAfter = nextCandidate === undefined
     ? EditorSelection.cursor(changes.mapPos(match.from + replacement.length))
-    : EditorSelection.range(changes.mapPos(next.from), changes.mapPos(next.to));
+    : EditorSelection.range(changes.mapPos(nextCandidate.from), changes.mapPos(nextCandidate.to));
 
   editor.dispatch({
     changes,
@@ -187,10 +221,15 @@ export function replaceNext() {
     userEvent: 'input.replace',
   });
   scrollSearchMatchToVisible();
+  setPreviewSearchMatchIndex();
 }
 
 export function replaceAll() {
-  performReplaceAll();
+  if (storage.options?.inSelection === true) {
+    performOperation(SearchOperation.replaceAllInSelection);
+    return;
+  }
+  performReplaceAll(storage.options?.preserveCase);
   scrollSearchMatchToVisible();
 }
 
@@ -258,11 +297,15 @@ export function performOperation(operation: SearchOperation) {
       performSelectAllInSelection(options);
       break;
     case SearchOperation.replaceAll:
-      performReplaceAll();
+      performReplaceAll(options.preserveCase);
       break;
-    case SearchOperation.replaceAllInSelection:
-      performReplaceAllInSelection(options);
+    case SearchOperation.replaceAllInSelection: {
+      const changeSet = performReplaceAllInSelection(options, storage.selectionScope);
+      if (changeSet !== undefined) {
+        mapSelectionScope(changeSet);
+      }
       break;
+    }
   }
 
   scrollSearchMatchToVisible();
@@ -298,7 +341,7 @@ function navigateToMatch(term: string, direction: 'forward' | 'backward') {
     return false;
   }
 
-  const ranges = rangesFromQuery(query);
+  const ranges = getScopedQueryRanges(query);
   if (ranges.length === 0) {
     return false;
   }
@@ -324,63 +367,51 @@ function navigateToMatch(term: string, direction: 'forward' | 'backward') {
   return true;
 }
 
-interface QueryMatch {
-  from: number;
-  to: number;
-  match?: RegExpExecArray;
+function getScopedQueryMatches(query: SearchQuery): QueryMatch[] {
+  if (!query.valid) {
+    return [];
+  }
+
+  const editor = window.editor;
+  const scope = activeSelectionScope(storage.options);
+  if (scope === undefined) {
+    const matches: QueryMatch[] = [];
+    const cursor = query.getCursor(editor.state);
+    for (let next = cursor.next(); next.done !== true; next = cursor.next()) {
+      matches.push(next.value as QueryMatch);
+    }
+    return matches;
+  }
+
+  const matches: QueryMatch[] = [];
+  const seen = new Set<string>();
+  for (const range of scope) {
+    if (range.to <= range.from) {
+      continue;
+    }
+    const cursor = query.getCursor(editor.state, range.from, range.to);
+    for (let next = cursor.next(); next.done !== true; next = cursor.next()) {
+      const m = next.value as QueryMatch;
+      const key = `${m.from}:${m.to}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        matches.push(m);
+      }
+    }
+  }
+  return matches.sort((a, b) => a.from - b.from);
 }
 
-/** VS Code-style replacement: `$1`, `$&`, `$$`, and `\n`/`\t` in regular expression mode. */
-function expandReplacement(query: SearchQuery, result: QueryMatch): string {
-  let replacement = query.replace;
-  if (!query.literal) {
-    replacement = replacement.replace(/\\([nrt\\])/g, (_match, character: string) => {
-      if (character === 'n') {
-        return '\n';
-      }
-      if (character === 'r') {
-        return '\r';
-      }
-      if (character === 't') {
-        return '\t';
-      }
-      return '\\';
-    });
+function getScopedQueryRanges(query: SearchQuery): SelectionRange[] {
+  const scope = activeSelectionScope(storage.options);
+  if (scope === undefined) {
+    return rangesFromQuery(query);
   }
-  if (!query.regexp) {
-    return replacement;
-  }
-  return replacement.replace(/\$([$&]|\d+)/g, (whole, group: string) => {
-    if (group === '&') {
-      return result.match?.[0] ?? whole;
-    }
-    if (group === '$') {
-      return '$';
-    }
-    for (let length = group.length; length > 0; length -= 1) {
-      const index = Number(group.slice(0, length));
-      if (index > 0 && index < (result.match?.length ?? 0)) {
-        return (result.match?.[index] ?? '') + group.slice(length);
-      }
-    }
-    return whole;
-  });
-}
-
-function firstQueryMatch(query: SearchQuery, editor: EditorView, position: number): QueryMatch | undefined {
-  const forward = query.getCursor(editor.state, position);
-  const first = forward.next();
-  if (first.done !== true) {
-    return first.value;
-  }
-  // Wrap around to the beginning of the document.
-  const wrapped = query.getCursor(editor.state, 0, position);
-  const firstWrapped = wrapped.next();
-  return firstWrapped.done === true ? undefined : firstWrapped.value;
+  return getScopedQueryMatches(query).map(m => EditorSelection.range(m.from, m.to));
 }
 
 function getQueryRanges(query?: SearchQuery) {
-  return rangesFromQuery(query ?? getSearchQuery(window.editor.state));
+  return getScopedQueryRanges(query ?? getSearchQuery(window.editor.state));
 }
 
 function currentMatchIndex() {
@@ -396,6 +427,7 @@ const storage: {
   activeEditor: EditorView | null;
   hasSelection: boolean;
   options: SearchOptions | undefined;
+  selectionScope: SearchSelectionRange[] | undefined;
   normalizerProperties: WeakMap<SearchCursor, Normalizer>;
   customNormalizers: Normalizer[] | undefined;
 } = {
@@ -403,6 +435,7 @@ const storage: {
   activeEditor: null,
   hasSelection: false,
   options: undefined,
+  selectionScope: undefined,
   normalizerProperties: new WeakMap<SearchCursor, Normalizer>(),
   customNormalizers: undefined,
 };

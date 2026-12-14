@@ -124,4 +124,29 @@ describe('Find navigation', () => {
     search.findNext('one');
     expect(search.searchCounterInfo()).toEqual({ numberOfItems: 3, currentIndex: 0 });
   });
+
+  test('scopes navigation and counter to selectionRanges when inSelection is active', () => {
+    editor.setUp('one two one two one');
+    search.updateQuery({
+      ...base,
+      search: 'one',
+      literal: true,
+      regexp: false,
+      inSelection: true,
+      selectionRanges: [{ from: 4, to: 19 }],
+    });
+
+    expect(search.searchCounterInfo().numberOfItems).toBe(2);
+    expect(search.findNext('one')).toBe(true);
+    expect(selectedFrom()).toBe(8);
+    expect(search.searchCounterInfo()).toEqual({ numberOfItems: 2, currentIndex: 0 });
+
+    expect(search.findNext('one')).toBe(true);
+    expect(selectedFrom()).toBe(16);
+    expect(search.searchCounterInfo()).toEqual({ numberOfItems: 2, currentIndex: 1 });
+
+    // Wraps within the captured selection rather than jumping to index 0 outside the scope.
+    expect(search.findNext('one')).toBe(true);
+    expect(selectedFrom()).toBe(8);
+  });
 });

@@ -3,6 +3,7 @@ pub mod clipboard_image;
 pub mod diagnostics;
 pub mod diagrams;
 pub mod document;
+pub mod drag_drop;
 pub mod extensions;
 pub mod git;
 pub mod licenses;
@@ -193,12 +194,7 @@ async fn save_document_content(
             .trim_start_matches('.');
         let ext = if ext.is_empty() { "md" } else { ext };
         // Parent the dialog to the window so it is modal and the editor cannot change underneath it.
-        rfd::FileDialog::new()
-            .set_parent(&window)
-            .add_filter(
-                "Markdown & TextPack",
-                &["md", "markdown", "mdown", "mkd", "txt", "textpack"],
-            )
+        crate::document::add_document_file_filters(rfd::FileDialog::new().set_parent(&window), false)
             .set_file_name(format!("Untitled.{ext}"))
             .save_file()
     } else {
@@ -1029,8 +1025,7 @@ async fn git_is_repo(folder: String) -> Result<bool, String> {
 
 #[tauri::command]
 async fn pick_file() -> Result<Option<String>, String> {
-    Ok(rfd::FileDialog::new()
-        .add_filter("Markdown", &["md", "markdown", "mdown", "mkd", "txt"])
+    Ok(crate::document::add_document_file_filters(rfd::FileDialog::new(), true)
         .pick_file()
         .map(|p| p.to_string_lossy().into_owned()))
 }
@@ -1038,6 +1033,9 @@ async fn pick_file() -> Result<Option<String>, String> {
 #[tauri::command]
 async fn open_document(window: WebviewWindow, app: AppHandle, path: String) -> Result<(), String> {
     let path = std::path::PathBuf::from(path);
+    if !crate::document::is_supported_document_path(&path) {
+        return Err(format!("Unsupported file type: {}", path.display()));
+    }
     let label = window.label().to_string();
     let doc_mgr = app.state::<DocumentManager>();
 
@@ -1380,6 +1378,7 @@ pub fn create_editor_window<R: Runtime>(
         .build()?;
     fit_window_to_screen(&window, false);
     let _ = window.show();
+    drag_drop::ensure_registered(&window);
     let _ = window.set_focus();
     persist_last_session(app, None);
     Ok(window)
@@ -1417,6 +1416,11 @@ pub fn run() {
     let init_script = build_bootstrap_script();
 
     tauri::Builder::default()
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                drag_drop::ensure_registered_webview(webview);
+            }
+        })
         // Must be the first plugin. Launching the app again (e.g. double-clicking a document in
         // Explorer while it runs) hands the files to this process instead of starting a second
         // one that would share the backup and session files.
@@ -1738,31 +1742,21 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             // Files dropped from Finder or Explorer open exactly like a double-click. Folders
-            // open in the sidebar of the window they were dropped on. `dragDropEnabled`
-            // defaults to true, so the webview never receives HTML5 drop events itself.
-            if let WindowEvent::DragDrop(drag) = event {
+            // open in the sidebar of the window they were dropped on.
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
                 let app = window.app_handle().clone();
                 let label = window.label().to_string();
-                match drag {
-                    DragDropEvent::Drop { paths, .. } => {
-                        crate::diagnostics::log(&format!("drag drop {paths:?} on {label}"));
-                        let _ = window.set_focus();
-                        for path in paths {
-                            if path.is_dir() {
-                                let path_json = serde_json::to_string(&path.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|_| "null".to_string());
-                                if let Some(webview) = app.get_webview_window(&label) {
-                                    let _ = webview.eval(&format!("window.__markeditOpenFolder?.({path_json});"));
-                                }
-                            } else {
-                                menu::open_document_path_from(&app, path.clone(), Some(&label));
-                            }
-                        }
-                    }
-                    _ => {}
+                drag_drop::handle_dropped_paths(&app, &label, paths.clone());
+            }
+            if matches!(event, WindowEvent::Focused(true) | WindowEvent::Resized(_)) {
+                if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
+                    drag_drop::ensure_registered(&webview);
                 }
             }
             if let WindowEvent::Destroyed = event {
+                if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
+                    drag_drop::revoke_for_window(&webview);
+                }
                 persist_last_session(window.app_handle(), Some(window.label()));
             }
             if let WindowEvent::CloseRequested { api, .. } = event {

@@ -4,7 +4,7 @@ import type { WebModuleSelection } from '../bridge/web/selection';
 import type { WebModuleSearch } from '../bridge/web/search';
 import type { WebModuleTableOfContents } from '../bridge/web/toc';
 
-import { createFindBar, FindBarApi } from './findBar';
+import { createFindBar, FindBarApi, FindBarSessionState } from './findBar';
 import { createTocPopover } from './tocPopover';
 import { createStatisticsPopover } from './statisticsPopover';
 import { createGotoLinePrompt } from './gotoLine';
@@ -90,8 +90,12 @@ export function initChromeUI(): void {
   let activePanel: HTMLElement | null = null;
   let activeFindBar: FindBarApi | null = null;
   let activeCloseHandler: (() => void) | null = null;
+  let lastFindState: FindBarSessionState | undefined;
 
   const closeActive = () => {
+    if (activeFindBar !== null) {
+      lastFindState = activeFindBar.getStateSnapshot();
+    }
     activeFindBar?.dispose();
     activeFindBar = null;
     activeCloseHandler?.();
@@ -102,12 +106,39 @@ export function initChromeUI(): void {
 
   const chromeUI: ChromeUI = {
     openFindBar(withReplace = false) {
+      const selected = typeof webModules.selection.getText === 'function'
+        ? webModules.selection.getText()
+        : '';
+      const hasSingleLineSelection = selected.length > 0 && !/[\r\n]/.test(selected) && selected.length <= 200;
+      const hasMultiLineSelection = selected.includes('\n') || selected.includes('\r');
+
+      if (activeFindBar !== null) {
+        if (withReplace) {
+          activeFindBar.setReplaceVisible(true);
+          if (hasSingleLineSelection) {
+            activeFindBar.seedQuery(selected);
+          }
+          activeFindBar.focus('replace');
+        } else {
+          if (hasSingleLineSelection) {
+            activeFindBar.seedQuery(selected);
+          }
+          activeFindBar.focus('find');
+        }
+        return;
+      }
+
       closeActive();
-      const findBar = createFindBar(withReplace, () => chromeUI.closeFindBar());
+      const initialState: FindBarSessionState = {
+        ...lastFindState,
+        ...(hasSingleLineSelection ? { query: selected, inSelection: false } : {}),
+        ...(hasMultiLineSelection ? { inSelection: true } : {}),
+      };
+      const findBar = createFindBar(withReplace, () => chromeUI.closeFindBar(), initialState);
       activeFindBar = findBar;
       activePanel = findBar.element;
       root.appendChild(activePanel);
-      findBar.focus();
+      findBar.focus('find');
     },
     closeFindBar() {
       closeActive();

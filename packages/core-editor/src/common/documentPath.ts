@@ -6,13 +6,33 @@
  * `document_content` replies and through `__markeditSetDocumentPath__`.
  */
 
+type DocumentPathListener = (path: string | null) => void;
+const documentPathListeners = new Set<DocumentPathListener>();
+
+export function onDocumentPathChange(listener: DocumentPathListener): () => void {
+  documentPathListeners.add(listener);
+  return () => {
+    documentPathListeners.delete(listener);
+  };
+}
+
 export function getDocumentPath(): string | null {
   const value = (window as unknown as { __markeditDocumentPath?: unknown }).__markeditDocumentPath;
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
 export function setDocumentPath(path: string | null): void {
+  const previous = getDocumentPath();
   (window as unknown as { __markeditDocumentPath?: string | null }).__markeditDocumentPath = path;
+  if (previous !== path) {
+    documentPathListeners.forEach(listener => {
+      try {
+        listener(path);
+      } catch (error) {
+        console.error('[MarkEdit] Document path listener failed:', error);
+      }
+    });
+  }
   const invoke = (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__?.invoke;
   if (typeof invoke === 'function' && typeof path === 'string' && path.length > 0) {
     void (async () => {

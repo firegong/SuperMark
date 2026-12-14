@@ -1516,15 +1516,192 @@ export function renderBlocks(lines: SourceLine[], context: SuperContext, tight =
   }
   nestingDepth += 1;
   try {
-    return renderBlocksAtDepth(lines, context, tight);
+    // Only the outermost block sequence may be served from the block cache. Nested lines
+    // (quotes, list items, fenced divs) are already part of their parent block's HTML.
+    const spans = nestingDepth === 1 && !tight && context.blockPlugins.length === 0 ? topLevelBlockSpans(lines) : null;
+    return renderBlocksAtDepth(lines, context, tight, spans);
   } finally {
     nestingDepth -= 1;
   }
 }
 
-function renderBlocksAtDepth(lines: SourceLine[], context: SuperContext, tight: boolean): string {
-  let html = '';
+/** Boundaries of the top-level blocks in a document, indexed by their first line. */
+interface BlockSpanIndex {
+  ends: Map<number, number>;
+}
+
+/**
+ * A conservative top-level block scanner: a block starts on the first non-blank line after a
+ * blank line (or definition) and ends at the next blank line, definition, or the end of the
+ * document. Fences keep their blank lines, so a fenced block is never split in half.
+ * Rendering validates every span against the renderer's own line consumption, so a scanner that
+ * is too greedy only costs a cache miss, never a wrong document.
+ */
+function topLevelBlockSpans(lines: SourceLine[]): BlockSpanIndex {
+  const ends = new Map<number, number>();
+  let start = -1;
+  let fence: { char: string; length: number } | null = null;
+
+  const finish = (end: number) => {
+    if (start !== -1) {
+      ends.set(start, end);
+      start = -1;
+    }
+  };
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const { text, isDefinition } = lines[index];
+    if (start === -1) {
+      if (isBlank(text) || isDefinition === true) {
+        continue;
+      }
+      start = index;
+    }
+
+    if (fence === null) {
+      const opening = /^\s{0,3}(`{3,}|~{3,})/.exec(text);
+      if (opening !== null) {
+        fence = { char: opening[1][0], length: opening[1].length };
+        continue;
+      }
+      if (isBlank(text) || isDefinition === true) {
+        finish(index);
+      }
+      continue;
+    }
+
+    const closing = /^\s{0,3}(`{3,}|~{3,})\s*$/.exec(text);
+    if (closing !== null && closing[1][0] === fence.char && closing[1].length >= fence.length) {
+      fence = null;
+    }
+  }
+
+  finish(lines.length);
+  return { ends };
+}
+
+/** Rendered HTML of top-level blocks that provably do not depend on document-wide counters. */
+interface CachedBlock {
+  html: string;
+  /** Absolute source line of the block start, so reused HTML can re-offset its `data-line`. */
+  line: number;
+}
+
+const blockCache = new Map<string, CachedBlock>();
+const blockCacheLimit = 8_000_000;
+let blockCacheChars = 0;
+let blockCacheHits = 0;
+let blockCacheLookups = 0;
+
+/** Clears memoized block HTML. Only useful for tests and for measuring cold renders. */
+export function resetBlockCache(): void {
+  blockCache.clear();
+  blockCacheChars = 0;
+  blockCacheHits = 0;
+  blockCacheLookups = 0;
+}
+
+/** Cache counters, used by tests and diagnostics: how many lookups were served from memory. */
+export function blockCacheStats(): { hits: number; lookups: number; entries: number } {
+  return { hits: blockCacheHits, lookups: blockCacheLookups, entries: blockCache.size };
+}
+
+function hashBlockText(text: string): string {
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    first = Math.imul(first ^ code, 0x01000193);
+    second = Math.imul(second + code, 0x85ebca6b) ^ (second >>> 13);
+  }
+  return `${(first >>> 0).toString(36)}${(second >>> 0).toString(36)}`;
+}
+
+/** Hashes `lines[start..end]` with `\n` separators without allocating intermediate slices/strings. */
+function hashBlockLines(lines: readonly SourceLine[], start: number, end: number): string {
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let lineIdx = start; lineIdx < end; lineIdx += 1) {
+    if (lineIdx > start) {
+      first = Math.imul(first ^ 10, 0x01000193);
+      second = Math.imul(second + 10, 0x85ebca6b) ^ (second >>> 13);
+    }
+    const text = lines[lineIdx].text;
+    for (let charIdx = 0; charIdx < text.length; charIdx += 1) {
+      const code = text.charCodeAt(charIdx);
+      first = Math.imul(first ^ code, 0x01000193);
+      second = Math.imul(second + code, 0x85ebca6b) ^ (second >>> 13);
+    }
+  }
+  return `${(first >>> 0).toString(36)}${(second >>> 0).toString(36)}`;
+}
+
+/**
+ * Everything outside the block text that a pure block can read: reference definitions, front
+ * matter metadata, footnote ids, and the options that switch rendering modes on.
+ */
+function documentFingerprint(context: SuperContext): string {
+  const parts: string[] = [
+    String(context.execute),
+    String(isGmarkdownGuidelinesEnabled(context)),
+    String(context.options.outputFormat ?? 'html'),
+  ];
+  for (const [key, value] of context.metadata) {
+    parts.push(`m:${key}=${value}`);
+  }
+  for (const [key, value] of context.references) {
+    parts.push(`r:${key}=${value.href}|${value.title}`);
+  }
+  for (const key of context.footnoteDefinitions.keys()) {
+    parts.push(`f:${key}`);
+  }
+  return hashBlockText(parts.join('\u0000'));
+}
+
+/**
+ * Document-wide numbering state. Two renders that reach a block with the same token produce the
+ * same HTML for it, so the token is part of the cache key.
+ */
+function stateToken(context: SuperContext): string {
+  const counters = context.counters;
+  return [
+    counters.fig,
+    counters.tbl,
+    counters.eq,
+    counters.lst,
+    counters.example,
+    context.headings.length,
+    context.labels.size,
+    context.usedIds.size,
+    context.exampleLabels.size,
+    context.footnoteOrder.length,
+    context.duplicateLabels.size,
+  ].join('.');
+}
+
+function dispatchBlock(lines: SourceLine[], index: number, context: SuperContext, tight: boolean): { html: string; consumed: number } {
+  const { text, line } = lines[index];
+  return (tryRenderPreCaptionedTable(lines, index, context)
+    ?? renderCommentBlock(lines, index)
+    ?? renderFencedCode(lines, index, context)
+    ?? renderMathBlock(lines, index, context)
+    ?? renderFencedDiv(lines, index, context)
+    ?? renderHtmlBlock(lines, index)
+    ?? (hrPattern.test(text) ? { html: `<hr ${blockAttributes(line)}>`, consumed: 1 } : null)
+    ?? renderGridTable(lines, index, context)
+    ?? renderPipeTable(lines, index, context)
+    ?? renderBlockquote(lines, index, context)
+    ?? renderList(lines, index, context)
+    ?? renderIndentedCode(lines, index, context)
+    ?? tryBlockPlugins(lines, index, context)
+    ?? renderDefinitionList(lines, index, context)
+    ?? renderParagraph(lines, index, context, tight)) as { html: string; consumed: number };
+}
+
+function renderBlocksAtDepth(lines: SourceLine[], context: SuperContext, tight: boolean, spans: BlockSpanIndex | null): string {
+  const parts: string[] = [];
   let index = 0;
+  const fingerprint = spans === null ? '' : documentFingerprint(context);
 
   while (index < lines.length) {
     const { text, line } = lines[index];
@@ -1536,7 +1713,7 @@ function renderBlocksAtDepth(lines: SourceLine[], context: SuperContext, tight: 
 
     const toc = tocPattern.exec(text);
     if (toc !== null) {
-      html += `<div ${blockAttributes(line, 'msm-toc')}>${placeholderStart}T:${group(toc, 1) ?? '3'}${placeholderEnd}</div>`;
+      parts.push(`<div ${blockAttributes(line, 'msm-toc')}>${placeholderStart}T:${group(toc, 1) ?? '3'}${placeholderEnd}</div>`);
       index += 1;
       continue;
     }
@@ -1544,7 +1721,7 @@ function renderBlocksAtDepth(lines: SourceLine[], context: SuperContext, tight: 
     const include = includePattern.exec(text);
     if (include !== null) {
       // Unresolved include (resolved ones were expanded during pre-processing).
-      html += `<div ${blockAttributes(line, 'msm-include')}>${notice(`@include ${include[1]}: ${lines[index].includeError ?? 'not resolved'}`)}</div>`;
+      parts.push(`<div ${blockAttributes(line, 'msm-include')}>${notice(`@include ${include[1]}: ${lines[index].includeError ?? 'not resolved'}`)}</div>`);
       index += 1;
       continue;
     }
@@ -1552,30 +1729,61 @@ function renderBlocksAtDepth(lines: SourceLine[], context: SuperContext, tight: 
     const heading = atxPattern.exec(text);
     if (heading !== null) {
       const content = (group(heading, 2) ?? '').replace(/(^|[ \t]+)#+[ \t]*$/, '');
-      html += renderHeading(heading[1].length, content, line, context);
+      parts.push(renderHeading(heading[1].length, content, line, context));
       index += 1;
       continue;
     }
 
-    const block = tryRenderPreCaptionedTable(lines, index, context)
-      ?? renderCommentBlock(lines, index)
-      ?? renderFencedCode(lines, index, context)
-      ?? renderMathBlock(lines, index, context)
-      ?? renderFencedDiv(lines, index, context)
-      ?? renderHtmlBlock(lines, index)
-      ?? (hrPattern.test(text) ? { html: `<hr ${blockAttributes(line)}>`, consumed: 1 } : null)
-      ?? renderGridTable(lines, index, context)
-      ?? renderPipeTable(lines, index, context)
-      ?? renderBlockquote(lines, index, context)
-      ?? renderList(lines, index, context)
-      ?? renderIndentedCode(lines, index, context)
-      ?? tryBlockPlugins(lines, index, context)
-      ?? renderDefinitionList(lines, index, context)
-      ?? renderParagraph(lines, index, context, tight);
+    const spanEnd = spans?.ends.get(index);
+    const token = spanEnd === undefined ? '' : stateToken(context);
+    let key: string | null = null;
+    if (spanEnd !== undefined) {
+      key = `${fingerprint}|${token}|${hashBlockLines(lines, index, spanEnd)}`;
+      blockCacheLookups += 1;
+      const cached = blockCache.get(key);
+      if (cached !== undefined) {
+        blockCacheHits += 1;
+        // Refresh insertion order for LRU eviction.
+        blockCache.delete(key);
+        blockCache.set(key, cached);
+        // `data-line` feeds preview/editor scroll syncing. Reused blocks keep the HTML they were
+        // rendered with, so shift the recorded line numbers to the block's new position.
+        const lineDelta = line - cached.line;
+        parts.push(lineDelta === 0
+          ? cached.html
+          : cached.html.replace(/data-line="(\d+)"/g, (_match, value: string) => `data-line="${Number(value) + lineDelta}"`));
+        index = spanEnd;
+        continue;
+      }
+    }
 
-    html += block.html;
-    index += Math.max(1, block.consumed);
+    const block = dispatchBlock(lines, index, context, tight);
+    const consumed = Math.max(1, block.consumed);
+
+    // Cache only blocks the renderer consumed exactly as scanned and which left document-wide
+    // numbering untouched. Footnote references embed their number at render time and diagram
+    // markup embeds process-wide ids, so those blocks stay out of the cache.
+    if (key !== null
+      && consumed === (spanEnd as number) - index
+      && stateToken(context) === token
+      && !block.html.includes('msm-fnref')
+      && !block.html.includes('markedit-diagram')
+      && !context.execute) {
+      blockCacheChars += block.html.length;
+      while (blockCacheChars > blockCacheLimit && blockCache.size > 0) {
+        const oldest = blockCache.entries().next().value;
+        if (oldest === undefined) {
+          break;
+        }
+        blockCache.delete(oldest[0]);
+        blockCacheChars -= oldest[1].html.length;
+      }
+      blockCache.set(key, { html: block.html, line });
+    }
+
+    parts.push(block.html);
+    index += consumed;
   }
 
-  return html;
+  return parts.join('');
 }

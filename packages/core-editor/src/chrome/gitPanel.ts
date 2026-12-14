@@ -1,4 +1,5 @@
 import { createElement } from './utils';
+import { isSupportedDocumentPath } from '../common/documentKind';
 
 interface InvokeFn {
   (cmd: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -170,13 +171,18 @@ export function renderGit(container: HTMLElement): void {
           await showDiff(c.path, false);
         });
       }
-      item.addEventListener('click', () => {
-        void (async () => {
-          const inv = invoke();
-          if (inv === undefined) return;
-          await inv('open_document', { path: `${currentFolderPath()}/${c.path}`.replace(/\\/g, '/') });
-        })();
-      });
+      const fullPath = `${currentFolderPath()}/${c.path}`.replace(/\\/g, '/');
+      if (isSupportedDocumentPath(fullPath)) {
+        item.addEventListener('click', () => {
+          void (async () => {
+            const inv = invoke();
+            if (inv === undefined) return;
+            await inv('open_document', { path: fullPath });
+          })();
+        });
+      } else {
+        item.classList.add('is-unsupported');
+      }
     }
   }
 

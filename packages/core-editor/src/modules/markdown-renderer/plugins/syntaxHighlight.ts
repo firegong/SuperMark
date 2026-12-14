@@ -3,6 +3,7 @@ import { markdownLanguage } from '@codemirror/lang-markdown';
 import type { Parser } from '@lezer/common';
 import { classHighlighter, highlightCode, Highlighter, Tag } from '@lezer/highlight';
 import { escapeHtml } from '../utils';
+import { codeBlockHtml, previewClasses } from '../previewMarkup';
 import { streamLanguage } from '../../../codeLanguages';
 
 /**
@@ -81,4 +82,14 @@ export function highlightWithParser(code: string, lang: string, highlighter = ac
     html += '\n';
   });
   return html;
+}
+
+/**
+ * Renders a non-Markdown text or source-code file using the preview's standard fenced code block
+ * layout (language badge, Copy button, theme syntax colors, or plain text when no parser applies).
+ */
+export function renderCodeDocumentHtml(text: string, lang: string): string {
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const codeHtml = highlightWithParser(normalized, lang) ?? escapeHtml(normalized);
+  return `<div class="${previewClasses.block}" data-line="0">${codeBlockHtml(codeHtml, lang)}</div>`;
 }
