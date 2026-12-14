@@ -2,7 +2,7 @@
 
 **SuperMark**는 macOS용 오픈소스 경량 마크다운 에디터 **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** 를 모티브로, **Tauri v2 (Rust + Microsoft Edge WebView2 / WKWebView)** 를 사용해 macOS와 Windows에서 동작하도록 새로 개발한 크로스플랫폼 마크다운 에디터입니다.
 
-SuperMark는 **SuperMark Format** — MultiMarkdown 6, Pandoc, markdown-it, Obsidian의 장점을 모은 통합 마크다운 방언 — 을 시험하고 선보이기 위해 만들어졌습니다. 전체 사양은 [SuperMark Format 저장소](https://github.com/firegong/Markdown-Super-Set-Format)를 참조하세요.
+SuperMark는 **SuperMark Format** — MultiMarkdown 6, Pandoc, markdown-it, Obsidian의 장점을 모은 통합 마크다운 세트 — 을 시험하고 선보이기 위해 만들어졌습니다. 전체 사양은 [SuperMark Format 저장소](https://github.com/firegong/Markdown-Super-Set-Format)를 참조하세요.
 
 ---
 
