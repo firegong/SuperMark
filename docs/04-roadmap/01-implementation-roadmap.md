@@ -1,9 +1,9 @@
 # Implementation Roadmap
 
 - **Document ID**: `PLAN-001`
-- **Date**: 2026-11-08 (initial), 2026-11-21 (v2.0), 2026-12-14 (v2.2 Phase 5 & 6 implementation update)
-- **Status**: v2.2 — Phases 1–4 and Phase 6 completed; Phase 5 implementation items completed except real Windows hardware validation & multi-version live updater test
-- **Related Documents**: `REQ-002` Requirements (implementation status), `ARCH-002` Bridge Specification (method status), `PERF-001` Large Document Rendering Performance (`docs/04-roadmap/02-large-document-rendering-performance.md`)
+- **Date**: 2026-11-08 (initial), 2026-11-21 (v2.0), 2026-12-14 (v2.2 Phase 5 & 6), 2026-12-15 (v2.3 v0.5.0 release & v0.6.0/v0.7.0 roadmap)
+- **Status**: v2.3 — Phases 1–4 and Phase 6 completed (`v0.5.0` released); Phase 5 implementation items completed except real Windows hardware validation & multi-version live updater test; Phases 8–9 added for `v0.6.0` / `v0.7.0` benchmarked features
+- **Related Documents**: `REQ-002` Requirements (implementation status), `ARCH-002` Bridge Specification (method status), `DES-004` Writing Productivity, Workspace UX & PKM (`docs/03-design/04-writing-productivity-and-pkm-design.md`), `PERF-001` Large Document Rendering Performance (`docs/04-roadmap/02-large-document-rendering-performance.md`)
 
 Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 
@@ -20,6 +20,8 @@ Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 | Phase 5 | 2026-12-14 | Data Integrity, OS Secret Storage, Bundle Sizing (Real Windows & live updater tests remain) | Partially Completed (P0) |
 | Phase 6 | 2026-12-14 | Status Bar, Extension APIs, TextBundle UX, Retention Caps, `ts-gyb` Rust Codegen | Completed (P1) |
 | Phase 7 | Later | SuperMark Format Advanced Features, Word Suggestions, Performance Phases 3–4 | Planned (P2) |
+| Phase 8 | `v0.6.0` Target | Writing Productivity & Workspace UX (Quick Open, Command Palette, Slash/Selection UX, Table Editor, Tabs) | Planned (P1–P2) |
+| Phase 9 | `v0.7.0` Target | PKM (Backlinks / `#tag` Index), One-Click Pandoc Publishing, Templates & Slides | Planned (P2) |
 
 ---
 
@@ -90,9 +92,29 @@ Status legend: `[~]` Partially Completed · `[ ]` Not Started
 | M7.1 | `[~]` | SuperMark Format execution chunks (§13) | FR-05.3 | L | Parser/renderer hook (`codeInfo.run && context.execute`, `codeRunner`) exists in `blocks.ts`, currently showing fallback notice. **Remaining**: security review and sandboxed interpreter execution + timeout settings. |
 | M7.2 | `[ ]` | Chunk result caching `.cache/<label>` (§13.5, §14.4) | FR-05.3 | M | Depends on `M7.1`. |
 | M7.3 | `[ ]` | Diagram `format: png` support (§14.2) | FR-05.3 | S–M | Diagrams currently render to inline SVG/image via SVG pipeline or clipboard PNG conversion. |
-| M7.4 | `[~]` | Note embeds `![[note]]` | FR-05.3 | M | Image embeds (`![[img.png]]`) render inline in `inline.ts`; note transclusion (`![[note]]`) currently renders as a link and needs `includeLoader` integration. |
+| M7.4 | `[~]` | Note embeds `![[note]]` | FR-05.3 | M | Image embeds (`![[img.png]]`) render inline in `inline.ts`; note transclusion (`![[note]]`, `![[note#heading]]`) currently renders as a link and needs `includeLoader` integration with cycle guards (pairs with `M9.1`). |
 | M7.5 | `[~]` | Word suggestions and completions while typing | REQ-002 §3 | M–L | Link, heading, and footnote completion exists (`modules/completion/index.ts`), but general word/text completion while typing is not implemented. |
 | M7.6 | `[~]` | Large document performance & startup benchmarks | NFR-02, NFR-03 | M–L | Block cache & DOM patching (`PERF-001` Phases 1–2) implemented. **Remaining**: 300ms cold-start / 10MB automated benchmarks, plus `PERF-001` Phase 3 (viewport virtualization) & Phase 4 (optional Rust parser). |
+
+### Phase 8 (`v0.6.0` Target): Writing Productivity & Workspace UX
+
+Benchmarked against VS Code, Typora, Notion/MarkText, and Obsidian (`2026-12-15` survey) — focused on keyboard velocity and everyday editing ergonomics without bloating core startup.
+
+| ID | Status | Task | Basis | Scale | Planned Scope & Touchpoints |
+| --- | :---: | --- | --- | :---: | --- |
+| M8.1 | `[ ]` | Quick Open (`Ctrl/Cmd+P`) & Command Palette (`Ctrl/Cmd+Shift+P`) | VS Code / Obsidian | M | Fuzzy file switcher over workspace files (`sidebar.ts` tree / flat Rust index) with `@` heading jump, plus unified command runner exposing menu actions (`menu/mod.rs`), modal actions, and live shortcut badges (`keybindings.ts`) via `chrome/commandPalette.ts`. |
+| M8.2 | `[ ]` | Slash Commands (`/`) & Selection Formatting Toolbar | Notion / MarkText | S–M | `@codemirror/autocomplete` trigger on line-start/whitespace `/` for headings, callouts, Mermaid/PlantUML/D2/Graphviz, math, tables, `TabSet`, and SuperMark captions (`modules/completion/slashCommands.ts`); optional floating inline toolbar on selection (`chrome/selectionToolbar.ts`). |
+| M8.3 | `[ ]` | Visual Table Editor & Excel/CSV Paste Conversion | Typora / Obsidian | M | In-table `Tab`/`Shift+Tab`/`Enter` cell navigation and column-width alignment (`modules/commands/tableCommands.ts`), contextual table toolbar (add/delete row/col, align), and HTML `<table>` / TSV clipboard-to-Markdown-table paste conversion (`modules/input/pasteTable.ts`, Shift-paste keeps plain text). |
+| M8.4 | `[ ]` | Document Tabs & Session Restoration | VS Code / Obsidian | M–L | Top tab bar (`chrome/documentTabs.ts`) preserving per-tab CodeMirror `EditorState` (cursor, scroll, undo history, dirty state) synced with `DocumentManager` (`src-tauri/src/document/mod.rs`), `Ctrl/Cmd+Tab` MRU switch, `Ctrl/Cmd+W`, and `Ctrl/Cmd+Shift+T` reopen closed tab. |
+| M8.5 | `[ ]` | YAML Frontmatter Properties Card & Reading Time / Goal | Obsidian / iA Writer | S | Collapsible Frontmatter properties form (`title`, `author`, `date`, `tags`, `syntax`) synced with `modules/frontMatter`, plus reading time (`~N min read`) and optional word-count target progress in `chrome/statusBar.ts`. |
+
+### Phase 9 (`v0.7.0` Target): Knowledge Connection, Publishing & Templates
+
+| ID | Status | Task | Basis | Scale | Planned Scope & Touchpoints |
+| --- | :---: | --- | --- | :---: | --- |
+| M9.1 | `[ ]` | Backlinks Panel & `#tag` Workspace Index | Obsidian / Deepdwn / Bear | M | Lightweight background indexer in `src-tauri/src/search.rs` scanning `[[wikilink]]`, `[...](*.md)`, and `#tags` (including YAML `tags`) across the open folder; sidebar panel (`sidebar.ts`) showing incoming backlinks with context snippets, unlinked mentions, and tag filtering (integrates with `M7.4`). |
+| M9.2 | `[ ]` | One-Click Pandoc Export (`DOCX`, `EPUB`, `HWPX`, Standalone HTML) | Typora / Zettlr | M | Auto-detect local `pandoc` binary (`diagrams` resolver pattern) beyond CLI copy (`menu/mod.rs` `build_pandoc_command`); preprocess Mermaid/PlantUML/D2/Graphviz blocks into rendered SVG/PNG and expand SuperMark captions/callouts before running `pandoc` via `File > Export`. |
+| M9.3 | `[ ]` | Document Templates & Presentation Slide Preview | Obsidian / HackMD | M | Template folder loader (`{{date}}`, `{{title}}` variable substitution) for new documents, plus optional `---` / heading-based Slide Preview mode for technical presentations. |
 
 ### Verification Backlog & Automated Test Baseline (2026-12-14)
 
