@@ -14,6 +14,7 @@ pub mod settings;
 pub mod search;
 pub mod updates;
 
+use base64::Engine as _;
 use bridge::{dispatch_bridge_message, BridgeMessage, WebBridge};
 use document::DocumentManager;
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
@@ -102,6 +103,103 @@ async fn show_alert(params: &Value) -> i64 {
     alert_result_index(&result)
 }
 
+async fn show_open_panel(window: &WebviewWindow, params: &Value) -> Option<Vec<String>> {
+    let options = params.get("options").unwrap_or(params);
+    let title = options
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let selection_type = options
+        .get("selectionType")
+        .and_then(Value::as_str)
+        .unwrap_or("files");
+    let allows_multiple = options
+        .get("allowsMultipleSelection")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let mut dialog = rfd::AsyncFileDialog::new().set_parent(window);
+    if let Some(title) = title {
+        dialog = dialog.set_title(title);
+    }
+
+    if selection_type == "directories" {
+        if allows_multiple {
+            dialog.pick_folders().await.map(|handles| {
+                handles
+                    .into_iter()
+                    .map(|h| h.path().to_string_lossy().into_owned())
+                    .collect()
+            })
+        } else {
+            dialog
+                .pick_folder()
+                .await
+                .map(|h| vec![h.path().to_string_lossy().into_owned()])
+        }
+    } else if allows_multiple {
+        dialog.pick_files().await.map(|handles| {
+            handles
+                .into_iter()
+                .map(|h| h.path().to_string_lossy().into_owned())
+                .collect()
+        })
+    } else {
+        dialog
+            .pick_file()
+            .await
+            .map(|h| vec![h.path().to_string_lossy().into_owned()])
+    }
+}
+
+async fn show_save_panel(window: &WebviewWindow, params: &Value) -> bool {
+    let options = params.get("options").unwrap_or(params);
+    let mut dialog = rfd::AsyncFileDialog::new().set_parent(window);
+    if let Some(file_name) = options
+        .get("fileName")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        dialog = dialog.set_file_name(file_name);
+    }
+
+    let Some(handle) = dialog.save_file().await else {
+        return false;
+    };
+    let path = handle.path();
+
+    let bytes = if let Some(text) = options.get("string").and_then(Value::as_str) {
+        text.as_bytes().to_vec()
+    } else if let Some(b64) = options.get("data").and_then(Value::as_str) {
+        match base64::engine::general_purpose::STANDARD.decode(b64.trim()) {
+            Ok(decoded) => decoded,
+            Err(_) => return false,
+        }
+    } else {
+        Vec::new()
+    };
+
+    std::fs::write(path, bytes).is_ok()
+}
+
+fn play_system_beep() {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBeep, MB_OK};
+        let _ = MessageBeep(MB_OK);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("osascript")
+            .args(["-e", "beep"])
+            .spawn();
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        eprint!("\x07");
+    }
+}
+
 /// A link clicked in the preview.
 #[tauri::command]
 async fn open_link(window: WebviewWindow, href: String) -> Result<(), String> {
@@ -135,6 +233,30 @@ async fn handle_bridge_message(
     if message.module_name == "api" && message.method_name == "showAlert" {
         let params = serde_json::from_str::<Value>(&message.parameters).unwrap_or(Value::Null);
         return Ok(json!(show_alert(&params).await));
+    }
+
+    if message.module_name == "api" && message.method_name == "showOpenPanel" {
+        let params = serde_json::from_str::<Value>(&message.parameters).unwrap_or(Value::Null);
+        return Ok(json!(show_open_panel(&window, &params).await));
+    }
+
+    if message.module_name == "api" && message.method_name == "showSavePanel" {
+        let params = serde_json::from_str::<Value>(&message.parameters).unwrap_or(Value::Null);
+        return Ok(json!(show_save_panel(&window, &params).await));
+    }
+
+    if message.module_name == "api" && message.method_name == "terminateApp" {
+        window.app_handle().exit(0);
+        return Ok(Value::Null);
+    }
+
+    if message.module_name == "api" && message.method_name == "relaunchApp" {
+        window.app_handle().restart();
+    }
+
+    if message.module_name == "api" && message.method_name == "playSystemBeep" {
+        play_system_beep();
+        return Ok(Value::Null);
     }
 
     let (response, followup_js) = dispatch_bridge_message(&label, &message, &doc_mgr)?;
@@ -194,7 +316,7 @@ async fn save_document_content(
             .trim_start_matches('.');
         let ext = if ext.is_empty() { "md" } else { ext };
         // Parent the dialog to the window so it is modal and the editor cannot change underneath it.
-        crate::document::add_document_file_filters(rfd::FileDialog::new().set_parent(&window), false)
+        crate::document::add_document_file_filters(rfd::FileDialog::new().set_parent(&window), true)
             .set_file_name(format!("Untitled.{ext}"))
             .save_file()
     } else {
@@ -224,9 +346,13 @@ async fn save_document_content(
         formatted_text.push('\n');
     }
 
-    let new_title = doc_mgr.with_session(&label, |s| {
+    let (new_title, encoding, line_endings) = doc_mgr.with_session(&label, |s| {
         s.save_as(&path, &formatted_text)?;
-        Ok::<String, String>(s.display_title())
+        Ok::<(String, String, &'static str), String>((
+            s.display_title(),
+            s.display_encoding(),
+            s.line_ending_label(),
+        ))
     })?;
 
     let _ = doc_mgr.versions().record_version(&path, &formatted_text);
@@ -243,8 +369,9 @@ async fn save_document_content(
     // save was in progress must keep the document dirty so closing still prompts.
     let saved_json = serde_json::to_string(&saved_editor_text).unwrap_or_else(|_| "null".to_string());
     let _ = window.eval(&format!(
-        "(function() {{ const saved = {saved_json}; const current = window.webModules?.core?.getEditorText?.(); if (current === undefined || current === saved) {{ {} }} }})();",
-        WebBridge::mark_content_clean()
+        "(function() {{ const saved = {saved_json}; const current = window.webModules?.core?.getEditorText?.(); if (current === undefined || current === saved) {{ {} }} {} }})();",
+        WebBridge::mark_content_clean(),
+        WebBridge::document_meta_changed(&encoding, line_endings)
     ));
     Ok(true)
 }
@@ -1202,10 +1329,71 @@ async fn watch_preview_assets(app: AppHandle, paths: Vec<String>) -> Result<(), 
 #[tauri::command]
 async fn document_content(window: WebviewWindow, doc_mgr: State<'_, DocumentManager>) -> Result<Value, String> {
     let label = window.label().to_string();
-    let (text, file_path) = doc_mgr.with_session(&label, |s| (s.content_cache.clone(), s.file_path.clone()));
+    let (text, file_path, encoding, line_endings) = doc_mgr.with_session(&label, |s| {
+        (
+            s.content_cache.clone(),
+            s.file_path.clone(),
+            s.display_encoding(),
+            s.line_ending_label(),
+        )
+    });
     Ok(serde_json::json!({
         "text": text,
         "filePath": file_path.map(|p| p.to_string_lossy().into_owned()),
+        "encoding": encoding,
+        "lineEndings": line_endings,
+    }))
+}
+
+#[tauri::command]
+async fn document_meta(window: WebviewWindow, doc_mgr: State<'_, DocumentManager>) -> Result<Value, String> {
+    let label = window.label().to_string();
+    let (encoding, line_endings) =
+        doc_mgr.with_session(&label, |s| (s.display_encoding(), s.line_ending_label()));
+    Ok(serde_json::json!({
+        "encoding": encoding,
+        "lineEndings": line_endings,
+    }))
+}
+
+#[tauri::command]
+async fn set_document_line_endings(
+    window: WebviewWindow,
+    doc_mgr: State<'_, DocumentManager>,
+    line_endings: String,
+) -> Result<Value, String> {
+    let label = window.label().to_string();
+    let next = match line_endings.trim().to_ascii_uppercase().as_str() {
+        "CRLF" | "\r\n" => crate::document::LineEndings::CRLF,
+        "LF" | "\n" => crate::document::LineEndings::LF,
+        "CR" | "\r" => crate::document::LineEndings::CR,
+        other => return Err(format!("Unsupported line endings: {other}")),
+    };
+    let (encoding, line_ending_label) = doc_mgr.with_session(&label, |s| {
+        s.line_endings = next;
+        (s.display_encoding(), s.line_ending_label())
+    });
+    menu::refresh_app_menu(window.app_handle());
+    Ok(serde_json::json!({
+        "encoding": encoding,
+        "lineEndings": line_ending_label,
+    }))
+}
+
+#[tauri::command]
+async fn external_change_diff(window: WebviewWindow, doc_mgr: State<'_, DocumentManager>) -> Result<Value, String> {
+    let label = window.label().to_string();
+    let (base, file_path) = doc_mgr.with_session(&label, |s| (s.content_cache.clone(), s.file_path.clone()));
+    let Some(path) = file_path else {
+        return Err("No file path".to_string());
+    };
+    let raw_disk = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let normalized_disk = raw_disk.replace("\r\n", "\n").replace('\r', "\n");
+    let disk = normalized_disk.strip_prefix('\u{feff}').unwrap_or(&normalized_disk);
+    Ok(serde_json::json!({
+        "base": base,
+        "disk": disk,
+        "filePath": path.to_string_lossy().into_owned(),
     }))
 }
 
@@ -1216,15 +1404,19 @@ async fn reload_document_from_disk(window: WebviewWindow, doc_mgr: State<'_, Doc
     let Some(path) = path else {
         return Err("No file path".to_string());
     };
-    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
-    doc_mgr.with_session(&label, |s| {
-        s.content_cache = normalized.clone();
-        s.is_dirty = false;
-    });
+    let (normalized, encoding, line_endings) = doc_mgr.with_session(&label, |s| {
+        let text = s.load_from_path(&path)?;
+        Ok::<(String, String, &'static str), String>((
+            text,
+            s.display_encoding(),
+            s.line_ending_label(),
+        ))
+    })?;
     Ok(serde_json::json!({
         "text": normalized,
         "filePath": path.to_string_lossy().into_owned(),
+        "encoding": encoding,
+        "lineEndings": line_endings,
     }))
 }
 
@@ -1535,6 +1727,22 @@ pub fn run() {
                 // Ignore changes that match what we last saved (our own writes). The cache is
                 // newline-normalized and has no BOM, while the file uses the document's line
                 // endings (CRLF by default), so compare normalized text.
+                if !path.exists() {
+                    if let Some(w) = &watcher {
+                        if w.is_ignored(&path) {
+                            return;
+                        }
+                    }
+                    if let Some(window) = app.get_webview_window(&label) {
+                        let path_json = serde_json::to_string(&path.to_string_lossy().into_owned())
+                            .unwrap_or_else(|_| "null".to_string());
+                        let _ = window.eval(&format!(
+                            "window.__markeditExternalFileMissing?.({path_json});"
+                        ));
+                    }
+                    return;
+                }
+
                 let cached = doc_mgr.with_session(&label, |s| s.content_cache.clone());
                 if let Ok(disk) = std::fs::read_to_string(&path) {
                     if same_document_text(&disk, &cached) {
@@ -1798,6 +2006,9 @@ pub fn run() {
             diagram_render_local,
             view_state_changed,
             document_content,
+            document_meta,
+            set_document_line_endings,
+            external_change_diff,
             reload_document_from_disk,
             open_document,
             pick_folder,

@@ -359,6 +359,10 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
                 .build(app)?,
         )
         .item(
+            &MenuItemBuilder::with_id("file.open_textbundle", "Open TextBundle...")
+                .build(app)?,
+        )
+        .item(
             &CheckMenuItemBuilder::with_id(
                 "file.autosave",
                 "Auto Save",
@@ -1311,6 +1315,26 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         return;
     }
 
+    if menu_id == "file.open_textbundle" {
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title("Open TextBundle Folder")
+            .pick_folder()
+        {
+            if crate::document::textbundle::is_textbundle_path(&path) {
+                open_document_path(app, path);
+                refresh_app_menu(app);
+            } else {
+                let _ = MessageDialog::new()
+                    .set_title("SuperMark")
+                    .set_description("Please choose a `.textbundle` folder.")
+                    .set_level(MessageLevel::Info)
+                    .set_buttons(MessageButtons::Ok)
+                    .show();
+            }
+        }
+        return;
+    }
+
     if menu_id == "file.autosave" {
         let mgr = crate::settings::SettingsManager::new();
         let mut settings = mgr.load_user_settings();
@@ -1539,15 +1563,20 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         return;
     }
 
-    if menu_id == "view.le_crlf" {
+    if matches!(menu_id, "view.le_crlf" | "view.le_lf" | "view.le_cr") {
         let doc_mgr = app.state::<DocumentManager>();
-        doc_mgr.with_session(&active_label, |s| s.line_endings = LineEndings::CRLF);
-    } else if menu_id == "view.le_lf" {
-        let doc_mgr = app.state::<DocumentManager>();
-        doc_mgr.with_session(&active_label, |s| s.line_endings = LineEndings::LF);
-    } else if menu_id == "view.le_cr" {
-        let doc_mgr = app.state::<DocumentManager>();
-        doc_mgr.with_session(&active_label, |s| s.line_endings = LineEndings::CR);
+        let next = match menu_id {
+            "view.le_crlf" => LineEndings::CRLF,
+            "view.le_lf" => LineEndings::LF,
+            _ => LineEndings::CR,
+        };
+        let (encoding, line_endings) = doc_mgr.with_session(&active_label, |s| {
+            s.line_endings = next;
+            (s.display_encoding(), s.line_ending_label())
+        });
+        if let Some(webview) = focused_webview(app) {
+            let _ = webview.eval(&WebBridge::document_meta_changed(&encoding, line_endings));
+        }
     }
 
     if matches!(menu_id, "view.zoom_in" | "view.zoom_out" | "view.zoom_reset") {

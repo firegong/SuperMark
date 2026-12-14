@@ -1,5 +1,5 @@
 import { escapeHtml } from '../../utils';
-import { blockAttributes, codeBlockHtml as sharedCodeBlockHtml, tableOpenTag, taskCheckboxHtml } from '../../previewMarkup';
+import { alertSymbolHtml, blockAttributes, codeBlockHtml as sharedCodeBlockHtml, tableOpenTag, taskCheckboxHtml } from '../../previewMarkup';
 import { sanitizeHtml } from '../../core/htmlSanitizer';
 import { hasDiagramPlugin, renderDiagramWithPlugin } from '../../plugins/registry';
 import { diagramBlockHtml } from '../../plugins/builtin';
@@ -15,7 +15,7 @@ import {
 import type { MarkdownBlockPlugin } from '../../types';
 import {
   group,
-  isGmarkdownGuidelinesEnabled,
+  isSupermarkCaptionGuidelinesEnabled,
   labelKind,
   placeholderEnd,
   placeholderStart,
@@ -35,12 +35,6 @@ const htmlBlockTags = new Set([
   'nav', 'ol', 'p', 'pre', 'section', 'summary', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr',
   'ul', 'center', 'caption', 'colgroup', 'col', 'kbd', 'img', 'br', 'picture', 'video', 'audio', 'svg',
 ]);
-
-const calloutIcons: Record<string, string> = {
-  note: 'M8 1a7 7 0 100 14A7 7 0 008 1zm0 11a.75.75 0 010-1.5.75.75 0 010 1.5zm0-3c.41 0 .75-.34.75-.75V4.5a.75.75 0 00-1.5 0v3.75c0 .41.34.75.75.75z',
-  tip: 'M9.5 1a4.5 4.5 0 00-4.3 5.9L1.5 11h3v3h7v-3h3l-3.7-4.1A4.5 4.5 0 009.5 1z',
-  warning: 'M8.88 1.4a1 1 0 00-1.76 0l-7 13A1 1 0 001 15.5h14a1 1 0 00.88-1.6l-7-13.5zM8 12a1 1 0 110-2 1 1 0 010 2zm0-3V6h1v3H8z',
-};
 
 /** Callout aliases (§17.2) → the base style used for colouring. */
 const calloutStyles: Record<string, string> = {
@@ -303,12 +297,18 @@ function captionText(prefix: string, caption: string | undefined, context: Super
   if (prefix.length > 0) {
     return `<span class="msm-caption-label">${escapeHtml(prefix)}</span>`;
   }
-  if (caption !== undefined && caption.length > 0 && isGmarkdownGuidelinesEnabled(context)) {
-    const labeled = /^((?:Figure|Fig\.?|Diagram|Table|Code|Listing|그림|도표|표|코드|목록)(?:\s+[A-Za-z0-9.-]+)?)\s*:\s*(.*)$/i.exec(caption);
+  if (caption !== undefined && caption.length > 0 && isSupermarkCaptionGuidelinesEnabled(context)) {
+    const labeled = /^((?:Figure|Fig\.?|Diagram|Table|Code|Listing|그림|도표|표|코드|목록)(?:\s+[A-Za-z0-9.-]+(?:\s*-\s*[A-Za-z0-9]+)?)?)\s*:\s*(.*)$/i.exec(caption);
     if (labeled !== null) {
       const rest = labeled[2].trim();
       const labelHtml = `<span class="msm-caption-label">${escapeHtml(labeled[1])}:</span>`;
       return rest.length > 0 ? `${labelHtml} ${parseInline(rest, context)}` : labelHtml;
+    }
+    const spacedNumbered = /^((?:Figure|Fig\.?|Diagram|Table|Code|Listing|그림|도표|표|코드|목록)\s+[A-Za-z0-9.-]+(?:\s*-\s*[A-Za-z0-9]+)?)\s+(.+)$/i.exec(caption);
+    if (spacedNumbered !== null) {
+      const rest = spacedNumbered[2].trim();
+      const labelHtml = `<span class="msm-caption-label">${escapeHtml(spacedNumbered[1])}:</span>`;
+      return `${labelHtml} ${parseInline(rest, context)}`;
     }
   }
   return body;
@@ -346,7 +346,13 @@ function renderDiagram(lang: string, code: string, options: Map<string, string>,
   return renderDiagramWithPlugin(lang, code, options);
 }
 
-function renderCodeBlock(info: string, rawLines: string[], line: number, context: SuperContext): string {
+function renderCodeBlock(
+  info: string,
+  rawLines: string[],
+  line: number,
+  context: SuperContext,
+  externalCaption?: { caption?: string; label?: string },
+): string {
   const codeInfo = parseCodeInfo(info);
 
   if (codeInfo.rawFormat !== null) {
@@ -365,9 +371,10 @@ function renderCodeBlock(info: string, rawLines: string[], line: number, context
   const { options, body } = codeInfo.braced ? extractChunkOptions(rawLines) : { options: new Map<string, string>(), body: rawLines };
   const code = body.join('\n');
   const lang = codeInfo.lang.toLowerCase();
-  const caption = codeInfo.attributes.values.get('caption')
-    ?? (isGmarkdownGuidelinesEnabled(context) ? codeInfo.attributes.values.get('title') : undefined);
-  const label = codeInfo.attributes.values.get('label') ?? codeInfo.attributes.id ?? undefined;
+  const inlineCaption = codeInfo.attributes.values.get('caption')
+    ?? (isSupermarkCaptionGuidelinesEnabled(context) ? codeInfo.attributes.values.get('title') : undefined);
+  const caption = inlineCaption ?? externalCaption?.caption;
+  const label = codeInfo.attributes.values.get('label') ?? codeInfo.attributes.id ?? externalCaption?.label ?? undefined;
 
   // Diagrams (§14)
   if (isDiagramLanguage(lang)) {
@@ -376,6 +383,10 @@ function renderCodeBlock(info: string, rawLines: string[], line: number, context
     const output = isRenderChunk ? optionFlag(options, 'output', true) : true;
     const width = sanitizeSize(options.get('width'));
     const labelInfo = defineLabel(context, label, 'fig');
+    const captionHtml = labelInfo.prefix.length > 0 || caption !== undefined
+      ? `<figcaption class="msm-caption">${captionText(labelInfo.prefix, caption, context)}</figcaption>`
+      : '';
+    const idAttr = labelInfo.id === null ? '' : ` id="${escapeHtml(labelInfo.id)}"`;
 
     let html = labelInfo.error;
     if (echo || !output) {
@@ -385,21 +396,22 @@ function renderCodeBlock(info: string, rawLines: string[], line: number, context
     if (output) {
       const diagram = renderDiagram(lang, code, options, context);
       if (diagram === null) {
-        if (!echo) {
-          html += codeBlockHtml(code, lang, context);
+        const fallbackCode = echo ? '' : codeBlockHtml(code, lang, context);
+        if (captionHtml.length > 0) {
+          html += `<figure class="msm-figure"${idAttr}>${fallbackCode}${captionHtml}</figure>`;
+        } else {
+          html += fallbackCode;
         }
         if (isRenderChunk) {
           html += notice(`No renderer is available for "${lang}" in the preview.`);
         }
       } else {
         const style = width === null ? '' : ` style="width: ${width};"`;
-        const body = isRenderChunk ? `<div class="msm-diagram">${diagram}</div>` : diagramBlockHtml(lang, code, diagram);
-        const captionHtml = labelInfo.prefix.length > 0 || caption !== undefined
-          ? `<figcaption class="msm-caption">${captionText(labelInfo.prefix, caption, context)}</figcaption>`
-          : '';
-        const idAttr = labelInfo.id === null ? '' : ` id="${escapeHtml(labelInfo.id)}"`;
-        html += `<figure class="msm-figure"${idAttr}${style}>${body}${captionHtml}</figure>`;
+        const diagramBody = isRenderChunk ? `<div class="msm-diagram">${diagram}</div>` : diagramBlockHtml(lang, code, diagram);
+        html += `<figure class="msm-figure"${idAttr}${style}>${diagramBody}${captionHtml}</figure>`;
       }
+    } else if (captionHtml.length > 0) {
+      html = `<figure class="msm-figure"${idAttr}>${html}${captionHtml}</figure>`;
     }
 
     return `<div ${blockAttributes(line)}>${html}</div>`;
@@ -431,7 +443,12 @@ function renderCodeBlock(info: string, rawLines: string[], line: number, context
   return `<div ${blockAttributes(line)}${idAttr}>${labelInfo.error}${captionHtml}${codeBlockHtml(code, lang, context)}</div>`;
 }
 
-function renderFencedCode(lines: SourceLine[], index: number, context: SuperContext): BlockResult {
+function renderFencedCode(
+  lines: SourceLine[],
+  index: number,
+  context: SuperContext,
+  preCaption?: { caption: string; label?: string },
+): BlockResult {
   const open = isFenceOpen(lines[index].text);
   if (open === null) {
     return null;
@@ -444,8 +461,15 @@ function renderFencedCode(lines: SourceLine[], index: number, context: SuperCont
     cursor += 1;
   }
 
-  const consumed = Math.min(cursor + 1, lines.length) - index;
-  return { html: renderCodeBlock(open.info, content, lines[index].line, context), consumed };
+  const codeInfo = parseCodeInfo(open.info);
+  const target: Exclude<CaptionTarget, 'table'> = isDiagramLanguage(codeInfo.lang.toLowerCase()) ? 'diagram' : 'code';
+  const nextLineIndex = cursor + 1;
+  const postCaption = isSupermarkCaptionGuidelinesEnabled(context) && nextLineIndex < lines.length
+    ? parsePostBlockCaption(lines[nextLineIndex].text, target)
+    : null;
+  const externalCaption = preCaption ?? (postCaption !== null ? { caption: postCaption.caption, label: postCaption.label } : undefined);
+  const consumed = Math.min(cursor + 1, lines.length) - index + (postCaption !== null ? 1 : 0);
+  return { html: renderCodeBlock(open.info, content, lines[index].line, context, externalCaption), consumed };
 }
 
 function renderIndentedCode(lines: SourceLine[], index: number, context: SuperContext): BlockResult {
@@ -785,39 +809,106 @@ interface TableCaptionInfo {
   label?: string;
 }
 
+type CaptionTarget = 'table' | 'diagram' | 'code' | 'figure';
+
+interface ExternalPreCaption {
+  kind: 'comment' | 'line';
+  target: CaptionTarget;
+  caption: string;
+  label?: string;
+}
+
+function captionTargetForKeyword(keyword: string): CaptionTarget {
+  const lower = keyword.toLowerCase();
+  if (lower === 'table' || lower === '표') {
+    return 'table';
+  }
+  if (lower === 'diagram' || lower === '도표') {
+    return 'diagram';
+  }
+  if (lower === 'code' || lower === 'listing' || lower === '코드' || lower === '목록') {
+    return 'code';
+  }
+  return 'figure';
+}
+
 function parseTableCaption(text: string | undefined): TableCaptionInfo | null {
   if (text === undefined) {
     return null;
   }
-  const match = /^ {0,3}\[Table:\s*(.*?)\]\s*(?:\[#([^\]\s]+)\])?\s*$/i.exec(text);
+  const match = /^ {0,3}\[(?:Table|표)(?:\s+[A-Za-z0-9.-]+)?:\s*(.*?)\]\s*(?:\[#([^\]\s]+)\])?\s*$/i.exec(text);
   return match === null ? null : { caption: match[1], label: match[2] };
 }
 
-function parseGmarkdownTablePreCaption(text: string): ({ kind: 'comment' | 'line' } & TableCaptionInfo) | null {
-  const comment = /^ {0,3}<!--\s*table\s+title=(?:"([^"]*)"|'([^']*)')\s*-->\s*$/i.exec(text);
+function parsePostBlockCaption(
+  text: string | undefined,
+  target: Exclude<CaptionTarget, 'table'>,
+): TableCaptionInfo | null {
+  if (text === undefined) {
+    return null;
+  }
+  const pattern = target === 'diagram'
+    ? /^ {0,3}\[((Diagram|Figure|Fig\.?|도표|그림)(?:\s+[A-Za-z0-9.-]+)?)\s*:\s*(.*?)\]\s*(?:\[#([^\]\s]+)\])?\s*$/i
+    : target === 'code'
+      ? /^ {0,3}\[((Code|Listing|코드|목록)(?:\s+[A-Za-z0-9.-]+)?)\s*:\s*(.*?)\]\s*(?:\[#([^\]\s]+)\])?\s*$/i
+      : /^ {0,3}\[((Figure|Fig\.?|그림)(?:\s+[A-Za-z0-9.-]+)?)\s*:\s*(.*?)\]\s*(?:\[#([^\]\s]+)\])?\s*$/i;
+  const match = pattern.exec(text);
+  if (match === null) {
+    return null;
+  }
+  const prefix = match[1].trim();
+  const baseKeyword = match[2].trim();
+  const body = match[3].trim();
+  const label = group(match, 4);
+  const barePrefix = new RegExp(`^(?:${baseKeyword})$`, 'i').test(prefix);
+  const caption = label !== undefined && barePrefix ? body : `${prefix}: ${body}`;
+  return { caption, label };
+}
+
+function parseSupermarkPreCaption(text: string): ExternalPreCaption | null {
+  const comment = /^ {0,3}<!--\s*(table|diagram|code|listing|figure|fig|image|img|표|도표|코드|목록|그림)\s+(?:title|caption)=(?:"([^"]*)"|'([^']*)')\s*(?:label=(?:"([^"]*)"|'([^']*)'))?\s*-->\s*$/i.exec(text);
   if (comment !== null) {
-    return { kind: 'comment', caption: (group(comment, 1) ?? group(comment, 2) ?? '').trim() };
+    return {
+      kind: 'comment',
+      target: captionTargetForKeyword(comment[1]),
+      caption: (group(comment, 2) ?? group(comment, 3) ?? '').trim(),
+      label: (group(comment, 4) ?? group(comment, 5))?.trim(),
+    };
   }
 
-  const line = /^ {0,3}((?:Table|표)(?:\s+[A-Za-z0-9.-]+)?)\s*:\s*(.+?)\s*(?:\[#([^\]\s]+)\])?\s*$/i.exec(text);
+  const line = /^ {0,3}((Figure|Fig\.?|Diagram|Table|Code|Listing|그림|도표|표|코드|목록)(?:\s+[A-Za-z0-9.-]+(?:\s*-\s*[A-Za-z0-9]+)?)?)\s*:\s*(.+?)\s*(?:\[#([^\]\s]+)\])?\s*$/i.exec(text);
   if (line === null) {
     return null;
   }
 
   const prefix = line[1].trim();
-  const body = line[2].trim();
-  const label = group(line, 3);
-  // Avoid repeating `표 1: Table: ...` when an explicit cross-reference label supplies numbering.
-  const caption = label !== undefined && /^(?:Table|표)$/i.test(prefix) ? body : `${prefix}: ${body}`;
-  return { kind: 'line', caption, label };
+  const baseKeyword = line[2].trim();
+  const body = line[3].trim();
+  const label = group(line, 4);
+  const barePrefix = new RegExp(`^(?:${baseKeyword})$`, 'i').test(prefix);
+  const caption = label !== undefined && barePrefix ? body : `${prefix}: ${body}`;
+  return {
+    kind: 'line',
+    target: captionTargetForKeyword(baseKeyword),
+    caption,
+    label,
+  };
 }
 
-function tryRenderPreCaptionedTable(lines: SourceLine[], index: number, context: SuperContext): BlockResult {
-  if (!isGmarkdownGuidelinesEnabled(context) || context.options.enableTables === false) {
+function canPairCaptionTarget(firstTarget: CaptionTarget, secondTarget: CaptionTarget): boolean {
+  if (firstTarget === secondTarget) {
+    return true;
+  }
+  return (firstTarget === 'figure' && secondTarget === 'diagram')
+    || (firstTarget === 'diagram' && secondTarget === 'figure');
+}
+
+function tryRenderPreCaptionedBlock(lines: SourceLine[], index: number, context: SuperContext): BlockResult {
+  if (!isSupermarkCaptionGuidelinesEnabled(context)) {
     return null;
   }
 
-  const first = parseGmarkdownTablePreCaption(lines[index].text);
+  const first = parseSupermarkPreCaption(lines[index].text);
   if (first === null) {
     return null;
   }
@@ -830,8 +921,8 @@ function tryRenderPreCaptionedTable(lines: SourceLine[], index: number, context:
   let commentCaption = first.kind === 'comment' ? first : null;
   let lineCaption = first.kind === 'line' ? first : null;
   if (cursor < lines.length) {
-    const second = parseGmarkdownTablePreCaption(lines[cursor].text);
-    if (second !== null && second.kind !== first.kind) {
+    const second = parseSupermarkPreCaption(lines[cursor].text);
+    if (second !== null && second.kind !== first.kind && canPairCaptionTarget(first.target, second.target)) {
       if (second.kind === 'comment') {
         commentCaption = second;
       } else {
@@ -848,13 +939,41 @@ function tryRenderPreCaptionedTable(lines: SourceLine[], index: number, context:
     return null;
   }
 
-  // HTML comment table title overrides an accompanying `Table:` caption line.
   const preCaption: TableCaptionInfo = {
     caption: commentCaption?.caption ?? lineCaption?.caption ?? first.caption,
-    label: lineCaption?.label,
+    label: lineCaption?.label ?? commentCaption?.label ?? first.label,
   };
-  const table = renderGridTable(lines, cursor, context, preCaption) ?? renderPipeTable(lines, cursor, context, preCaption);
-  return table === null ? null : { html: table.html, consumed: (cursor - index) + table.consumed };
+  const target = lineCaption?.target ?? first.target;
+
+  if (target === 'table') {
+    if (context.options.enableTables === false) {
+      return null;
+    }
+    const table = renderGridTable(lines, cursor, context, preCaption) ?? renderPipeTable(lines, cursor, context, preCaption);
+    return table === null ? null : { html: table.html, consumed: (cursor - index) + table.consumed };
+  }
+
+  const open = isFenceOpen(lines[cursor].text);
+  if (open !== null) {
+    const lang = parseCodeInfo(open.info).lang.toLowerCase();
+    const isDiagram = isDiagramLanguage(lang);
+    const matchesFence = target === 'code' ? !isDiagram : isDiagram;
+    if (matchesFence) {
+      const fenced = renderFencedCode(lines, cursor, context, preCaption);
+      if (fenced !== null) {
+        return { html: fenced.html, consumed: (cursor - index) + fenced.consumed };
+      }
+    }
+  }
+
+  if (target === 'figure' || target === 'diagram') {
+    const figureBlock = renderParagraph(lines, cursor, context, false, preCaption);
+    if (figureBlock?.html.includes('<figure') === true) {
+      return { html: figureBlock.html, consumed: (cursor - index) + figureBlock.consumed };
+    }
+  }
+
+  return null;
 }
 
 function wrapTable(
@@ -922,9 +1041,9 @@ function renderPipeTable(lines: SourceLine[], index: number, context: SuperConte
     cursor += 1;
   }
 
-  // gMarkdown MPE caption row: `| Table 1-1: Caption |||` above separator; promote first body row to header if needed.
+  // MPE caption row: `| Table 1-1: Caption |||` above separator; promote first body row to header if needed.
   let mpeCaption: TableCaptionInfo | undefined;
-  if (isGmarkdownGuidelinesEnabled(context) && header.length >= 1 && header[0].length > 0) {
+  if (isSupermarkCaptionGuidelinesEnabled(context) && header.length >= 1 && header[0].length > 0) {
     const firstCell = (header[0][0] ?? '').trim();
     const trailingBlank = header[0].slice(1).every(cell => cell.trim().length === 0);
     if (trailingBlank && /^(?:Table|표)[^:|]*:/i.test(firstCell)) {
@@ -1094,8 +1213,7 @@ function renderBlockquote(lines: SourceLine[], index: number, context: SuperCont
   const style = calloutStyles[type] ?? 'note';
   const fold = group(callout, 2);
   const titleSource = group(callout, 3) ?? type.charAt(0).toUpperCase() + type.slice(1);
-  const iconPath = calloutIcons[style] ?? calloutIcons.note;
-  const icon = `<svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="${iconPath}"/></svg>`;
+  const icon = alertSymbolHtml(style);
   const inner = renderBlocks(content.slice(1), context);
   const classes = `markedit-preview-alert msm-callout is-${style} msm-callout-${escapeHtml(type)}`;
 
@@ -1407,7 +1525,13 @@ function renderHeading(level: number, source: string, line: number, context: Sup
   return `<div ${blockAttributes(line)}><h${level} id="${safeId}" class="markedit-preview-heading"><a class="markedit-preview-anchor" href="#${safeId}" aria-hidden="true">#</a>${inline}${error}</h${level}></div>`;
 }
 
-function renderParagraph(lines: SourceLine[], index: number, context: SuperContext, tight: boolean): { html: string; consumed: number } {
+function renderParagraph(
+  lines: SourceLine[],
+  index: number,
+  context: SuperContext,
+  tight: boolean,
+  preCaption?: TableCaptionInfo,
+): BlockResult {
   const content: SourceLine[] = [];
   let cursor = index;
 
@@ -1427,6 +1551,13 @@ function renderParagraph(lines: SourceLine[], index: number, context: SuperConte
 
       if (interruptsParagraph(lines, cursor) || definitionPattern.test(text)) {
         break;
+      }
+
+      if (!tight && isSupermarkCaptionGuidelinesEnabled(context) && parsePostBlockCaption(text, 'figure') !== null) {
+        const candidateText = content.map(line => line.text.replace(/^[ \t]+/, '')).join('\n').trim();
+        if (parseStandaloneImage(candidateText, context, true) !== null) {
+          break;
+        }
       }
     }
 
@@ -1451,17 +1582,25 @@ function renderParagraph(lines: SourceLine[], index: number, context: SuperConte
   }
 
   if (!tight) {
-    const figure = parseStandaloneImage(text, context);
+    const postCaption = preCaption === undefined && isSupermarkCaptionGuidelinesEnabled(context) && cursor < lines.length
+      ? parsePostBlockCaption(lines[cursor].text, 'figure')
+      : null;
+    const figure = parseStandaloneImage(text, context, preCaption !== undefined || postCaption !== null);
     if (figure !== null) {
-      const labelInfo = defineLabel(context, figure.label, 'fig');
+      const effectiveCaption = preCaption?.caption ?? figure.caption ?? postCaption?.caption ?? undefined;
+      const effectiveLabel = figure.label ?? preCaption?.label ?? postCaption?.label;
+      const labelInfo = defineLabel(context, effectiveLabel, 'fig');
       const figIdAttr = labelInfo.id === null ? '' : ` id="${escapeHtml(labelInfo.id)}"`;
-      const captionHtml = labelInfo.prefix.length > 0 || figure.caption !== null
-        ? `<figcaption class="msm-caption">${captionText(labelInfo.prefix, figure.caption ?? undefined, context)}</figcaption>`
+      const captionHtml = labelInfo.prefix.length > 0 || effectiveCaption !== undefined
+        ? `<figcaption class="msm-caption">${captionText(labelInfo.prefix, effectiveCaption, context)}</figcaption>`
         : '';
       return {
         html: `<div ${blockAttributes(lines[index].line)}${idAttr}>${labelInfo.error}<figure class="msm-figure"${figIdAttr}>${figure.imgHtml}${captionHtml}</figure></div>`,
-        consumed: cursor - index,
+        consumed: (cursor - index) + (postCaption !== null ? 1 : 0),
       };
+    }
+    if (preCaption !== undefined) {
+      return null;
     }
   }
 
@@ -1643,7 +1782,7 @@ function hashBlockLines(lines: readonly SourceLine[], start: number, end: number
 function documentFingerprint(context: SuperContext): string {
   const parts: string[] = [
     String(context.execute),
-    String(isGmarkdownGuidelinesEnabled(context)),
+    String(isSupermarkCaptionGuidelinesEnabled(context)),
     String(context.options.outputFormat ?? 'html'),
   ];
   for (const [key, value] of context.metadata) {
@@ -1681,7 +1820,7 @@ function stateToken(context: SuperContext): string {
 
 function dispatchBlock(lines: SourceLine[], index: number, context: SuperContext, tight: boolean): { html: string; consumed: number } {
   const { text, line } = lines[index];
-  return (tryRenderPreCaptionedTable(lines, index, context)
+  return (tryRenderPreCaptionedBlock(lines, index, context)
     ?? renderCommentBlock(lines, index)
     ?? renderFencedCode(lines, index, context)
     ?? renderMathBlock(lines, index, context)

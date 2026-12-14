@@ -1,3 +1,7 @@
+pub mod config;
+pub mod native;
+pub mod shared_types;
+
 use serde::{Deserialize, Serialize};
 
 pub type CodeGenInt = i64;

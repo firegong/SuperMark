@@ -2,20 +2,11 @@ import { replaceText, resetEditor, ReplaceGranularity, getEditorText } from './c
 import { isContentDirty, markContentClean } from './modules/history';
 import { setDocumentPath } from './common/documentPath';
 import { notifyAppReady } from './api/methods';
-import {
-  applyThemeSelection,
-  beginExtensionScript,
-  endExtensionScript,
-  resetThemeContributions,
-  setThemeExtension,
-} from './chrome/themeExtensions';
-import {
-  getActiveMarkdownRenderer,
-  listMarkdownRenderers,
-  registerMarkdownFormat,
-  setActiveMarkdownRenderer,
-  setMarkdownRendererAvailable,
-} from './modules/markdown-renderer';
+import { createExternalChangeModal, ExternalChangeAction } from './chrome/externalChangeModal';
+import { showAlert } from './api/ui';
+import { resetThemeContributions, setThemeExtension, applyThemeSelection, beginExtensionScript, endExtensionScript } from './chrome/themeExtensions';
+import { setMarkdownRendererAvailable, setActiveMarkdownRenderer, listMarkdownRenderers, registerMarkdownFormat, getActiveMarkdownRenderer } from './modules/markdown-renderer';
+import { setStatusBarDocumentMeta } from './chrome/statusBar';
 import { isMarkdownItAvailable, markdownItEngineId, markdownItFormat } from './modules/markdown-renderer/formats/markdownIt';
 
 /**
@@ -68,6 +59,8 @@ export interface HostDocument {
   extensions?: ExtensionBootstrap;
   /** Absolute path of the document on disk, if it has been saved. */
   filePath?: string | null;
+  encoding?: string;
+  lineEndings?: string;
 }
 
 interface ScriptHooks {
@@ -181,6 +174,10 @@ export async function loadHostDocument(reply: unknown): Promise<void> {
   if (typeof document.filePath === 'string' || document.filePath === null) {
     setDocumentPath(document.filePath ?? null);
   }
+  setStatusBarDocumentMeta({
+    encoding: document.encoding,
+    lineEndings: document.lineEndings,
+  });
   if (isObject(document.extensions)) {
     applyExtensions({
       styles: Array.isArray(document.extensions.styles) ? document.extensions.styles : [],
@@ -207,11 +204,29 @@ export async function loadHostDocument(reply: unknown): Promise<void> {
   }
 }
 
-// Reload prompt when the open file changes on disk (triggered by the Rust file watcher).
-// Debounce bursts of change events (e.g. rapid saves) into a single prompt.
+// Reload / 3-way merge prompt when the open file changes, moves, or is deleted on disk
+// (triggered by the Rust file watcher). Debounce bursts of change events into a single prompt.
 let externalChangeTimer: ReturnType<typeof setTimeout> | undefined;
 let externalChangePromptOpen = false;
-(window as unknown as { __markeditExternalFileChanged?: (path: string) => void }).__markeditExternalFileChanged = (_path: string) => {
+let externalMissingPromptOpen = false;
+
+async function showExternalMergeDialog(
+  filePath: string,
+  baseText: string,
+  mineText: string,
+  diskText: string,
+): Promise<ExternalChangeAction> {
+  const hostRoot = document.querySelector('.markedit-chrome-root') ?? document.body;
+  const controller = createExternalChangeModal(
+    { filePath, baseText, mineText, diskText },
+    () => {},
+  );
+  hostRoot.appendChild(controller.element);
+  controller.focus();
+  return controller.promise;
+}
+
+(window as unknown as { __markeditExternalFileChanged?: (path: string) => void }).__markeditExternalFileChanged = (path: string) => {
   if (externalChangePromptOpen) {
     return;
   }
@@ -221,34 +236,101 @@ let externalChangePromptOpen = false;
   externalChangeTimer = setTimeout(async () => {
     externalChangeTimer = undefined;
     externalChangePromptOpen = true;
-    const dirty = isContentDirty();
-    if (!dirty) {
-      // No unsaved changes: silently apply the external version.
-      await reloadDocumentFromHost();
-      externalChangePromptOpen = false;
-      return;
-    }
+    try {
+      const dirty = isContentDirty();
+      if (!dirty) {
+        // No unsaved changes: silently apply the external version.
+        await reloadDocumentFromHost();
+        return;
+      }
 
-    // Unsaved changes present: warn and offer to back them up before reloading.
-    const reloadResult = await (window as unknown as { MarkEdit?: { showAlert?: (spec: unknown) => Promise<number> } }).MarkEdit?.showAlert?.({
-      title: 'SuperMark',
-      message: 'The file changed on disk while you have unsaved changes. Back up your changes and reload from disk? (Cancel keeps your changes.)',
-      buttons: ['Reload', 'Cancel'],
-    });
-    const reload = reloadResult === 0;
-    if (reload) {
-      try {
-        const invoke = invokeHost();
+      const invoke = invokeHost();
+      if (invoke !== undefined) {
+        try {
+          const diffPayload = await invoke('external_change_diff') as {
+            base?: unknown;
+            disk?: unknown;
+            filePath?: unknown;
+          } | undefined;
+          if (
+            isObject(diffPayload)
+            && typeof diffPayload.base === 'string'
+            && typeof diffPayload.disk === 'string'
+          ) {
+            const action = await showExternalMergeDialog(
+              typeof diffPayload.filePath === 'string' ? diffPayload.filePath : path,
+              diffPayload.base,
+              getEditorText(),
+              diffPayload.disk,
+            );
+            if (action.type === 'apply-merge') {
+              replaceText(action.text, ReplaceGranularity.wholeDocument);
+              return;
+            }
+            if (action.type === 'reload-disk') {
+              await invoke('save_idle_backup', { text: getEditorText() });
+              await reloadDocumentFromHost();
+              return;
+            }
+            return;
+          }
+        } catch (error) {
+          console.error('[MarkEdit] Failed to load external diff:', error);
+        }
+      }
+
+      // Fallback alert prompt when diff payload could not be loaded.
+      const reloadResult = await showAlert({
+        title: 'SuperMark',
+        message: 'The file changed on disk while you have unsaved changes. Back up your changes and reload from disk? (Cancel keeps your changes.)',
+        buttons: ['Reload', 'Cancel'],
+      });
+      if (reloadResult === 0) {
         if (invoke !== undefined) {
           await invoke('save_idle_backup', { text: getEditorText() });
         }
-      } catch (error) {
-        console.error('[MarkEdit] Failed to back up unsaved changes:', error);
+        await reloadDocumentFromHost();
       }
-      await reloadDocumentFromHost();
+    } finally {
+      externalChangePromptOpen = false;
     }
-    externalChangePromptOpen = false;
   }, 500);
+};
+
+(window as unknown as { __markeditExternalFileMissing?: (path: string) => void }).__markeditExternalFileMissing = (path: string) => {
+  if (externalMissingPromptOpen) {
+    return;
+  }
+  externalMissingPromptOpen = true;
+  void (async () => {
+    try {
+      const fileName = path.split(/[\\/]/).pop() ?? path;
+      const choice = await showAlert({
+        title: 'File Removed or Renamed',
+        message: `"${fileName}" was moved or deleted outside SuperMark. Your current text is still in memory.`,
+        buttons: ['Save As...', 'Keep Open', 'Close Window'],
+      });
+      if (choice === 0) {
+        const invoke = invokeHost();
+        if (invoke !== undefined) {
+          await invoke('save_document_content', { text: getEditorText(), saveAs: true, silent: false });
+        }
+      } else if (choice === 2) {
+        window.close();
+      }
+    } finally {
+      externalMissingPromptOpen = false;
+    }
+  })();
+};
+
+(window as unknown as { __markeditDocumentMetaChanged?: (meta: { encoding?: string; lineEndings?: string }) => void }).__markeditDocumentMetaChanged = (meta) => {
+  if (isObject(meta)) {
+    setStatusBarDocumentMeta({
+      encoding: typeof meta.encoding === 'string' ? meta.encoding : undefined,
+      lineEndings: typeof meta.lineEndings === 'string' ? meta.lineEndings : undefined,
+    });
+  }
 };
 
 /** Fetches the window's document again (after File > Open, Reopen with Encoding, …). */
@@ -269,6 +351,10 @@ export async function reloadDocumentFromHost(): Promise<void> {
     if (typeof reply.filePath === 'string' || reply.filePath === null) {
       setDocumentPath((reply.filePath as string | null) ?? null);
     }
+    setStatusBarDocumentMeta({
+      encoding: typeof reply.encoding === 'string' ? reply.encoding : undefined,
+      lineEndings: typeof reply.lineEndings === 'string' ? reply.lineEndings : undefined,
+    });
     if (typeof reply.text === 'string') {
       await resetEditor(reply.text, undefined, false);
       markContentClean();

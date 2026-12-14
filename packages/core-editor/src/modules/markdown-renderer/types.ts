@@ -12,6 +12,7 @@ export interface MarkdownRenderOptions {
   enableMermaid?: boolean;
   enableCallouts?: boolean;
   enableCodeHighlight?: boolean;
+  outputFormat?: 'html' | 'pdf' | 'latex' | 'docx';
   blockPlugins?: MarkdownBlockPlugin[];
   inlinePlugins?: MarkdownInlinePlugin[];
 }
@@ -64,6 +65,8 @@ export interface MarkdownRendererEngine {
  * previews share: layout, scroll sync, task checkboxes, code copy buttons and link clicks.
  */
 export interface PreviewHost {
+  /** Output target format for conditional blocks (`only-html` / `only-pdf`). */
+  outputFormat?: 'html' | 'pdf';
   /** Renders again (e.g. when files included by the document have arrived). */
   rerender(): void;
   /** HTML was put into the body: attach the shared interactions, realign scrolling, hydrate diagrams. */

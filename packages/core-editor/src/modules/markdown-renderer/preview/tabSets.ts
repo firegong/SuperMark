@@ -4,8 +4,7 @@ const tabHosts = new WeakMap<HTMLElement, PreviewHost>();
 const delegatedBodies = new WeakSet<HTMLElement>();
 
 /**
- * Tab sets (`.msm-tabset`): clicking a tab shows its panel. Used by previews whose parsers render
- * tabs (SuperMark Format §26, gmarkdown code tabs).
+ * Tab sets (`.msm-tabset`): clicking a tab shows its panel. Used by SuperMark Format (§26).
  */
 export function attachTabSets(body: HTMLElement, host: PreviewHost): void {
   tabHosts.set(body, host);

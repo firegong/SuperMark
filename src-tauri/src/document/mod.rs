@@ -203,6 +203,22 @@ impl DocumentSession {
         }
     }
 
+    pub fn display_encoding(&self) -> String {
+        if self.bom == BomKind::None {
+            self.encoding_name.clone()
+        } else {
+            format!("{} with BOM", self.encoding_name)
+        }
+    }
+
+    pub fn line_ending_label(&self) -> &'static str {
+        match self.line_endings {
+            LineEndings::CRLF => "CRLF",
+            LineEndings::LF => "LF",
+            LineEndings::CR => "CR",
+        }
+    }
+
     pub fn display_title(&self) -> String {
         let file_name = self
             .file_path

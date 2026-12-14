@@ -32,16 +32,14 @@ packages/core-editor/src/
 │  │  ├─ gfm/                  GitHub Flavored Markdown     — same
 │  │  ├─ extended/             Extended (default)            — same
 │  │  ├─ markdownSuperSet/     SuperMark Format — own engine (engine·blocks·inline·attributes·context) + preview.ts (@include, tab sets)
-│  │  ├─ micromark/            micromark — parser.ts (micromark → mdast → shared mdast renderer) + HTML preview
-│  │  ├─ gmarkdown/                gmarkdown Markdown — engine.ts (preprocess·blocks·tables·inline·context) + preview.ts (@import, code tabs)
 │  │  └─ markdownIt/           markdown-it (provided only when the MarkEdit Preview extension is installed) + frame preview
 │  ├─ preview/                 preview parts shared by formats
 │  │  ├─ htmlPreview.ts        HTML fragment insertion
 │  │  ├─ framePreview.ts       show a complete HTML document in an isolated frame
-│  │  ├─ tabSets.ts            tab set click handling (SuperMark Format, gmarkdown)
+│  │  ├─ tabSets.ts            tab set click handling (SuperMark Format)
 │  │  └─ includeLoader.ts      pre-read and cache @include / @import files
 │  ├─ core/blockEngine.ts      block/inline engine shared by CommonMark·GFM·Extended
-│  ├─ core/htmlSanitizer.ts    raw HTML filter (shared by SuperMark Format and gmarkdown)
+│  ├─ core/htmlSanitizer.ts    raw HTML filter (SuperMark Format)
 │  ├─ core/mdastRenderer.ts    mdast syntax tree → preview HTML (shared by tree-based parsers)
 │  └─ plugins/                 diagram, math, code highlighting renderers
 └─ chrome/
@@ -83,9 +81,7 @@ Every parser implements `MarkdownRendererEngine` (`types.ts`).
 | CommonMark (`commonmark`) | `formats/commonmark/` | `core/blockEngine.ts` | Core syntax only. No tables, task lists, strikethrough, footnotes, math, diagrams, code highlighting |
 | GitHub Flavored Markdown (`gfm`) | `formats/gfm/` | same | CommonMark + tables, task lists, strikethrough, autolinks, footnotes, code highlighting |
 | Extended Markdown (`extended`, default) | `formats/extended/` | same | GFM + front matter, math, diagrams such as Mermaid, callouts |
-| SuperMark Format (`super`) | `formats/markdownSuperSet/` | own engine | MultiMarkdown 6 + Pandoc·GFM·Obsidian syntax, cell merging, cross-references, execution/render chunks, file inclusion, etc. (`docs/05-testing/samples/MarkdownSuperSetGrammar.md`) |
-| gmarkdown Markdown (`gmarkdown`) | `formats/gmarkdown/` | own engine | gmarkdown (Markdown → Confluence tool) syntax (`docs/reference/GMARKDOWN-SYNTAX.md`): line break inside a paragraph = `<br>`, blockquote ending in a blank line, lists without blank lines with depth markers, MPE tables (3 caption types, `>` and trailing empty cells, `^` merging, lists and `!` nested tables inside cells), `:::` containers, code tabs, `???` foldables, attribute blocks `{…}`, `@ref`, wikilinks, abbreviations, `@import` (md·csv·html·code), typography, alerts, PlantUML·Graphviz diagrams |
-| micromark (`micromark`) | `formats/micromark/` | micromark → mdast → `core/mdastRenderer.ts` | Strict CommonMark + GFM (tables, task lists, strikethrough, autolinks, footnotes) + math. Diagrams and code highlighting via shared plugins. No front matter or callouts |
+| SuperMark Format (`super`) | `formats/markdownSuperSet/` | own engine | MultiMarkdown 6 + Pandoc·GFM·Obsidian syntax, cell merging, SuperMark Caption Guidelines (diagram, table, code, figure), cross-references, execution/render chunks, file inclusion, tab sets, containers (`docs/05-testing/samples/MarkdownSuperSetGrammar.md`) |
 | markdown-it (`markdown-it`) | `formats/markdownIt/` | MarkEdit Preview extension | Added to the list only when the extension is installed. Returns a complete document via `renderDocument` |
 
 - CommonMark·GFM·Extended are instances of the same engine (`DefaultMarkdownEngine`), each file defining its own **syntax feature set (`SyntaxFeatures`)**.
@@ -106,24 +102,6 @@ Every parser implements `MarkdownRendererEngine` (`types.ts`).
 | Checkbox `markedit-preview-task-checkbox` + `data-line` | `taskCheckboxHtml(line, checked)` | Click toggles `[ ]`/`[x]` in source |
 | Code block (language label, Copy button) | `codeBlockHtml(code, lang)` | Code copy |
 | Table `markedit-preview-table` | `tableOpenTag()` | Table styling |
-
-### 3.4 gmarkdown Format Design (`formats/gmarkdown/`)
-
-| File | Role |
-| --- | --- |
-| `preprocess.ts` | Document head (front matter, inline metadata comments), `@import` expansion (depth 20, cycle detection, md·csv·html·others as code), abbreviation definition extraction |
-| `blocks.ts` | Block decision order (reference doc §4): comment → fence → math → `:::`/`???` → heading → horizontal rule → quote (alert) → list → `Table:` → table → raw HTML → footnote·definition list → paragraph. First pass collects headings (for `@ref`) and footnote definitions |
-| `inline.ts` | Protects code, math, images, links, autolinks as placeholders, then applies emphasis, strikethrough, typography, abbreviations. Limits the search range for closing markers so pathological input stays linear |
-| `tables.ts` | Tables, caption priority (comment > `Table:` line > MPE caption row), cell merging, inline syntax inside cells |
-
-Differences from gmarkdown output (preview purpose):
-
-| Item | gmarkdown | This parser |
-| --- | --- | --- |
-| Math and abbreviation definitions inside code | Converted (gmarkdown bug) | Left untouched |
-| `[[page]]` | `page.html` | `page.md` — so the document opens in the app |
-| Front matter / metadata comments | Removed from output | Shown in a panel at the top of the preview (for inspection) |
-| Mermaid | Left as code block | Same (matches gmarkdown) |
 
 ### 3.5 Shared Engine (`core/blockEngine.ts`) Processing Order
 
@@ -154,7 +132,6 @@ Editor change ─(MutationObserver, 50ms delay)─▶ markdownPreview.updateCont
    └─ previewFor(engine).render(body, text, engine, previewHost)
          ├─ htmlPreview      : body.innerHTML = engine.render(text) → host.didRenderHtml()
          ├─ superSetPreview  : engine.render(text, includeOptions) + tab sets → host.didRenderHtml()
-         ├─ gmarkdownPreview     : engine.render(text, includeOptions) + code tabs → host.didRenderHtml()
          └─ framePreview     : engine.renderDocument(text) → <iframe sandbox="allow-same-origin"> → host.didLoadFrame()
 ```
 
@@ -178,10 +155,10 @@ Editor change ─(MutationObserver, 50ms delay)─▶ markdownPreview.updateCont
 | Links | Navigation is blocked. `#anchor` scrolls inside the preview; anything else is forwarded to the host's `open_link` (ARCH-001 §6 security) |
 | Scroll sync | Linear interpolation between `data-line` anchors, so both sides reach top/bottom together. Paused while editing or when there is a selection. Frame previews match by heading text |
 
-### 4.3 Format-Specific Previews (`formats/markdownSuperSet/preview.ts`, `formats/gmarkdown/preview.ts`)
+### 4.3 Format-Specific Previews (`formats/markdownSuperSet/preview.ts`)
 
-- `@include path` (SuperMark Format), `@import "path"` (gmarkdown): rendering is synchronous, so included files are pre-read and cached (shared `preview/includeLoader.ts`); on first encounter a "loading" line is shown until the host read arrives, then re-rendered. The cache is cleared when the document changes or the window regains focus.
-- Tab sets (SuperMark Format §26, gmarkdown code tabs, shared `preview/tabSets.ts`): clicking a tab switches the panel and invalidates scroll anchors.
+- `@include path` / `@import "path"` (SuperMark Format): rendering is synchronous, so included files are pre-read and cached (shared `preview/includeLoader.ts`); on first encounter a "loading" line is shown until the host read arrives, then re-rendered. The cache is cleared when the document changes or the window regains focus.
+- Tab sets (SuperMark Format §26, shared `preview/tabSets.ts`): clicking a tab switches the panel and invalidates scroll anchors.
 
 ---
 
@@ -200,7 +177,7 @@ Editor change ─(MutationObserver, 50ms delay)─▶ markdownPreview.updateCont
 
 | Threat | Mitigation |
 | --- | --- |
-| Script in raw HTML | Shared engine escapes HTML. SuperMark Format and gmarkdown use the tag-level filter in `core/htmlSanitizer.ts` (blocks script/style/iframe/form/etc., removes event attributes) |
+| Script in raw HTML | Shared engine escapes HTML. SuperMark Format uses the tag-level filter in `core/htmlSanitizer.ts` (blocks script/style/iframe/form/etc., removes event attributes) |
 | Dangerous URLs | `isUnsafeUrl`: control characters stripped, then `javascript:`, `vbscript:`, `data:` blocked |
 | Extension renderer documents | Isolated in `sandbox="allow-same-origin"` frame (no scripts), separated from app CSS |
 | Link clicks | Host `open_link`: only http(s)/mailto leave the app; documents open in the app; other files are only revealed in the file manager (never executed) |
@@ -215,9 +192,7 @@ Editor change ─(MutationObserver, 50ms delay)─▶ markdownPreview.updateCont
 | --- | --- |
 | `test/parsersAndPreviews.test.ts` | Format modules (parser/preview pairing), parser list/ids, per-parser syntax differences, per-format preview, format registration/replacement, frame render cancellation |
 | `test/parserContract.test.ts` | Preview markup contract for every built-in parser (block/checkbox line numbers, code blocks, tables) |
-| `test/gmarkdownParser.test.ts` | gmarkdown syntax checked section by section (§2–9), full reference document render |
-| `test/micromarkParser.test.ts` | micromark syntax accuracy, safety, Korean heading ids, pathological-input handling |
-| `test/superMarkdown.test.ts`, `superMarkdownMetadata.test.ts` | SuperMark Format syntax overall, Korean metadata keys |
+| `test/superMarkdown.test.ts`, `superMarkdownMetadata.test.ts` | SuperMark Format syntax overall, SuperMark Caption Guidelines, Korean metadata keys |
 | `test/syntaxHighlight.test.ts` | Per-language tokenization, theme classes, 4+ backtick fences |
 | `test/robustness.test.ts` | Broken/adversarial/random input: no exceptions, no delays, no script |
 | `test/previewLinks.test.ts` | Link click handling |

@@ -1,0 +1,75 @@
+{{#custom}}
+{{#documentationLines}}
+///{{{.}}}
+{{/documentationLines}}
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(dead_code)]
+pub struct {{typeName}} {
+  {{#members}}
+  {{#documentationLines}}
+  ///{{{.}}}
+  {{/documentationLines}}
+  {{#serdeRename}}
+  #[serde(rename = "{{{serdeRename}}}")]
+  {{/serdeRename}}
+  pub {{rustName}}: {{{type}}},
+  {{/members}}
+}
+{{/custom}}
+{{#enum}}
+{{#isStringType}}
+{{#documentationLines}}
+///{{{.}}}
+{{/documentationLines}}
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum {{typeName}} {
+  {{#members}}
+  {{#documentationLines}}
+  ///{{{.}}}
+  {{/documentationLines}}
+  #[serde(rename = {{{value}}})]
+  {{key}},
+  {{/members}}
+}
+{{/isStringType}}
+{{#isNumberType}}
+{{#documentationLines}}
+///{{{.}}}
+{{/documentationLines}}
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(i64)]
+#[allow(dead_code)]
+pub enum {{typeName}} {
+  {{#members}}
+  {{#documentationLines}}
+  ///{{{.}}}
+  {{/documentationLines}}
+  {{key}} = {{{value}}},
+  {{/members}}
+}
+
+impl serde::Serialize for {{typeName}} {
+  fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_i64(*self as i64)
+  }
+}
+
+impl<'de> serde::Deserialize<'de> for {{typeName}} {
+  fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    let raw = i64::deserialize(deserializer)?;
+    match raw {
+      {{#members}}
+      {{{value}}} => Ok(Self::{{key}}),
+      {{/members}}
+      other => Err(serde::de::Error::custom(format!("Unknown {{typeName}} value: {other}"))),
+    }
+  }
+}
+{{/isNumberType}}
+{{/enum}}
+{{#unionType}}
+#[allow(dead_code)]
+pub type {{unionTypeName}} = serde_json::Value;
+{{/unionType}}

@@ -6,7 +6,8 @@
     "dev": "vite",
     "lint": "eslint .",
     "typecheck": "tsc",
-    "codegen": "ts-gyb --config ./src/@codegen/config.json >/dev/null",
+    "codegen": "ts-gyb --config ./src/@codegen/config.json >/dev/null && node ./src/@codegen/rust-codegen.mjs",
+    "codegen:rust": "node ./src/@codegen/rust-codegen.mjs",
     "test": "jest",
     "build": "yarn lint && yarn typecheck && vite build"
   },

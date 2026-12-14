@@ -214,6 +214,7 @@ export function observeChanges() {
       } else {
         notifyViewDidUpdate();
       }
+      window.dispatchEvent(new CustomEvent('markedit-selection-change'));
 
       // Fragile but simple method to clear the syntax-aware selection stack
       clearSyntaxSelections();

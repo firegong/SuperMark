@@ -427,13 +427,22 @@ body.is-col-resizing * {
 }
 
 /* -----------------------------------------------------------------------------
-   Main Workspace Area (hosts #editor & Markdown preview)
+   Main Workspace Area (hosts #editor & Markdown preview + Status Bar)
    ----------------------------------------------------------------------------- */
+
+.markedit-workspace-column {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 
 .markedit-main-area {
   flex: 1;
   min-width: 0;
-  height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: row;
   position: relative;

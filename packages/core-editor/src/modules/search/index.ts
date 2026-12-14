@@ -32,6 +32,7 @@ import {
   setPreviewSearchMatchIndex,
   clearPreviewSearch,
   previewSearchCounterInfo,
+  revealBuiltinPreviewMatch,
 } from './previewSearch';
 
 type Normalizer = (x: string) => string;
@@ -155,6 +156,7 @@ export function updateQuery(options: SearchOptions) {
   // selection is not a match anymore.
   const isSelectedMatch = ranges.some(range => range.from === selection.from && range.to === selection.to);
   if (isSelectedMatch) {
+    revealBuiltinPreviewMatch(selection.from, selection.to, editor.state.sliceDoc(selection.from, selection.to));
     return;
   }
 
@@ -164,10 +166,12 @@ export function updateQuery(options: SearchOptions) {
     const range = EditorSelection.range(target.from, target.to);
     reselect(range);
     scrollIntoView(range, 'center');
+    revealBuiltinPreviewMatch(target.from, target.to, editor.state.sliceDoc(target.from, target.to));
     return;
   }
 
   // Cancel selection when nothing was found
+  clearPreviewSearch();
   if (!storage.hasSelection && options.inSelection !== true) {
     reselect(EditorSelection.cursor(selection.to));
   }
@@ -222,6 +226,13 @@ export function replaceNext() {
   });
   scrollSearchMatchToVisible();
   setPreviewSearchMatchIndex();
+  if (nextCandidate !== undefined) {
+    const mappedFrom = changes.mapPos(nextCandidate.from);
+    const mappedTo = changes.mapPos(nextCandidate.to);
+    revealBuiltinPreviewMatch(mappedFrom, mappedTo, editor.state.sliceDoc(mappedFrom, mappedTo));
+  } else {
+    clearPreviewSearch();
+  }
 }
 
 export function replaceAll() {
@@ -363,6 +374,7 @@ function navigateToMatch(term: string, direction: 'forward' | 'backward') {
   // In overlay mode the editor is hidden and the preview is the primary view;
   // sync its current-match indicator to the match the editor just landed on.
   setPreviewSearchMatchIndex();
+  revealBuiltinPreviewMatch(target.from, target.to, editor.state.sliceDoc(target.from, target.to));
 
   return true;
 }

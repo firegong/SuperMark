@@ -83,8 +83,8 @@ export interface UserSettings {
   d2Command: string;
   /** Preview typography per theme, see previewThemeStyles.ts. */
   previewThemeStyles: PreviewThemeStyles;
-  /** Apply gMarkdown-Format caption guidelines in SuperMark Format. */
-  gmarkdownGuidelines: boolean;
+  /** Apply SuperMark Caption Guidelines across diagrams, tables, code blocks, and figures. */
+  supermarkCaptionGuidelines: boolean;
 }
 
 interface SettingsModalController {
@@ -162,7 +162,7 @@ export function normalizeUserSettings(
     javaHome: '',
     d2Command: 'd2',
     previewThemeStyles: {},
-    gmarkdownGuidelines: true,
+    supermarkCaptionGuidelines: true,
   };
 
   const rawFontFamily = pickValue<string>(
@@ -250,7 +250,13 @@ export function normalizeUserSettings(
     javaHome: String(pickValue(raw, ['javaHome', 'preview.javaHome'], base.javaHome)),
     d2Command: String(pickValue(raw, ['d2Command', 'preview.d2Command'], base.d2Command)),
     previewThemeStyles: normalizePreviewThemeStyles(pickValue<unknown>(raw, ['previewThemeStyles', 'preview.themeStyles'], base.previewThemeStyles)),
-    gmarkdownGuidelines: Boolean(pickValue(raw, ['gmarkdownGuidelines', 'preview.gmarkdownGuidelines'], base.gmarkdownGuidelines)),
+    supermarkCaptionGuidelines: Boolean(
+      pickValue(
+        raw,
+        ['supermarkCaptionGuidelines', 'preview.supermarkCaptionGuidelines'],
+        base.supermarkCaptionGuidelines,
+      ),
+    ),
   };
 }
 
@@ -983,11 +989,11 @@ export function createSettingsModal(
       case 'markdownRenderer':
         window.chromeUI?.setMarkdownRenderer(String(value));
         break;
-      case 'gmarkdownGuidelines':
+      case 'supermarkCaptionGuidelines':
         if (window.chromeUI === undefined) {
-          superMarkdownEngine.setGmarkdownGuidelines(Boolean(value));
+          superMarkdownEngine.setSupermarkCaptionGuidelines(Boolean(value));
         } else {
-          window.chromeUI.setGmarkdownGuidelines(Boolean(value));
+          window.chromeUI.setSupermarkCaptionGuidelines(Boolean(value));
         }
         break;
       case 'diagramServer':
@@ -1049,7 +1055,7 @@ export function createSettingsModal(
     applyLocalChange('javaHome', next.javaHome);
     applyLocalChange('d2Command', next.d2Command);
     applyLocalChange('previewThemeStyles', next.previewThemeStyles);
-    applyLocalChange('gmarkdownGuidelines', next.gmarkdownGuidelines);
+    applyLocalChange('supermarkCaptionGuidelines', next.supermarkCaptionGuidelines);
     document.documentElement.dataset.appearance = next.appearance;
   }
 
@@ -1913,11 +1919,11 @@ export function createSettingsModal(
 
   function renderPreviewTab(): void {
     const guidelinesSection = createSection('SuperMark Format');
-    guidelinesSection.appendChild(createToggle('gMarkdown Caption Guidelines', settings.gmarkdownGuidelines, value => {
-      void updateSetting('gmarkdownGuidelines', value);
+    guidelinesSection.appendChild(createToggle('SuperMark Caption Guidelines', settings.supermarkCaptionGuidelines, value => {
+      void updateSetting('supermarkCaptionGuidelines', value);
     }));
     createElement('div', 'markedit-settings-hint', guidelinesSection,
-      'Applies gMarkdown-Format caption conventions for tables, diagrams, and figures without changing core SuperMark Format syntax.');
+      'Applies SuperMark Caption Guideline conventions for diagrams, tables, code blocks, and figures.');
 
     const options = previewStyleThemeOptions();
     const current = options.find(option => option.value === previewStyleThemeKey);

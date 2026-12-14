@@ -213,10 +213,10 @@ pub struct UserSettings {
     /// links, code and blockquotes), keyed by theme id or `extension:<script file name>`.
     #[serde(rename = "preview.themeStyles")]
     pub preview_theme_styles: Value,
-    /// Enable gMarkdown-Format guidelines (captions for tables, diagrams/code, and figures) in
-    /// SuperMark Format without introducing incompatible core syntax.
-    #[serde(rename = "preview.gmarkdownGuidelines")]
-    pub gmarkdown_guidelines: bool,
+    /// Enable SuperMark Caption Guidelines (captions for diagrams, tables, code blocks, and
+    /// figures) in SuperMark Format without introducing incompatible core syntax.
+    #[serde(rename = "preview.supermarkCaptionGuidelines")]
+    pub supermark_caption_guidelines: bool,
 
     /// Version of the settings file format, for one-time migrations (see `migrate_settings`).
     #[serde(rename = "meta.settingsRevision")]
@@ -305,7 +305,7 @@ impl Default for UserSettings {
             java_home: String::new(),
             d2_command: "d2".to_string(),
             preview_theme_styles: json!({}),
-            gmarkdown_guidelines: true,
+            supermark_caption_guidelines: true,
             settings_revision: SETTINGS_REVISION,
         }
     }
@@ -441,8 +441,8 @@ impl UserSettings {
                 self.preview_theme_styles.clone(),
             );
             obj.insert(
-                "gmarkdownGuidelines".to_string(),
-                json!(self.gmarkdown_guidelines),
+                "supermarkCaptionGuidelines".to_string(),
+                json!(self.supermark_caption_guidelines),
             );
         }
         val
@@ -507,8 +507,8 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         "preview.javaHome" | "javaHome" => Some("preview.javaHome"),
         "preview.d2Command" | "d2Command" => Some("preview.d2Command"),
         "preview.themeStyles" | "previewThemeStyles" => Some("preview.themeStyles"),
-        "preview.gmarkdownGuidelines" | "gmarkdownGuidelines" => {
-            Some("preview.gmarkdownGuidelines")
+        "preview.supermarkCaptionGuidelines" | "supermarkCaptionGuidelines" => {
+            Some("preview.supermarkCaptionGuidelines")
         }
         "meta.settingsRevision" => Some("meta.settingsRevision"),
         _ => None,
@@ -711,7 +711,7 @@ impl SettingsManager {
             serde_json::to_string(&settings.theme_extension).unwrap_or_else(|_| "\"\"".to_string());
         let preview_theme_styles_json = serde_json::to_string(&settings.preview_theme_styles)
             .unwrap_or_else(|_| "{}".to_string());
-        let gmarkdown_guidelines = settings.gmarkdown_guidelines;
+        let supermark_caption_guidelines = settings.supermark_caption_guidelines;
         let reduce_trans_str = if settings.reduce_transparency {
             "true"
         } else {
@@ -758,7 +758,7 @@ impl SettingsManager {
   window.chromeUI?.setEditorLivePreview?.({live_preview});
   window.chromeUI?.setThemeExtension?.({theme_extension_json});
   window.chromeUI?.setPreviewThemeStyles?.({preview_theme_styles_json});
-  window.chromeUI?.setGmarkdownGuidelines?.({gmarkdown_guidelines});
+  window.chromeUI?.setSupermarkCaptionGuidelines?.({supermark_caption_guidelines});
 }})();"#
         )
     }
@@ -904,14 +904,14 @@ mod tests {
         assert!(mgr
             .build_live_sync_js(&with_renderer)
             .contains("window.chromeUI?.setMarkdownRenderer?.(\"super\")"));
-        assert!(with_renderer.gmarkdown_guidelines);
+        assert!(with_renderer.supermark_caption_guidelines);
         let without_guidelines = mgr
-            .update_user_settings(&json!({ "gmarkdownGuidelines": false }))
-            .expect("disable gmarkdown guidelines");
-        assert!(!without_guidelines.gmarkdown_guidelines);
-        assert_eq!(without_guidelines.to_frontend_value()["gmarkdownGuidelines"], false);
+            .update_user_settings(&json!({ "supermarkCaptionGuidelines": false }))
+            .expect("disable SuperMark caption guidelines");
+        assert!(!without_guidelines.supermark_caption_guidelines);
+        assert_eq!(without_guidelines.to_frontend_value()["supermarkCaptionGuidelines"], false);
         assert_eq!(
-            without_guidelines.to_frontend_value()["preview.gmarkdownGuidelines"],
+            without_guidelines.to_frontend_value()["preview.supermarkCaptionGuidelines"],
             false
         );
 
@@ -929,7 +929,7 @@ mod tests {
         );
         assert!(mgr
             .build_live_sync_js(&without_guidelines)
-            .contains("window.chromeUI?.setGmarkdownGuidelines?.(false)"));
+            .contains("window.chromeUI?.setSupermarkCaptionGuidelines?.(false)"));
     }
 
     #[test]

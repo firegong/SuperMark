@@ -62,6 +62,7 @@ SuperMark was created to showcase and test **SuperMark Format** — a unified ma
 - **Paste Clipboard Images as Files (VS Code Style)**: Press `Cmd/Ctrl+V` with an image or screenshot on the clipboard. SuperMark saves it to your configured folder (default `assets/` relative to the document, or bundle root for `.textbundle`) as `image.png`, `image-1.png`, etc., and inserts `![alt](assets/image.png)`.
   - Configure the destination folder in **Settings → Assistant → Image Paste → Image Folder** using relative paths or tokens such as `assets`, `.`, or `images/${documentBaseName}`.
 - **Keyboard Keys (`kbd:[...]`)**: In **SuperMark Format**, write `kbd:[Ctrl+S]`, `kbd:[Esc]`, or `<kbd>Ctrl</kbd>` to render keycaps without conflicting with regular `[brackets]`.
+- **SuperMark Caption Guidelines**: Enable or toggle under **Settings → Preview → SuperMark Caption Guidelines** to format numbered/labeled captions consistently across **diagrams**, **tables**, **code blocks**, and **figures** (`<!-- diagram/table/code/figure title="..." -->`, pre-caption lines like `Diagram:`/`Table:`/`Code:`/`Figure:` or Korean `도표:`/`표:`/`코드:`/`그림:`, inline `{title="..."}`/`{caption="..."}`, and post-captions `[Diagram: ...]`).
 - **Text Replacements & Custom Shortcuts**: Configure instant symbol replacements (`->` → `→`), snippet triggers (`/date`, `/todo`, `/table`, `/puml`), and custom keybindings in **Settings → Assistant**.
 
 ### 5. Keyboard Shortcuts Reference

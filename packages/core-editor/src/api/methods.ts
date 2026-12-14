@@ -4,7 +4,7 @@ import { LanguageDescription, LanguageSupport } from '@codemirror/language';
 import { MarkdownConfig } from '@lezer/markdown';
 import { EditorConfigChange, MarkEdit, RuntimeInfo } from 'markedit-api';
 import { markdownConfigurationsForPath } from '../extensions';
-import { playSystemBeep as beep } from '../common/utils';
+import { getEditorText } from '../core';
 
 type EditorReadyListener = (editor: EditorView) => void;
 type EditorConfigChangeListener = (...change: EditorConfigChange) => void;
@@ -37,6 +37,13 @@ export async function openDocument(path: string, options?: Parameters<MarkEdit['
 }
 
 export async function saveDocument(): Promise<boolean> {
+  if (window.webkit?.messageHandlers?.bridge === undefined && window.__TAURI_INTERNALS__?.invoke !== undefined) {
+    return Boolean(await window.__TAURI_INTERNALS__.invoke('save_document_content', {
+      text: getEditorText(),
+      saveAs: false,
+      silent: false,
+    }));
+  }
   return window.nativeModules.api.saveDocument();
 }
 
@@ -71,7 +78,7 @@ export function relaunchApp(): void {
 }
 
 export function playSystemBeep(): void {
-  beep();
+  window.nativeModules.api.playSystemBeep();
 }
 
 export function addExtension(extension: Extension) {

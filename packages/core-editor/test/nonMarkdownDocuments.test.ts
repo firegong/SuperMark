@@ -9,6 +9,7 @@ import { openFolder } from '../src/chrome/sidebar';
 import { renderCodeDocumentHtml } from '../src/modules/markdown-renderer';
 import { diagramBlockHtml } from '../src/modules/markdown-renderer/plugins/builtin';
 import { resetEditor } from '../src/core';
+import * as search from '../src/modules/search';
 
 describe('Non-Markdown text & source files and diagram source copy', () => {
   const originalClipboard = navigator.clipboard;
@@ -212,5 +213,52 @@ describe('Non-Markdown text & source files and diagram source copy', () => {
     rustItem?.click();
     await Promise.resolve();
     expect(invokeMock).toHaveBeenCalledWith('open_document', { path: '/workspace/main.rs' });
+  });
+
+  test('Find navigation scrolls built-in preview in split and preview modes', async () => {
+    const lines = [
+      '# Title',
+      'targetWord near top',
+      ...Array.from({ length: 80 }, (_, index) => `Paragraph line ${index + 1}`),
+      'targetWord near bottom',
+    ];
+    setDocumentPath('/workspace/note.md');
+
+    for (const mode of ['split', 'preview'] as const) {
+      await resetEditor(lines.join('\n'), { anchor: 0, head: 0 });
+      setMarkdownPreviewMode(mode);
+      const previewBody = document.querySelector<HTMLElement>('.markedit-preview-body');
+      expect(previewBody).not.toBeNull();
+      if (!previewBody) {
+        continue;
+      }
+
+      Object.defineProperty(previewBody, 'scrollHeight', { value: 2000, configurable: true });
+      Object.defineProperty(previewBody, 'clientHeight', { value: 400, configurable: true });
+      previewBody.scrollTop = 0;
+
+      search.updateQuery({
+        search: 'targetWord',
+        caseSensitive: false,
+        diacriticInsensitive: false,
+        wholeWord: false,
+        literal: true,
+        regexp: false,
+        refocus: false,
+      });
+
+      search.findNext('targetWord');
+      const topMatchScroll = previewBody.scrollTop;
+
+      search.findNext('targetWord');
+      const bottomMatchScroll = previewBody.scrollTop;
+      expect(bottomMatchScroll).toBeGreaterThan(topMatchScroll);
+      expect(bottomMatchScroll).toBeGreaterThan(1000);
+
+      search.findPrevious('targetWord');
+      expect(previewBody.scrollTop).toBeLessThan(bottomMatchScroll);
+    }
+
+    setMarkdownPreviewMode('editor');
   });
 });

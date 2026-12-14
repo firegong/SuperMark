@@ -1,7 +1,7 @@
 import { escapeHtml } from '../../utils';
 import { filterHtmlTag, htmlTagPattern, isSafeUrl, scopedDocumentStyle } from '../../core/htmlSanitizer';
 import { parseAttributes, safeClassNames, sanitizeSize } from './attributes';
-import { group, isGmarkdownGuidelinesEnabled, normalizeLabel, placeholderEnd, placeholderStart, slugifyUnicode, type SuperContext } from './context';
+import { group, isSupermarkCaptionGuidelinesEnabled, normalizeLabel, placeholderEnd, placeholderStart, slugifyUnicode, type SuperContext } from './context';
 
 /**
  * Left-to-right inline scanner for SuperMarkdown.
@@ -208,10 +208,10 @@ export interface StandaloneImageInfo {
 
 /**
  * Parses a paragraph whose entire content is a single markdown image (`![alt](src "title"){attrs} [#fig:id]`)
- * when gMarkdown guidelines are enabled and it carries a caption or label.
+ * when SuperMark Caption Guidelines are enabled and it carries a caption or label.
  */
-export function parseStandaloneImage(text: string, context: SuperContext): StandaloneImageInfo | null {
-  if (!isGmarkdownGuidelinesEnabled(context) || !text.startsWith('![')) {
+export function parseStandaloneImage(text: string, context: SuperContext, allowUncaptioned = false): StandaloneImageInfo | null {
+  if ((!allowUncaptioned && !isSupermarkCaptionGuidelinesEnabled(context)) || !text.startsWith('![')) {
     return null;
   }
 
@@ -234,7 +234,7 @@ export function parseStandaloneImage(text: string, context: SuperContext): Stand
   }
 
   const parsedAttrs = attrs === null ? null : parseAttributes(attrs.source);
-  const explicitCaption = parsedAttrs?.values.get('caption')?.trim();
+  const explicitCaption = (parsedAttrs?.values.get('caption') ?? parsedAttrs?.values.get('title'))?.trim();
   const titleText = image.title.trim();
   const plainAlt = stripMarkup(alt).trim();
 
@@ -248,7 +248,7 @@ export function parseStandaloneImage(text: string, context: SuperContext): Stand
   }
 
   const label = parsedAttrs?.values.get('label') ?? parsedAttrs?.id ?? group(labelMatch, 1);
-  if (caption === null && label === undefined) {
+  if (!allowUncaptioned && caption === null && label === undefined) {
     return null;
   }
 

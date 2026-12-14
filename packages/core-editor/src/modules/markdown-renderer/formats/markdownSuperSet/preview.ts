@@ -14,7 +14,11 @@ export const superSetPreview: PreviewRenderer = {
   id: 'super-set',
   render(body, text, engine, host) {
     removePreviewFrame(body);
-    patchPreviewHtml(body, engine.render(text, includeOptions(text, () => host.rerender())));
+    const includeOpts = includeOptions(text, () => host.rerender());
+    const options = host.outputFormat !== undefined
+      ? { ...includeOpts, outputFormat: host.outputFormat }
+      : includeOpts;
+    patchPreviewHtml(body, engine.render(text, options));
     attachTabSets(body, host);
     resolvePreviewImages(body);
     host.didRenderHtml(body);

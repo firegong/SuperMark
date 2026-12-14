@@ -30,10 +30,10 @@ export interface SuperMarkdownOptions extends MarkdownRenderOptions {
   /** Renders a diagram that has no built-in renderer, e.g. PlantUML (§14). Must return safe SVG/HTML. */
   diagramRenderer?: (lang: string, code: string, options: Map<string, string>) => string | null;
   /** Output format used for `.only-*` blocks (§24). The preview is `html`. */
-  outputFormat?: 'html' | 'latex' | 'docx';
+  outputFormat?: 'html' | 'pdf' | 'latex' | 'docx';
   crossRefLabels?: Partial<CrossRefLabels>;
-  /** Enable gMarkdown-Format guidelines for table, diagram/code, and figure captions. */
-  enableGmarkdownGuidelines?: boolean;
+  /** Enable SuperMark Caption Guidelines for diagrams, tables, code blocks, and figures. */
+  enableSupermarkCaptionGuidelines?: boolean;
 }
 
 export interface HeadingInfo {
@@ -70,8 +70,8 @@ export interface SuperContext {
   highlightCode(code: string, lang: string): string;
 }
 
-export function isGmarkdownGuidelinesEnabled(context: SuperContext): boolean {
-  return context.options.enableGmarkdownGuidelines !== false;
+export function isSupermarkCaptionGuidelinesEnabled(context: SuperContext): boolean {
+  return context.options.enableSupermarkCaptionGuidelines !== false;
 }
 
 export const defaultCrossRefLabels: CrossRefLabels = {

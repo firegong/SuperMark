@@ -28,6 +28,9 @@ import {
 } from '../src/modules/markdown-renderer';
 import * as editor from './utils/editor';
 import { initChromeUI } from '../src/chrome';
+import { initStatusBar, setStatusBarDocumentMeta, updateStatusBar } from '../src/chrome/statusBar';
+import { showAlert, showTextBox } from '../src/api/ui';
+import { saveDocument } from '../src/api/methods';
 
 describe('Chrome UI', () => {
   let mockedWebModules: {
@@ -664,7 +667,7 @@ describe('Settings Modal', () => {
     javaHome: '',
     d2Command: 'd2',
     previewThemeStyles: {},
-    gmarkdownGuidelines: true,
+    supermarkCaptionGuidelines: true,
     keybindings: '{}',
   };
 
@@ -1609,7 +1612,7 @@ describe('Settings Modal Window Controls', () => {
     javaHome: '',
     d2Command: 'd2',
     previewThemeStyles: {},
-    gmarkdownGuidelines: true,
+    supermarkCaptionGuidelines: true,
     keybindings: '{}',
   };
 
@@ -2026,7 +2029,7 @@ describe('PDF Export & Page Selection', () => {
     expect(document.querySelector('.markedit-pdf-modal')).not.toBeNull();
   });
 
-  test('preview settings toggle persists gmarkdownGuidelines and refreshes preview', async () => {
+  test('preview settings toggle persists supermarkCaptionGuidelines and refreshes preview', async () => {
     const doc = 'Table: 테스트 표\n| A |\n|---|\n| 1 |';
     const invoke = jest.fn(async (_cmd: string, _args?: Record<string, unknown>) => null);
     window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
@@ -2049,7 +2052,7 @@ describe('PDF Export & Page Selection', () => {
     await flushAsync();
 
     const toggles = Array.from(document.querySelectorAll('.markedit-settings-toggle'));
-    const row = toggles.find(item => item.textContent.includes('gMarkdown Caption Guidelines'));
+    const row = toggles.find(item => item.textContent.includes('SuperMark Caption Guidelines'));
     expect(row).toBeDefined();
     const checkbox = row?.querySelector('input[type="checkbox"]') as HTMLInputElement;
     expect(checkbox.checked).toBe(true);
@@ -2058,9 +2061,9 @@ describe('PDF Export & Page Selection', () => {
     checkbox.dispatchEvent(new Event('change'));
     await flushAsync();
 
-    expect(invoke).toHaveBeenCalledWith('settings_update', { patch: { gmarkdownGuidelines: false } });
+    expect(invoke).toHaveBeenCalledWith('settings_update', { patch: { supermarkCaptionGuidelines: false } });
     expect(previewBody.innerHTML).not.toContain('<caption class="msm-caption">');
-    window.chromeUI?.setGmarkdownGuidelines(true);
+    window.chromeUI?.setSupermarkCaptionGuidelines(true);
   });
 
   test('general settings can discover and select an OpenJDK path for PlantUML', async () => {
@@ -2164,5 +2167,99 @@ describe('PDF Export & Page Selection', () => {
       return typeof patch?.arrowReplacements === 'string' && patch.arrowReplacements.includes('Alt+Shift+R');
     });
     expect(shortcutCall).toBeDefined();
+  });
+
+  test('status bar reflects cursor, selection, encoding, and cycles line endings', async () => {
+    const invoke = jest.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'document_meta') {
+        return { encoding: 'UTF-8 with BOM', lineEndings: 'LF' };
+      }
+      if (cmd === 'set_document_line_endings') {
+        return { encoding: 'UTF-8 with BOM', lineEndings: args?.lineEndings ?? 'CR' };
+      }
+      return null;
+    });
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    initChromeUI();
+    const bar = initStatusBar();
+    await flushAsync();
+
+    expect(bar.textContent).toContain('UTF-8 with BOM');
+    expect(bar.textContent).toContain('LF');
+    expect(bar.textContent).toContain('Ln 1, Col 1');
+
+    window.editor.dispatch({ selection: { anchor: 2, head: 7 } });
+    updateStatusBar();
+    expect(bar.textContent).toContain('Ln 1, Col 8 (5 selected)');
+
+    const eolBtn = Array.from(bar.querySelectorAll('button')).find(btn => btn.textContent === 'LF');
+    eolBtn?.click();
+    await flushAsync();
+    expect(invoke).toHaveBeenCalledWith('set_document_line_endings', { lineEndings: 'CR' });
+    expect(bar.textContent).toContain('CR');
+
+    setStatusBarDocumentMeta({ encoding: 'EUC-KR', lineEndings: 'CRLF' });
+    expect(bar.textContent).toContain('EUC-KR');
+    expect(bar.textContent).toContain('CRLF');
+  });
+
+  test('showAlert custom buttons, showTextBox, and saveDocument await desktop resolution', async () => {
+    const originalWebkit = window.webkit;
+    const originalTauri = window.__TAURI_INTERNALS__;
+    window.webkit = undefined as unknown as typeof window.webkit;
+    const invoke = jest.fn(async (cmd: string, _args?: Record<string, unknown>) => cmd === 'save_document_content');
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    initChromeUI();
+
+    const alertPromise = showAlert({
+      title: 'Confirm Merge',
+      message: 'Pick an option.',
+      buttons: ['Apply', 'Reload', 'Cancel'],
+    });
+    const dialogButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.markedit-chrome-modal-footer button'));
+    expect(dialogButtons.map(b => b.textContent)).toEqual(['Apply', 'Reload', 'Cancel']);
+    dialogButtons[1]?.click();
+    await expect(alertPromise).resolves.toBe(1);
+
+    const promptPromise = showTextBox({ title: 'Enter Tag', defaultValue: 'v1' });
+    const promptInput = document.querySelector<HTMLInputElement>('.markedit-chrome-modal-input');
+    expect(promptInput?.value).toBe('v1');
+    if (promptInput) {
+      promptInput.value = 'v2-custom';
+    }
+    const okBtn = document.querySelector<HTMLButtonElement>('.markedit-chrome-modal-footer .markedit-chrome-action-button');
+    okBtn?.click();
+    await expect(promptPromise).resolves.toBe('v2-custom');
+
+    await expect(saveDocument()).resolves.toBe(true);
+    expect(invoke).toHaveBeenCalledWith('save_document_content', {
+      text: window.editor.state.doc.toString(),
+      saveAs: false,
+      silent: false,
+    });
+
+    window.webkit = originalWebkit;
+    window.__TAURI_INTERNALS__ = originalTauri;
+  });
+
+  test('outputFormat option controls only-html and only-pdf conditional blocks', () => {
+    setMarkdownRenderer('super');
+    const source = [
+      '::: only-html',
+      'HTML ONLY TEXT',
+      ':::',
+      '',
+      '::: only-pdf',
+      'PDF ONLY TEXT',
+      ':::',
+    ].join('\n');
+
+    const htmlOut = getActiveMarkdownRenderer().render(source, { outputFormat: 'html' });
+    expect(htmlOut).toContain('HTML ONLY TEXT');
+    expect(htmlOut).not.toContain('PDF ONLY TEXT');
+
+    const pdfOut = getActiveMarkdownRenderer().render(source, { outputFormat: 'pdf' });
+    expect(pdfOut).toContain('PDF ONLY TEXT');
+    expect(pdfOut).not.toContain('HTML ONLY TEXT');
   });
 });

@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
+import { execFileSync } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import { renderCode } from 'ts-gyb/dist/renderer/renderer';
 import { createNativeModule, NativeModule } from '../src/bridge/nativeModule';
@@ -72,5 +74,22 @@ describe('Tauri WebView2 bridge transport', () => {
     expect(rendered).toContain('pub trait NativeModuleTokenizer: Send + Sync');
     expect(rendered).toContain('pub const NAME: &\'static str = "tokenizer";');
     expect(rendered).toContain('let result = self.module.moveWordBackward(parameter_line, parameter_pos);');
+  });
+
+  test('generates Rust shared types, config, and native bridge modules via ts-gyb config', () => {
+    const codegenScript = path.join(__dirname, '../src/@codegen/rust-codegen.mjs');
+    execFileSync('node', [codegenScript], { stdio: 'pipe' });
+
+    const generatedRoot = path.join(__dirname, '../../../src-tauri/src/bridge/generated');
+    expect(fs.existsSync(path.join(generatedRoot, 'shared_types.rs'))).toBe(true);
+    expect(fs.existsSync(path.join(generatedRoot, 'config.rs'))).toBe(true);
+    expect(fs.existsSync(path.join(generatedRoot, 'native/native_module_tokenizer.rs'))).toBe(true);
+
+    const sharedSource = fs.readFileSync(
+      path.join(generatedRoot, 'shared_types.rs'),
+      'utf8',
+    );
+    expect(sharedSource).toContain('pub struct RuntimeInfo');
+    expect(sharedSource).toContain('pub struct TextTokenizeAnchor');
   });
 });

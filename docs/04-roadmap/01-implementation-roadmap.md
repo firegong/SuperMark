@@ -1,9 +1,9 @@
 # Implementation Roadmap
 
 - **Document ID**: `PLAN-001`
-- **Date**: 2026-11-08 (initial), 2026-11-21 (revised based on current implementation)
-- **Status**: v2.0 — Phases 1–4 completed (with amendments), Phase 5+ planned
-- **Related Documents**: `REQ-002` Requirements (implementation status), `ARCH-002` Bridge Specification (method status)
+- **Date**: 2026-11-08 (initial), 2026-11-21 (v2.0), 2026-12-14 (v2.2 Phase 5 & 6 implementation update)
+- **Status**: v2.2 — Phases 1–4 and Phase 6 completed; Phase 5 implementation items completed except real Windows hardware validation & multi-version live updater test
+- **Related Documents**: `REQ-002` Requirements (implementation status), `ARCH-002` Bridge Specification (method status), `PERF-001` Large Document Rendering Performance (`docs/04-roadmap/02-large-document-rendering-performance.md`)
 
 Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 
@@ -14,12 +14,12 @@ Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 | Phase | Period | Objective | Status |
 | :--- | :--- | :--- | :---: |
 | Phase 1 | 2026-11-08 | Core Port & PoC | Completed |
-| Phase 2 | 2026-11-08 | Native Shell & Core Features | Completed (2 items amended → Phase 5) |
-| Phase 3 | 2026-11-08 | Extension Compatibility & Packaging | Completed (1 item partially completed) |
-| Phase 4 | 2026-11-09 ~ 11-21 | Preview/Parsers, Themes/Settings, Windows Quality, Robustness, Rebranding | Completed |
-| Phase 5 | Next | Data Integrity, Real Windows Device Verification, Security Finalization | Planned (P0) |
-| Phase 6 | Next | Extension APIs, Export & Convenience Features | Planned (P1) |
-| Phase 7 | Later | SuperMark Format Advanced Features, Word Suggestions, Performance | Planned (P2) |
+| Phase 2 | 2026-11-08 | Native Shell & Core Features | Completed (`M2.1`→`M6.6`, `M2.3`→`M5.1`) |
+| Phase 3 | 2026-11-08 | Extension Compatibility & Packaging | Completed (`M3.2`→`M5.3`/`M6.3`/`M6.7`) |
+| Phase 4 | 2026-11-09 ~ 12-14 | Preview/Parsers, Themes/Settings, PDF/Image Export, VS Code Find/Replace, Drag-Drop & Code Docs, Optimization | Completed |
+| Phase 5 | 2026-12-14 | Data Integrity, OS Secret Storage, Bundle Sizing (Real Windows & live updater tests remain) | Partially Completed (P0) |
+| Phase 6 | 2026-12-14 | Status Bar, Extension APIs, TextBundle UX, Retention Caps, `ts-gyb` Rust Codegen | Completed (P1) |
+| Phase 7 | Later | SuperMark Format Advanced Features, Word Suggestions, Performance Phases 3–4 | Planned (P2) |
 
 ---
 
@@ -32,69 +32,71 @@ Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 - [x] **M1.4**: `src-tauri` bootstrap, local `.md` file open, edit, and save
 
 ### Phase 2: Native Shell & Core Features
-- [ ] ~~**M2.1**: ts-gyb Rust templates and shared DTOs~~ → **Amended: Incomplete**. Codegen currently only renders Swift; the Rust bridge was written manually → Phase 6 `M6.6`
+- [x] **M2.1**: `ts-gyb` Rust templates and shared DTOs *(originally amended to Phase 6; completed in **M6.6**)*
 - [x] **M2.2**: Native menu bar and accelerators (`muda`)
-- [x] **M2.3**: `DocumentManager` — encoding detection, line ending preservation, modified indicator, save prompt before close. ~~External file watcher~~ → **Amended: Unlinked** → Phase 5 `M5.1`
+- [x] **M2.3**: `DocumentManager` — encoding detection, line ending preservation, modified indicator, save prompt before close, external file watcher *(completed in **M5.1**)*
 - [x] **M2.4**: Find/Replace bar, Table of Contents popover, word count statistics
 - [x] **M2.5**: `settings.json` and real-time settings live sync
 
 ### Phase 3: Extension Compatibility & Packaging
 - [x] **M3.1**: `scripts/`, `styles/` extension loaders
-- [~] **M3.2**: Extension Native APIs → **Amended: Partially Complete**. Open/save panels, terminate/relaunch absent; text prompt returns prior to input; secret storage uses plaintext → `M5.3`, `M6.3`
+- [x] **M3.2**: Extension Native APIs — `showOpenPanel`/`showSavePanel`, `terminateApp`/`relaunchApp`/`playSystemBeep`, awaitable `showTextBox`/`saveDocument`/`showAlert`, and DPAPI/Keychain secret storage *(completed in **M5.3**, **M6.3**, **M6.7**)*
 - [x] **M3.3**: Auto-backup, multi-window support, `.textbundle`/`.textpack` support
 - [x] **M3.4**: File associations, CLI file arguments, NSIS installer, GitHub Actions CI build
 
-### Phase 4: Preview, Themes, Windows Quality (2026-11-09 ~ 11-21)
-- [x] **M4.1 App Chrome & Extension Manager**: Settings, version history, extension manager (discover, install, update, sha256 checksums, update behavior) modals, platform-adaptive window controls
-- [x] **M4.2 Preview**: Split / Markdown preview views, bidirectional interpolated scroll sync (paused during edit/selection), checkboxes, code copy, secure link routing
-- [x] **M4.3 Parsers**: CommonMark, GFM, Extended, SuperMark Format, micromark (via mdast), gmarkdown Markdown (`docs/reference/GMARKDOWN-SYNTAX.md`), markdown-it — modular architecture where each format has its own folder (`formats/`) containing parser + preview, shared preview components and engines, preview markup contract helpers, and parser contract tests (`DES-002`)
-- [x] **M4.4 Renderer Plugins**: Mermaid (bundled), PlantUML, D2, Graphviz (local) + Kroki server fallback; LaTeX → MathML; ~60 language code syntax highlighting (shared between editor and preview, theme colors)
-- [x] **M4.5 Themes & Settings**: Theme picker with swatches, 16 per-theme preview default and custom styles, theme extension selection, settings migration (`DES-003`)
-- [x] **M4.6 Windows Quality**: Opaque panels by default, Korean font stacks (Pretendard & D2Coding bundled), DPI-aware window sizing, Windows-native scrollbars
-- [x] **M4.7 Reliability**: Crash recovery enabled by default, single instance enforcement, bring existing window to front on open, version history deletion and ID validation
-- [x] **M4.8 Robustness**: Malformed, hostile, and randomized input test suite, nesting depth limits, linear-time paragraphs, corrupted config fault tolerance
-- [x] **M4.9 Rebranding**: App name SuperMark, syntax SuperMark Format, executable `SuperMark.exe`, repository `firegong/SuperMark`
-- [x] **M4.10 Self-Updater**: `tauri-plugin-updater`, public release repository `firegong/SuperMark-releases`, signed update files with `latest.json`, menu and startup check, skip version (`ARCH-001` §8.1, release procedure `docs/06-release/01-release-procedure.md`)
+### Phase 4: Preview, Themes, Windows Quality, UX & Optimization (2026-11-09 ~ 12-14)
+- [x] **M4.1 App Chrome & Extension Manager**: Settings, version history, extension manager (discover, install, update, sha256 checksums, update behavior) modals, platform-adaptive window controls, VS Code-style keyboard shortcut settings editor (`keybindings.ts`, `settingsModal.ts`)
+- [x] **M4.2 Preview**: Split / Markdown preview views, bidirectional interpolated scroll sync (paused during edit/selection, synced cleanly during Find navigation in Split/Markdown views via `previewSearch.ts` + `revealSearchMatchInPreview`), checkboxes, diagram/image clipboard copy (PNG + source code Copy button), copy-friendly Unicode character symbols for callout/alert blocks (`alertSymbolHtml` in `previewMarkup.ts`, shared across `core/blockEngine.ts` and `formats/markdownSuperSet/blocks.ts`, replacing `<svg>` icons), clipboard image paste into `assets/`, secure link routing
+- [x] **M4.3 Parsers**: CommonMark, GFM, Extended, SuperMark Format, micromark (via mdast), markdown-it compatibility — modular format architecture (`formats/`), shared preview engines/components, preview markup contract helpers, full **SuperMark Caption Guidelines** across diagram/table/code/figure (`<!-- ... title="..." -->`, pre-caption lines, inline/attribute `{title=...}`/`{caption=...}`, `[Type: ...]` post-captions, fallback captions in `blocks.ts` & `inline.ts`), and parser contract tests (`DES-002`)
+- [x] **M4.4 Renderer Plugins**: Mermaid (bundled), PlantUML (with Scoop/OpenJDK resolver), D2, Graphviz (local), draw.io + Kroki server fallback; LaTeX → MathML; ~60 language code syntax highlighting (shared between editor and preview, theme colors)
+- [x] **M4.5 Themes & Settings**: Theme picker with swatches, 16 per-theme preview default and custom styles (including SuperMark Light/Dark default themes), theme extension selection, settings migration (`DES-003`)
+- [x] **M4.6 Windows Quality**: Opaque panels by default, Korean font stacks (Pretendard & D2Coding bundled), DPI-aware window sizing, Windows-native scrollbars, Windows WebView2 OLE `IDropTarget` drag-and-drop re-registration (`drag_drop.rs`)
+- [x] **M4.7 Reliability & Document Support**: Crash recovery enabled by default, single instance enforcement, bring existing window to front on open, version history deletion and ID validation, plain-text & source-code document viewing/code-preview, unsupported file blocking in file tree
+- [x] **M4.8 Robustness & Rendering Optimization**: Malformed, hostile, and randomized input test suite, nesting depth limits, linear-time paragraphs, corrupted config fault tolerance; block HTML caching & DOM patching (`PERF-001` Phases 1–2); VS Code Find/Replace layout + `$0` regex expansion
+- [x] **M4.9 Rebranding**: App name SuperMark, syntax SuperMark Format, SuperMark Caption Guidelines naming, executable `SuperMark.exe`, repository `firegong/SuperMark`, user guide in `README.md` / `README.ko.md`, and complete removal of legacy `gmarkdown`/`gmark`/`gsync` traces across code, styles, Rust settings, docs, and tests
+- [x] **M4.10 Self-Updater**: `tauri-plugin-updater`, release repository `firegong/SuperMark`, signed update files with `latest.json` and `plugins.updater.pubkey`, menu and startup check, skip version (`ARCH-001` §8.1, release procedure `docs/06-release/01-release-procedure.md`)
+
+### Phase 5 (Implementation Complete — 2026-12-14)
+- [x] **M5.1 External File Change Detection & Merge**: `ExternalFileWatcher` (`src-tauri/src/document/watcher.rs`), self-save ignore, silent auto-reload when clean, external delete/rename handling (`__markeditExternalFileMissing` → Save As / Keep Open / Close), and common-ancestor 3-way merge (`threeWayMerge.ts`, `externalChangeModal.ts`, `external_change_diff` in `src-tauri/src/lib.rs`) with per-conflict chunk resolution (`Use Mine` / `Use Disk` / `Keep Both`).
+- [x] **M5.3 Secure Secret Storage**: `SecretStorageManager` (`src-tauri/src/bridge/secret_storage.rs`) protecting values via Windows DPAPI (`CryptProtectData`/`CryptUnprotectData`), macOS Keychain (`/usr/bin/security`), and sealed envelopes (`secrets.protected.json`) with automatic one-time migration and removal of legacy plaintext `secrets.json`.
+
+### Phase 6: Feature Polish (Completed 2026-12-14)
+- [x] **M6.1 Status Bar**: Interactive bottom status bar (`statusBar.ts`) displaying document language mode, `Ln X, Col Y (N selected)` (click → Go To Line), live line endings (`CRLF`/`LF`/`CR` click-cycle via `set_document_line_endings`), encoding (`document_meta` + `__markeditDocumentMetaChanged`), and word/char count (click → Statistics).
+- [x] **M6.2 PDF / Image Export & Format Conditions**: Multi-page PDF/PNG/JPG export (`src-tauri/src/pdf.rs` using WebView2 `PrintToPdf` and macOS `WKPDFConfiguration`, `pdfExportModal.ts`), `msm-pagebreak` (§22), and `outputFormat` (`'pdf'` for PDF export vs `'html'` for screen/image) conditional blocks (`only-pdf` / `only-html`, §24).
+- [x] **M6.3 Extension API Host Completion**: `showOpenPanel` / `showSavePanel` (`rfd::AsyncFileDialog`), `terminateApp`, `relaunchApp`, `playSystemBeep` in `src-tauri/src/lib.rs`, awaitable `saveDocument()` (`api/methods.ts`), awaitable `showTextBox()` / `showAlert()` via Chrome UI modals (`api/ui.ts`), and `stateGetterID` (`contextMenu.ts`).
+- [x] **M6.4 TextBundle / TextPack UX Polish**: Read/write (`src-tauri/src/document/textbundle.rs`), asset preservation, dropped `.textbundle` folder handling (`drag_drop.rs`), `File > Open TextBundle...` folder picker (`menu/mod.rs`), Save As filters (`lib.rs`, `document/mod.rs`), and `.textbundle`/`.textpack` entries in `tauri.conf.json` `bundle.fileAssociations`.
+- [x] **M6.5 Version History Retention & Cleanup**: `VersionManager` (`src-tauri/src/document/versions.rs`) enforcing `RetentionPolicy` caps (`DEFAULT_MAX_VERSIONS_PER_FILE = 50`, `DEFAULT_MAX_VERSION_AGE_SECS = 30d`, `DEFAULT_MIN_VERSIONS_TO_KEEP = 5`) automatically on `record_version()`, plus `enforce_retention` and `cleanup_all`.
+- [x] **M6.6 `ts-gyb` Rust Codegen Target**: Added `rendering.rust` configuration (`@codegen/config.json`), Rust Mustache templates (`rust-shared-types.mustache`, `rust-config.mustache`, `rust-named-type.mustache`, `rust-native-module.mustache`), and `@codegen/rust-codegen.mjs` wired to `yarn codegen` / `yarn codegen:rust`, generating compiled Rust modules under `src-tauri/src/bridge/generated/`.
+- [x] **M6.7 `showAlert` Custom Button Labels**: Cross-platform `alertModal.ts` supporting arbitrary `buttons?: string[]` labels and exact 0-based clicked index resolution (`api/ui.ts` → `chromeUI.showAlert`).
 
 ---
 
 ## 3. Remaining Work
 
-### Phase 5 (P0): Data Integrity & Release Readiness
+Status legend: `[~]` Partially Completed · `[ ]` Not Started
 
-| ID | Task | Basis | Scale |
-| --- | --- | --- | :---: |
-| M5.1 | External file change detection: reload if clean (preserve cursor), notify/diff/merge if dirty (3-way merge on common ancestor, chunk selection), delete/rename notifications, ignore self-saves | FR-02.3 | L |
-| M5.2 | Real Windows device validation: font rendering, opaque panels, window sizing, single instance, file associations, `SuperMark.exe` install/update overwrite | FR-07, M4.9 | S |
-| M5.3 | Migrate secret storage to Windows Credential Manager (`keyring` or DPAPI) and migrate existing `secrets.json` | FR-04.5 | M |
-| M5.4 | Measure installer size and re-evaluate NFR-01 target (e.g. on-demand Mermaid download, font subsetting) | NFR-01 | S |
-| M5.5 | Configure update signing keys/tokens in GitHub Secrets, insert public key in `tauri.conf.json`, release two sequential test versions to verify live updater on Windows and macOS | FR-03.7 | S |
+### Phase 5 (P0): Remaining Environment & Release Validation
 
-### Phase 6 (P1): Feature Polish
-
-| ID | Task | Basis | Scale |
-| --- | --- | --- | :---: |
-| M6.1 | Status bar (line/col, selection length, encoding, line ending) | FR-03.5 | M |
-| M6.2 | PDF export (WebView2 `PrintToPdf`), print options, page break §22 and format condition §24 support | FR-03.6 | M |
-| M6.3 | Extension API completion: `showTextBox` input waiting, `showOpenPanel`/`showSavePanel`, `terminateApp`/`relaunchApp`/`playSystemBeep`, `saveDocument` awaitable return, extension menu `stateGetterID` | FR-04.2 | M |
-| M6.4 | TextBundle UI: open folder picker, save dialog filter, file associations | FR-02.1 | S–M |
-| M6.5 | Version history retention limits, count caps, and automatic cleanup | FR-02.8 | S |
-| M6.6 | Add Rust target to `ts-gyb` to auto-generate bridge definitions and prevent type drift | ARCH-002 §5 | M |
-| M6.7 | `showAlert` custom button labels (`rfd` with `common-controls-v6`) | FR-04.2 | S |
+| ID | Status | Task | Basis | Scale | Current State / Remaining Gap |
+| --- | :---: | --- | --- | :---: | --- |
+| M5.2 | `[ ]` | Real Windows device validation | FR-07, M4.9 | S | **Requires physical Windows hardware**: validate font rendering, opaque panels, window sizing, single instance, WebView2 `IDropTarget` drag-and-drop, file associations, and `SuperMark.exe` install/update overwrite. |
+| M5.4 | `[~]` | Measure installer size & re-evaluate NFR-01 | NFR-01 | S | Measured on macOS (`2026-12-14`): `packages/core-editor/dist` **13 MB** (`index.html` 1.3 MB, `vendor/` 6.6 MB [`mermaid.min.js` 5.3 MB, `viz-global.js` 1.3 MB], `fonts/` 4.9 MB [`PretendardVariable.woff2` 2.0 MB, `D2Coding-Regular/Bold.woff2` 2.9 MB]); `src-tauri/target/release/SuperMark` binary **29 MB**. **Remaining**: measure Windows NSIS installer size and evaluate on-demand Mermaid / font subsetting if needed. |
+| M5.5 | `[~]` | Live updater verification | FR-03.7 | S | `plugins.updater.pubkey` in `tauri.conf.json` and signing secrets in `.github/workflows/release.yml` are configured. **Remaining**: publish two sequential test versions and verify end-to-end live update on Windows and macOS. |
 
 ### Phase 7 (P2): Advanced Features & Performance
 
-| ID | Task | Basis | Scale |
-| --- | --- | --- | :---: |
-| M7.1 | SuperMark Format execution chunks (§13): interpreter execution (timeouts, permission settings), output rendering — requires security review before implementation | FR-05.3 | L |
-| M7.2 | Chunk result caching `.cache/<label>` (§13.5, §14.4) | FR-05.3 | M |
-| M7.3 | Diagram `format: png` support (§14.2) | FR-05.3 | S–M |
-| M7.4 | Note embeds `![[note]]` (reuse @include loader) | FR-05.3 | M |
-| M7.5 | Word suggestions and completions while typing | REQ-002 §3 | M–L |
-| M7.6 | Performance benchmarking and optimization: 300ms cold start, 10MB document handling | NFR-02, NFR-03 | M |
+| ID | Status | Task | Basis | Scale | Current State / Remaining Gap |
+| --- | :---: | --- | --- | :---: | --- |
+| M7.1 | `[~]` | SuperMark Format execution chunks (§13) | FR-05.3 | L | Parser/renderer hook (`codeInfo.run && context.execute`, `codeRunner`) exists in `blocks.ts`, currently showing fallback notice. **Remaining**: security review and sandboxed interpreter execution + timeout settings. |
+| M7.2 | `[ ]` | Chunk result caching `.cache/<label>` (§13.5, §14.4) | FR-05.3 | M | Depends on `M7.1`. |
+| M7.3 | `[ ]` | Diagram `format: png` support (§14.2) | FR-05.3 | S–M | Diagrams currently render to inline SVG/image via SVG pipeline or clipboard PNG conversion. |
+| M7.4 | `[~]` | Note embeds `![[note]]` | FR-05.3 | M | Image embeds (`![[img.png]]`) render inline in `inline.ts`; note transclusion (`![[note]]`) currently renders as a link and needs `includeLoader` integration. |
+| M7.5 | `[~]` | Word suggestions and completions while typing | REQ-002 §3 | M–L | Link, heading, and footnote completion exists (`modules/completion/index.ts`), but general word/text completion while typing is not implemented. |
+| M7.6 | `[~]` | Large document performance & startup benchmarks | NFR-02, NFR-03 | M–L | Block cache & DOM patching (`PERF-001` Phases 1–2) implemented. **Remaining**: 300ms cold-start / 10MB automated benchmarks, plus `PERF-001` Phase 3 (viewport virtualization) & Phase 4 (optional Rust parser). |
 
-### Items to Verify (Investigate and Classify After Reproduction)
+### Verification Backlog & Automated Test Baseline (2026-12-14)
 
-- Relative image paths in preview (`![](assets/x.png)`, TextBundle assets) resolution
-- Editor-mode printing truncating long documents (only renders visible lines)
-- Direct manual editing of `settings.json` requiring app restart to reflect
+- [x] **Relative image paths in preview (`assets/x.png`, TextBundle assets)** — Resolved via `resolvePreviewImages` (`common/documentPath.ts`) and live asset watcher (`src-tauri/src/document/watcher.rs` + `markdownPreview.ts`).
+- [~] **Printing truncating long documents** — Preview/PDF export renders unclipped flow pages (`pdf.rs`, `@media print`); direct `Ctrl/Cmd+P` while in **Editor-only mode** still hides `#editor` and prints the preview pane rather than an unclipped editor view (verify expected UX).
+- [ ] **Direct manual editing of `settings.json`** — `settings/mod.rs` is not watched by `ExternalFileWatcher`; manual edits to `settings.json` on disk still require an app restart to take effect.
+- **Test baseline**: `packages/core-editor` **67 suites / 880 tests** passing (`yarn build && yarn test`); `src-tauri` **98 tests** passing (`cargo test`, 0 warnings).
