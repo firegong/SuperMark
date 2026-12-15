@@ -636,4 +636,42 @@ describe('SuperMarkdown: SuperMark Caption Guidelines', () => {
     expect(orphanLine).not.toContain('<figure');
     expect(orphanLine).toContain('>Figure: 일반 문단입니다.</p>');
   });
+
+  test('renders single-line display math with trailing equation number without affecting subsequent blocks', () => {
+    const md = [
+      '$$res t[\\mu s] = \\frac{8}{f[MHz]}$$ (8.1)',
+      '',
+      '## Next Section',
+      '',
+      'Subsequent paragraph with **bold** text.',
+    ].join('\n');
+
+    const html = render(md);
+    expect(html).toContain('<math');
+    expect(html).toContain('(8.1)');
+    expect(html).toContain('<h2');
+    expect(html).toContain('Next Section');
+    expect(html).toContain('<strong>bold</strong>');
+  });
+
+  test('supports post-table captions with blank lines, unbracketed labels, Pandoc syntax, and spaced comments', () => {
+    const separatedBracket = render('| A | B |\n|---|---|\n| 1 | 2 |\n\n[Table: 분리된 캡션]');
+    expect(separatedBracket).toContain('<caption class="msm-caption">분리된 캡션</caption>');
+
+    const unbracketedPost = render('| A | B |\n|---|---|\n| 1 | 2 |\n표 1-2: 괄호 없는 표 캡션');
+    expect(unbracketedPost).toContain('<caption class="msm-caption"><span class="msm-caption-label">표 1-2:</span> 괄호 없는 표 캡션</caption>');
+
+    const pandocPost = render('| A | B |\n|---|---|\n| 1 | 2 |\n\n: 판독 스타일 캡션 [#tbl:pd]');
+    expect(pandocPost).toContain('id="tbl:pd"');
+    expect(pandocPost).toContain('<caption class="msm-caption"><span class="msm-caption-label">표 1:</span> 판독 스타일 캡션</caption>');
+
+    const spacedComment = render('<!-- table title = "공백 포함 주석" -->\n| A |\n|---|\n| 1 |');
+    expect(spacedComment).toContain('<caption class="msm-caption">공백 포함 주석</caption>');
+
+    const colonComment = render('<!-- 표: 콜론 주석 캡션 -->\n| A |\n|---|\n| 1 |');
+    expect(colonComment).toContain('<caption class="msm-caption">콜론 주석 캡션</caption>');
+
+    const boldLinePre = render('**Table 3: 굵은 제목**\n| A |\n|---|\n| 1 |');
+    expect(boldLinePre).toContain('<caption class="msm-caption"><span class="msm-caption-label">Table 3:</span> 굵은 제목</caption>');
+  });
 });

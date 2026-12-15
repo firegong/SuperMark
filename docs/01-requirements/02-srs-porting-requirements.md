@@ -103,7 +103,7 @@ Status Legend: ✅ Implemented · ⚠️ Partially Implemented · ⛔ Not Implem
 | --- | --- | --- | --- |
 | FR-06.1 | 16 built-in themes with color swatch picker, light/dark paired switching | ✅ | |
 | FR-06.2 | Per-theme preview default styles (font, size, colors, table appearance) | ✅ | Mapped from official palettes |
-| FR-06.3 | Per-theme preview custom styling (body, H1–H6, links, code, blockquotes) | ✅ | |
+| FR-06.3 | Per-theme preview custom styling (body, H1–H6, links, code, blockquotes); blockquote text (regular, bold, italic across all scripts) uses the unified blockquote theme/foreground color | ✅ | |
 
 ### FR-07: Windows Display Quality (`DES-003` §6–7)
 

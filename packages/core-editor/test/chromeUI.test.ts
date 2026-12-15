@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, test, beforeEach, afterEach, jest } from '@jest/globals';
 import { EditorView } from '@codemirror/view';
 import type { ExtensionUpdateBehavior, ExtensionsManagerState } from '../src/chrome/extensionsModal';
@@ -2261,5 +2263,52 @@ describe('PDF Export & Page Selection', () => {
     const pdfOut = getActiveMarkdownRenderer().render(source, { outputFormat: 'pdf' });
     expect(pdfOut).toContain('PDF ONLY TEXT');
     expect(pdfOut).not.toContain('HTML ONLY TEXT');
+  });
+
+  test('focused preview pane keyboard scroll (PageDown) syncs editor scroll in split view', () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `Paragraph line ${i + 1}\n`).join('\n');
+    initChromeUI();
+    window.editor.dispatch({
+      changes: { from: 0, to: window.editor.state.doc.length, insert: lines },
+    });
+    window.chromeUI?.setMarkdownPreviewMode('split');
+
+    const pane = document.querySelector<HTMLElement>('.markedit-markdown-preview-pane');
+    const previewBody = document.querySelector<HTMLElement>('.markedit-preview-body');
+    expect(pane?.tabIndex).toBe(-1);
+    expect(previewBody?.tabIndex).toBe(-1);
+    if (pane === null || previewBody === null) {
+      return;
+    }
+
+    Object.defineProperty(previewBody, 'scrollHeight', { configurable: true, value: 2000 });
+    Object.defineProperty(previewBody, 'clientHeight', { configurable: true, value: 500 });
+    Object.defineProperty(window.editor.scrollDOM, 'scrollHeight', { configurable: true, value: 2000 });
+    Object.defineProperty(window.editor.scrollDOM, 'clientHeight', { configurable: true, value: 500 });
+
+    previewBody.focus();
+    previewBody.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
+    previewBody.scrollTop = 600;
+    previewBody.dispatchEvent(new Event('scroll'));
+
+    expect(window.editor.scrollDOM.scrollTop).toBeGreaterThan(0);
+    window.chromeUI?.setMarkdownPreviewMode('editor');
+  });
+
+  test('blockquote custom style updates --pv-quote-text and index.css keeps unified blockquote descendant colors', () => {
+    const css = fs.readFileSync(path.join(__dirname, '../src/chrome/index.css'), 'utf8');
+    expect(css).toContain('.markedit-preview-body blockquote strong,\n.markedit-preview-body blockquote b,\n.markedit-preview-body blockquote em,\n.markedit-preview-body blockquote i {\n  color: inherit;\n}');
+
+    (window.config as { theme?: string; themeExtension?: string }).theme = 'supermark-light';
+    (window.config as { theme?: string; themeExtension?: string }).themeExtension = '';
+    initChromeUI();
+    window.chromeUI?.setPreviewThemeStyles({
+      'supermark-light': {
+        blockquote: { color: '#556677' },
+      },
+    });
+    const overrideStyle = document.getElementById('markedit-preview-theme-styles')?.textContent ?? '';
+    expect(overrideStyle).toContain('color: #556677;');
+    expect(overrideStyle).toContain('--pv-quote-text: #556677;');
   });
 });

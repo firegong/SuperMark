@@ -153,7 +153,8 @@ Editor change ─(MutationObserver, 50ms delay)─▶ markdownPreview.updateCont
 | Code copy | Code block Copy button |
 | Mermaid source view | Toggle between diagram and source |
 | Links | Navigation is blocked. `#anchor` scrolls inside the preview; anything else is forwarded to the host's `open_link` (ARCH-001 §6 security) |
-| Scroll sync | Linear interpolation between `data-line` anchors, so both sides reach top/bottom together. Paused while editing or when there is a selection. Frame previews match by heading text |
+| Scroll sync | Linear interpolation between `data-line` anchors, so both sides reach top/bottom together (including keyboard `PageUp`/`PageDown` navigation inside the focused preview pane). Paused while editing or when there is a selection. Frame previews match by heading text |
+| Blockquote typography (`>`) | Regular, bold (`strong`/`b`), and italic (`em`/`i`) text inside blockquotes inherits the blockquote's unified theme/custom foreground color (`color: inherit` on descendants over `--pv-quote-text`), ensuring uniform contrast against blockquote backgrounds across Latin and Korean scripts (`REQ-002` `FR-06.3`) |
 
 ### 4.3 Format-Specific Previews (`formats/markdownSuperSet/preview.ts`)
 

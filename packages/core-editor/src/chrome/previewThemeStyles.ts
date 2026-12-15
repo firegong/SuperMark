@@ -167,6 +167,9 @@ export function buildPreviewThemeCss(style: PreviewThemeStyle | undefined): stri
     }
     if (element.color !== undefined) {
       declarations.push(`color: ${element.color}`);
+      if (id === 'blockquote') {
+        declarations.push(`--pv-quote-text: ${element.color}`);
+      }
     }
     if (declarations.length === 0) {
       continue;

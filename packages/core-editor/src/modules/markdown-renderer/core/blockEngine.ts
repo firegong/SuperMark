@@ -417,6 +417,25 @@ function renderList(lines: Line[], context: RenderContext): { html: string; cons
   return { html, consumed };
 }
 
+function hasUnescapedDoubleDollar(text: string): boolean {
+  let cursor = 0;
+  while (cursor < text.length) {
+    const idx = text.indexOf('$$', cursor);
+    if (idx === -1) {
+      return false;
+    }
+    let backslashes = 0;
+    for (let pos = idx - 1; pos >= 0 && text[pos] === '\\'; pos--) {
+      backslashes += 1;
+    }
+    if (backslashes % 2 === 0) {
+      return true;
+    }
+    cursor = idx + 2;
+  }
+  return false;
+}
+
 function renderMathBlock(lines: Line[], context: RenderContext): { html: string; consumed: number } | null {
   if (lines.length === 0 || !context.options.enableMath) {
     return null;
@@ -433,6 +452,10 @@ function renderMathBlock(lines: Line[], context: RenderContext): { html: string;
 
   if (first.endsWith('$$') && first.length > 4) {
     content.push(first.slice(2, -2).trim());
+  } else if (hasUnescapedDoubleDollar(first.slice(2))) {
+    // Single-line `$$...$$ (8.1)` with trailing text falls back to inline math rendering so
+    // it never swallows subsequent blocks.
+    return null;
   } else {
     const opener = first.slice(2).trim();
     if (opener.length > 0) {
