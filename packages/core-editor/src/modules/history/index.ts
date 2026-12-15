@@ -41,6 +41,23 @@ export function isContentDirty() {
   return !storage.explictlyMoved || (storage.savedUndoDepth !== undoDepth(window.editor.state));
 }
 
+export interface HistoryCleanSnapshot {
+  savedUndoDepth: number;
+  explicitlyMoved: boolean;
+}
+
+export function snapshotHistoryCleanState(): HistoryCleanSnapshot {
+  return {
+    savedUndoDepth: storage.savedUndoDepth,
+    explicitlyMoved: storage.explictlyMoved,
+  };
+}
+
+export function restoreHistoryCleanState(snapshot: HistoryCleanSnapshot): void {
+  storage.savedUndoDepth = snapshot.savedUndoDepth;
+  storage.explictlyMoved = snapshot.explicitlyMoved;
+}
+
 export function setHistoryExplictlyMoved(update: ViewUpdate) {
   storage.explictlyMoved = update.transactions.some(transaction => {
     const userEvent = transaction.annotation(Transaction.userEvent);

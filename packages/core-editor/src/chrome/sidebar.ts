@@ -184,6 +184,14 @@ export function getRegisteredTabs(): SidebarTabDefinition[] {
   return Array.from(tabRegistry.values());
 }
 
+export function getCurrentFolderPath(): string | null {
+  return currentFolderPath;
+}
+
+export function getCurrentFolderTree(): FolderNode | null {
+  return currentFolderTree;
+}
+
 // -----------------------------------------------------------------------------
 // Initialize Sidebar Layout
 // -----------------------------------------------------------------------------

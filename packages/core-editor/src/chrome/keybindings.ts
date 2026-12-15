@@ -21,6 +21,8 @@ export const KEYBINDING_ACTIONS: KeybindingActionDefinition[] = [
   { id: 'openFind', label: 'Find', category: 'Search & Navigation', defaultCombo: 'Ctrl+F' },
   { id: 'openReplace', label: 'Replace', category: 'Search & Navigation', defaultCombo: 'Ctrl+H' },
   { id: 'searchInFiles', label: 'Search in Files', category: 'Search & Navigation', defaultCombo: 'Ctrl+Shift+F' },
+  { id: 'quickOpen', label: 'Quick Open File', category: 'Search & Navigation', defaultCombo: 'Ctrl+Alt+P' },
+  { id: 'commandPalette', label: 'Command Palette', category: 'Search & Navigation', defaultCombo: 'F1' },
   { id: 'gotoLine', label: 'Go to Line', category: 'Search & Navigation', defaultCombo: 'Ctrl+G' },
   { id: 'toggleToc', label: 'Toggle Table of Contents', category: 'Search & Navigation', defaultCombo: 'Ctrl+Shift+O' },
   { id: 'toggleStatistics', label: 'Toggle Statistics', category: 'Search & Navigation', defaultCombo: 'Ctrl+Shift+I' },
@@ -28,6 +30,11 @@ export const KEYBINDING_ACTIONS: KeybindingActionDefinition[] = [
   { id: 'togglePreview', label: 'Toggle Preview', category: 'View', defaultCombo: 'Ctrl+Shift+V' },
   { id: 'openFiles', label: 'Show Files Sidebar', category: 'View', defaultCombo: 'Ctrl+Shift+E' },
   { id: 'toggleSidebar', label: 'Toggle Sidebar', category: 'View', defaultCombo: '' },
+  { id: 'newTab', label: 'New Tab', category: 'Tabs', defaultCombo: 'Ctrl+T' },
+  { id: 'closeTab', label: 'Close Active Tab', category: 'Tabs', defaultCombo: 'Ctrl+Alt+W' },
+  { id: 'reopenClosedTab', label: 'Reopen Closed Tab', category: 'Tabs', defaultCombo: 'Ctrl+Shift+T' },
+  { id: 'nextTab', label: 'Switch to Next Tab', category: 'Tabs', defaultCombo: 'Ctrl+PageDown' },
+  { id: 'prevTab', label: 'Switch to Previous Tab', category: 'Tabs', defaultCombo: 'Ctrl+PageUp' },
 ];
 
 const actionIds = new Set(KEYBINDING_ACTIONS.map(action => action.id));

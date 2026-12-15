@@ -11,6 +11,8 @@ export interface DocumentStatusMeta {
 const STATUS_BAR_ID = 'markedit-status-bar';
 const MAX_WORD_COUNT_CHARS = 500_000;
 const LINE_ENDING_CYCLE = ['CRLF', 'LF', 'CR'] as const;
+const WORD_TARGETS_STORAGE_KEY = 'markedit-word-targets';
+const DEFAULT_WORDS_PER_MINUTE = 225;
 
 const currentMeta: Required<DocumentStatusMeta> = {
   encoding: 'UTF-8',
@@ -23,8 +25,53 @@ let cursorButton: HTMLButtonElement | null = null;
 let lineEndingButton: HTMLButtonElement | null = null;
 let encodingItem: HTMLSpanElement | null = null;
 let wordCountButton: HTMLButtonElement | null = null;
+let readingTimeItem: HTMLSpanElement | null = null;
+let wordGoalButton: HTMLButtonElement | null = null;
 let listenersAttached = false;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function estimateReadingMinutes(wordCount: number, wordsPerMinute = DEFAULT_WORDS_PER_MINUTE): number {
+  if (!Number.isFinite(wordCount) || wordCount <= 0) {
+    return 0;
+  }
+  return Math.max(1, Math.ceil(wordCount / wordsPerMinute));
+}
+
+function wordTargetKey(docPath?: string | null): string {
+  const path = docPath ?? getDocumentPath();
+  return typeof path === 'string' && path.trim().length > 0 ? path.trim() : '__untitled__';
+}
+
+export function getWordTarget(docPath?: string | null): number | null {
+  try {
+    const raw = localStorage.getItem(WORD_TARGETS_STORAGE_KEY);
+    if (raw === null) {
+      return null;
+    }
+    const map = JSON.parse(raw) as Record<string, unknown>;
+    const val = map[wordTargetKey(docPath)];
+    return typeof val === 'number' && Number.isFinite(val) && val > 0 ? Math.round(val) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setWordTarget(target: number | null, docPath?: string | null): void {
+  try {
+    const raw = localStorage.getItem(WORD_TARGETS_STORAGE_KEY);
+    const map: Record<string, number> = raw !== null ? (JSON.parse(raw) as Record<string, number>) : {};
+    const key = wordTargetKey(docPath);
+    if (target === null || !Number.isFinite(target) || target <= 0) {
+      delete map[key];
+    } else {
+      map[key] = Math.round(target);
+    }
+    localStorage.setItem(WORD_TARGETS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+  updateStatusBar();
+}
 
 function invokeHost(): ((cmd: string, args?: Record<string, unknown>) => Promise<unknown>) | undefined {
   return (window as unknown as { __TAURI_INTERNALS__?: { invoke?: (c: string, a?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__?.invoke;
@@ -73,14 +120,36 @@ export function updateStatusBar(): void {
       : `Ln ${line.number}, Col ${column}`;
 
     const docLength = state.doc.length;
+    let docWords = 0;
     if (selectedLength > 0 && selectedLength <= MAX_WORD_COUNT_CHARS) {
       const words = countWordsQuick(state.sliceDoc(selection.from, selection.to));
       wordCountButton.textContent = `${words} ${words === 1 ? 'word' : 'words'} selected`;
+      docWords = docLength <= MAX_WORD_COUNT_CHARS ? countWordsQuick(state.doc.toString()) : words;
     } else if (docLength <= MAX_WORD_COUNT_CHARS) {
-      const words = countWordsQuick(state.doc.toString());
-      wordCountButton.textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
+      docWords = countWordsQuick(state.doc.toString());
+      wordCountButton.textContent = `${docWords} ${docWords === 1 ? 'word' : 'words'}`;
     } else {
       wordCountButton.textContent = `${docLength.toLocaleString()} chars`;
+    }
+
+    if (readingTimeItem !== null) {
+      const minutes = estimateReadingMinutes(docWords);
+      readingTimeItem.textContent = minutes > 0 ? `~${minutes} min read` : '';
+      readingTimeItem.hidden = minutes <= 0;
+    }
+
+    if (wordGoalButton !== null) {
+      const target = getWordTarget();
+      if (target !== null) {
+        const pct = Math.min(999, Math.round((docWords / target) * 100));
+        wordGoalButton.textContent = `Goal ${docWords}/${target} (${pct}%)`;
+        wordGoalButton.classList.toggle('is-goal-reached', docWords >= target);
+        wordGoalButton.title = `Word goal: ${docWords} of ${target} words (${pct}%). Click to edit.`;
+      } else {
+        wordGoalButton.textContent = 'Set Goal';
+        wordGoalButton.classList.remove('is-goal-reached');
+        wordGoalButton.title = 'Set target word count for this document';
+      }
     }
   }
 
@@ -187,6 +256,33 @@ export function initStatusBar(container?: HTMLElement | null): HTMLElement {
   wordCountButton.title = 'Toggle Document Statistics';
   wordCountButton.addEventListener('click', () => {
     window.chromeUI?.toggleStatistics();
+  });
+
+  readingTimeItem = createElement('span', 'markedit-status-bar-item', right, '');
+  readingTimeItem.hidden = true;
+  readingTimeItem.title = 'Estimated reading time (~225 WPM)';
+
+  wordGoalButton = createElement('button', 'markedit-status-bar-button', right, 'Set Goal');
+  wordGoalButton.type = 'button';
+  wordGoalButton.title = 'Set target word count for this document';
+  wordGoalButton.addEventListener('click', () => {
+    void (async () => {
+      const current = getWordTarget();
+      const ui = window.chromeUI;
+      if (ui === undefined) {
+        return;
+      }
+      const reply = await ui.showTextBox({
+        title: 'Target Word Count (0 or empty to clear)',
+        defaultValue: current === null ? '' : String(current),
+        placeholder: 'e.g. 1500',
+      });
+      if (reply === undefined) {
+        return;
+      }
+      const parsed = parseInt(reply.trim(), 10);
+      setWordTarget(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
+    })();
   });
 
   statusBarEl = bar;

@@ -653,6 +653,7 @@ describe('Settings Modal', () => {
     autoArrows: true,
     arrowReplacements: '{"->":"→","=>":"⇒"}',
     smartQuotesEnabled: true,
+    selectionToolbar: true,
     insertFinalNewline: true,
     trimTrailingWhitespace: false,
     appearance: 'system',
@@ -1048,8 +1049,8 @@ describe('Settings Modal', () => {
     await tick();
 
     const toggles = document.querySelectorAll('.markedit-settings-toggle input');
-    // Order on Assistant tab: insertFinalNewline (0), trimTrailingWhitespace (1), suggestWhileTyping (2), autoCharacterPairs (3), smartQuotesEnabled (4)
-    expect(toggles.length).toBe(6);
+    // Order on Assistant tab: insertFinalNewline (0), trimTrailingWhitespace (1), suggestWhileTyping (2), autoCharacterPairs (3), smartQuotesEnabled (4), selectionToolbar (5), autoArrows (6)
+    expect(toggles.length).toBe(7);
     (toggles[3] as HTMLInputElement).click();
     await tick();
 
@@ -1598,6 +1599,7 @@ describe('Settings Modal Window Controls', () => {
     autoArrows: true,
     arrowReplacements: '{"->":"→","=>":"⇒"}',
     smartQuotesEnabled: true,
+    selectionToolbar: true,
     insertFinalNewline: true,
     trimTrailingWhitespace: false,
     appearance: 'system',
