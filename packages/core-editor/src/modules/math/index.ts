@@ -130,6 +130,25 @@ function closingDelimiter(text: string, from: number) {
   return backslashes % 2 ? -1 : match.index;
 }
 
+function hasSameLineUnescapedDoubleDollar(text: string, from: number): boolean {
+  let cursor = from;
+  while (cursor < text.length) {
+    const idx = text.indexOf('$$', cursor);
+    if (idx === -1) {
+      return false;
+    }
+    let backslashes = 0;
+    for (let pos = idx - 1; pos >= from && text[pos] === '\\'; pos--) {
+      backslashes++;
+    }
+    if (backslashes % 2 === 0) {
+      return true;
+    }
+    cursor = idx + 2;
+  }
+  return false;
+}
+
 /**
  * Markdown block math with required closing delimiters.
  */
@@ -146,12 +165,18 @@ export const markdownMathExtension: MarkdownConfig = {
         return false;
       }
 
+      let contentFrom = line.pos + 2;
+      // Single-line `$$...$$ (8.1)` with trailing text closes on this line; parse as inline
+      // math instead of scanning subsequent lines as an unclosed multi-line math block.
+      if (closingDelimiter(line.text, contentFrom) < 0 && hasSameLineUnescapedDoubleDollar(line.text, contentFrom)) {
+        return false;
+      }
+
       const start = cx.lineStart + line.pos;
       const depth = cx.depth;
       const content: { from: number; to: number }[] = [];
       const markers: Element[] = [];
       const candidates = [start];
-      let contentFrom = line.pos + 2;
 
       for (;;) {
         const end = closingDelimiter(line.text, contentFrom);

@@ -34,6 +34,13 @@ describe('Math parser', () => {
     expect(parseTypes(window.editor)).toContain('BlockMath');
   });
 
+  test('single-line $$...$$ with trailing equation number does not swallow subsequent headings', () => {
+    editor.setUp('$$res t[\\mu s] = \\frac{8}{f[MHz]}$$ (8.1)\n\n## Next Heading');
+    const types = parseTypes(window.editor);
+    expect(types).not.toContain('BlockMath');
+    expect(types).toContain('ATXHeading2');
+  });
+
   test('test BlockMath with blank lines', () => {
     editor.setUp('$$\n\nx = 1\n\n$$\n\n## Heading');
     const types = parseTypes(window.editor);

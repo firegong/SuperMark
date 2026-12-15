@@ -494,6 +494,25 @@ function renderIndentedCode(lines: SourceLine[], index: number, context: SuperCo
 // Math (§8, §20)
 // ---------------------------------------------------------------------------------------------
 
+function hasUnescapedDoubleDollar(text: string): boolean {
+  let cursor = 0;
+  while (cursor < text.length) {
+    const idx = text.indexOf('$$', cursor);
+    if (idx === -1) {
+      return false;
+    }
+    let backslashes = 0;
+    for (let pos = idx - 1; pos >= 0 && text[pos] === '\\'; pos -= 1) {
+      backslashes += 1;
+    }
+    if (backslashes % 2 === 0) {
+      return true;
+    }
+    cursor = idx + 2;
+  }
+  return false;
+}
+
 function renderMathBlock(lines: SourceLine[], index: number, context: SuperContext): BlockResult {
   if (context.options.enableMath === false) {
     return null;
@@ -514,6 +533,10 @@ function renderMathBlock(lines: SourceLine[], index: number, context: SuperConte
     content.push(sameLine[1]);
     label = sameLine[2];
     consumed = 1;
+  } else if (hasUnescapedDoubleDollar(open[1])) {
+    // Single-line `$$...$$ (8.1)` with trailing text closes on the opening line; let inline
+    // scanning handle it so subsequent lines are never consumed into a multi-line math block.
+    return null;
   } else {
     if (open[1].trim().length > 0) {
       content.push(open[1]);
@@ -832,12 +855,70 @@ function captionTargetForKeyword(keyword: string): CaptionTarget {
   return 'figure';
 }
 
-function parseTableCaption(text: string | undefined): TableCaptionInfo | null {
+function parseTableCaption(text: string | undefined, allowGuidelines = false): TableCaptionInfo | null {
   if (text === undefined) {
     return null;
   }
-  const match = /^ {0,3}\[(?:Table|표)(?:\s+[A-Za-z0-9.-]+)?:\s*(.*?)\]\s*(?:\[#([^\]\s]+)\])?\s*$/i.exec(text);
-  return match === null ? null : { caption: match[1], label: match[2] };
+  const bracketed = /^ {0,3}\[(?:Table|표)(?:\s+[A-Za-z0-9.-]+)?:\s*(.*?)\]\s*(?:\[#([^\]\s]+)\])?\s*$/i.exec(text);
+  if (bracketed !== null) {
+    return { caption: bracketed[1], label: bracketed[2] };
+  }
+  if (!allowGuidelines) {
+    return null;
+  }
+
+  // Unbracketed `Table: ...` / `Table 1-1: ...` / `표 1: ...` (optionally bold/italic wrapped)
+  const unwrapped = text.trim().replace(/^(\*\*|__|\*|_)(.*)\1$/, '$2').trim();
+  const guidelineLine = /^((?:Table|표)(?:\s+[A-Za-z0-9.-]+(?:\s*-\s*[A-Za-z0-9]+)?)?)\s*:\s*(.+?)\s*(?:\[#([^\]\s]+)\])?\s*$/i.exec(unwrapped);
+  if (guidelineLine !== null) {
+    const prefix = guidelineLine[1].trim();
+    const body = guidelineLine[2].trim();
+    const label = group(guidelineLine, 3);
+    const barePrefix = /^(?:Table|표)$/i.test(prefix);
+    return { caption: label !== undefined && barePrefix ? body : `${prefix}: ${body}`, label };
+  }
+
+  // Pandoc table caption (`: Caption [#tbl:label]`)
+  const pandoc = /^ {0,3}:\s+(.+?)\s*(?:\[#([^\]\s]+)\])?\s*$/.exec(text);
+  if (pandoc !== null) {
+    return { caption: pandoc[1].trim(), label: group(pandoc, 2) };
+  }
+
+  // Attribute-line caption (`{caption="..."}` or `{#tbl:id title="..."}`)
+  const braced = /^ {0,3}\{([^{}\n]+)\}\s*$/.exec(text);
+  if (braced !== null) {
+    const attrs = parseAttributes(braced[1]);
+    const caption = attrs.values.get('caption') ?? attrs.values.get('title');
+    if (caption !== undefined && caption.trim().length > 0) {
+      return { caption: caption.trim(), label: attrs.values.get('label') ?? attrs.id ?? undefined };
+    }
+  }
+
+  return null;
+}
+
+function findPostTableCaption(
+  lines: SourceLine[],
+  cursor: number,
+  context: SuperContext,
+): { caption: TableCaptionInfo; nextCursor: number } | null {
+  const guidelines = isSupermarkCaptionGuidelinesEnabled(context);
+  const immediate = parseTableCaption(lines[cursor]?.text, guidelines);
+  if (immediate !== null) {
+    return { caption: immediate, nextCursor: cursor + 1 };
+  }
+  if (!guidelines) {
+    return null;
+  }
+  let lookahead = cursor;
+  while (lookahead < lines.length && isBlank(lines[lookahead].text)) {
+    lookahead += 1;
+  }
+  if (lookahead === cursor || lookahead >= lines.length) {
+    return null;
+  }
+  const separated = parseTableCaption(lines[lookahead].text, true);
+  return separated === null ? null : { caption: separated, nextCursor: lookahead + 1 };
 }
 
 function parsePostBlockCaption(
@@ -866,7 +947,7 @@ function parsePostBlockCaption(
 }
 
 function parseSupermarkPreCaption(text: string): ExternalPreCaption | null {
-  const comment = /^ {0,3}<!--\s*(table|diagram|code|listing|figure|fig|image|img|표|도표|코드|목록|그림)\s+(?:title|caption)=(?:"([^"]*)"|'([^']*)')\s*(?:label=(?:"([^"]*)"|'([^']*)'))?\s*-->\s*$/i.exec(text);
+  const comment = /^ {0,3}<!--\s*(table|diagram|code|listing|figure|fig|image|img|표|도표|코드|목록|그림)\s+(?:title|caption)\s*=\s*(?:"([^"]*)"|'([^']*)')\s*(?:label\s*=\s*(?:"([^"]*)"|'([^']*)'))?\s*-->\s*$/i.exec(text);
   if (comment !== null) {
     return {
       kind: 'comment',
@@ -876,7 +957,18 @@ function parseSupermarkPreCaption(text: string): ExternalPreCaption | null {
     };
   }
 
-  const line = /^ {0,3}((Figure|Fig\.?|Diagram|Table|Code|Listing|그림|도표|표|코드|목록)(?:\s+[A-Za-z0-9.-]+(?:\s*-\s*[A-Za-z0-9]+)?)?)\s*:\s*(.+?)\s*(?:\[#([^\]\s]+)\])?\s*$/i.exec(text);
+  const commentColon = /^ {0,3}<!--\s*(table|diagram|code|listing|figure|fig|image|img|표|도표|코드|목록|그림)\s*:\s*(.+?)\s*(?:\[#([^\]\s]+)\])?\s*-->\s*$/i.exec(text);
+  if (commentColon !== null) {
+    return {
+      kind: 'comment',
+      target: captionTargetForKeyword(commentColon[1]),
+      caption: commentColon[2].trim(),
+      label: group(commentColon, 3)?.trim(),
+    };
+  }
+
+  const unwrapped = text.trim().replace(/^(\*\*|__|\*|_)(.*)\1$/, '$2').trim();
+  const line = /^((Figure|Fig\.?|Diagram|Table|Code|Listing|그림|도표|표|코드|목록)(?:\s+[A-Za-z0-9.-]+(?:\s*-\s*[A-Za-z0-9]+)?)?)\s*:\s*(.+?)\s*(?:\[#([^\]\s]+)\])?\s*$/i.exec(unwrapped);
   if (line === null) {
     return null;
   }
@@ -979,12 +1071,11 @@ function tryRenderPreCaptionedBlock(lines: SourceLine[], index: number, context:
 function wrapTable(
   sections: string,
   line: number,
-  captionLine: string | undefined,
+  postCaption: TableCaptionInfo | null,
   context: SuperContext,
   fallbackCaption?: TableCaptionInfo,
 ): { html: string; captionUsed: boolean } {
-  const inlineCaption = parseTableCaption(captionLine);
-  const caption = inlineCaption ?? fallbackCaption ?? null;
+  const caption = postCaption ?? fallbackCaption ?? null;
   let captionHtml = '';
   let idAttr = '';
   let error = '';
@@ -997,7 +1088,7 @@ function wrapTable(
 
   return {
     html: `<div ${blockAttributes(line)}${idAttr}>${error}${tableOpenTag()}${captionHtml}${sections}</table></div>`,
-    captionUsed: inlineCaption !== null,
+    captionUsed: postCaption !== null,
   };
 }
 
@@ -1065,8 +1156,9 @@ function renderPipeTable(lines: SourceLine[], index: number, context: SuperConte
 
   const sections = (header.length > 0 ? `<thead>${renderTableSection(header.map(normalize), 'th', aligns, context, headerLines)}</thead>` : '')
     + (body.length > 0 ? `<tbody>${renderTableSection(body, 'td', aligns, context, bodyLines)}</tbody>` : '');
-  const wrapped = wrapTable(sections, lines[index].line, lines[cursor]?.text, context, preCaption ?? mpeCaption);
-  return { html: wrapped.html, consumed: cursor - index + (wrapped.captionUsed ? 1 : 0) };
+  const postCaption = findPostTableCaption(lines, cursor, context);
+  const wrapped = wrapTable(sections, lines[index].line, postCaption?.caption ?? null, context, preCaption ?? mpeCaption);
+  return { html: wrapped.html, consumed: (postCaption?.nextCursor ?? cursor) - index };
 }
 
 /** Display width of a character: East Asian wide/fullwidth characters take two columns. */
@@ -1170,8 +1262,9 @@ function renderGridTable(lines: SourceLine[], index: number, context: SuperConte
   }).join('')}</tr>`).join('');
 
   const sections = (headerRows.length > 0 ? `<thead>${renderRows(headerRows, 'th')}</thead>` : '') + `<tbody>${renderRows(bodyRows, 'td')}</tbody>`;
-  const wrapped = wrapTable(sections, line, lines[cursor]?.text, context, preCaption);
-  return { html: wrapped.html.replace('markedit-preview-table', 'markedit-preview-table msm-grid-table'), consumed: cursor - index + (wrapped.captionUsed ? 1 : 0) };
+  const postCaption = findPostTableCaption(lines, cursor, context);
+  const wrapped = wrapTable(sections, line, postCaption?.caption ?? null, context, preCaption);
+  return { html: wrapped.html.replace('markedit-preview-table', 'markedit-preview-table msm-grid-table'), consumed: (postCaption?.nextCursor ?? cursor) - index };
 }
 
 // ---------------------------------------------------------------------------------------------

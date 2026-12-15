@@ -1463,9 +1463,18 @@ function handlePreviewScroll(): void {
   syncEditorScroll();
 }
 
+function isPreviewScrollKey(event: Event): boolean {
+  if (event.type !== 'keydown') {
+    return false;
+  }
+  const key = (event as KeyboardEvent).key;
+  return key === 'PageUp' || key === 'PageDown' || key === 'Home' || key === 'End'
+    || key === 'ArrowUp' || key === 'ArrowDown' || key === ' ';
+}
+
 function notePreviewInput(event?: Event): void {
   scrollSyncState.lastInput.preview = now();
-  if (event?.type === 'wheel') {
+  if (event?.type === 'wheel' || (event !== undefined && isPreviewScrollKey(event))) {
     lastWheelEventTime = now();
     syncPause.until = 0;
   }
@@ -1476,8 +1485,15 @@ function noteInput(event: Event): void {
   const pane = previewState.pane;
   if (pane !== null && target instanceof Node && pane.contains(target)) {
     notePreviewInput(event);
+  } else if (event.type === 'keydown' && previewHasFocus()) {
+    notePreviewInput(event);
   } else {
-    scrollSyncState.lastInput.editor = now();
+    const editorDom = getEditorView()?.dom;
+    if (editorDom !== undefined && target instanceof Node && editorDom.contains(target)) {
+      scrollSyncState.lastInput.editor = now();
+    } else if (event.type === 'wheel') {
+      scrollSyncState.lastInput.editor = now();
+    }
   }
 
   if (event.type === 'wheel') {
@@ -1526,6 +1542,7 @@ function createPreviewPane(): HTMLElement {
   previewState.body = null;
 
   const pane = createElement('div', 'markedit-markdown-preview-pane');
+  pane.tabIndex = -1;
   const mainArea = document.getElementById('markedit-main-area');
   if (mainArea !== null) {
     mainArea.appendChild(pane);
@@ -1534,6 +1551,7 @@ function createPreviewPane(): HTMLElement {
   }
 
   const body = createElement('div', 'markedit-preview-body', pane);
+  body.tabIndex = -1;
   body.addEventListener('scroll', handlePreviewScroll, { passive: true });
   body.addEventListener('click', event => handlePreviewLinkClick(event, document));
   previewState.body = body;
