@@ -2052,12 +2052,7 @@ body.markedit-exporting-pdf > *:not(.markedit-pdf-export) {
   min-width: var(--export-width, 900px) !important;
 }
 
-.markedit-pdf-export .markedit-markdown-preview-pane:focus,
-.markedit-preview-body:focus {
-  outline: none;
-}
-
-.markedit-preview-body {
+.markedit-pdf-export .markedit-preview-body {
   overflow: visible !important;
   height: auto !important;
   flex: none !important;
@@ -3585,12 +3580,7 @@ li.markedit-preview-task-item > p {
     height: auto !important;
     overflow: visible !important;
   }
-  .markedit-markdown-preview-pane:focus,
-.markedit-preview-body:focus {
-  outline: none;
-}
-
-.markedit-preview-body {
+  .markedit-preview-body {
     overflow: visible !important;
     height: auto !important;
     padding: 0 !important;

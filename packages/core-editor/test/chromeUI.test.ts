@@ -2298,6 +2298,7 @@ describe('PDF Export & Page Selection', () => {
   test('blockquote custom style updates --pv-quote-text and index.css keeps unified blockquote descendant colors', () => {
     const css = fs.readFileSync(path.join(__dirname, '../src/chrome/index.css'), 'utf8');
     expect(css).toContain('.markedit-preview-body blockquote strong,\n.markedit-preview-body blockquote b,\n.markedit-preview-body blockquote em,\n.markedit-preview-body blockquote i {\n  color: inherit;\n}');
+    expect(css).toContain('.markedit-pdf-export .markedit-preview-body {\n  overflow: visible !important;');
 
     (window.config as { theme?: string; themeExtension?: string }).theme = 'supermark-light';
     (window.config as { theme?: string; themeExtension?: string }).themeExtension = '';
