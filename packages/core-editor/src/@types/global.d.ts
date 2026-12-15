@@ -69,6 +69,8 @@ declare global {
   interface ChromeUI {
     openFindBar(withReplace?: boolean): void;
     closeFindBar(): void;
+    openQuickOpen(): void;
+    openCommandPalette(): void;
     toggleToc(): void;
     toggleStatistics(): void;
     openGotoLine(): void;

@@ -63,6 +63,7 @@ export interface UserSettings {
   autoArrows: boolean;
   arrowReplacements: string;
   smartQuotesEnabled: boolean;
+  selectionToolbar: boolean;
   insertFinalNewline: boolean;
   trimTrailingWhitespace: boolean;
   appearance: 'system' | 'light' | 'dark';
@@ -145,6 +146,7 @@ export function normalizeUserSettings(
     autoArrows: true,
     arrowReplacements: '{"->":"→","=>":"⇒"}',
     smartQuotesEnabled: true,
+    selectionToolbar: true,
     insertFinalNewline: true,
     trimTrailingWhitespace: false,
     appearance: 'system',
@@ -212,6 +214,9 @@ export function normalizeUserSettings(
     ),
     smartQuotesEnabled: Boolean(
       pickValue(raw, ['smartQuotesEnabled', 'assistant.smartQuotes'], base.smartQuotesEnabled),
+    ),
+    selectionToolbar: Boolean(
+      pickValue(raw, ['selectionToolbar', 'assistant.selectionToolbar'], base.selectionToolbar),
     ),
     insertFinalNewline: Boolean(
       pickValue(raw, ['insertFinalNewline', 'assistant.insertFinalNewline'], base.insertFinalNewline),
@@ -936,6 +941,15 @@ export function createSettingsModal(
       case 'smartQuotesEnabled':
         configModule?.setSmartQuotesEnabled?.({ enabled: Boolean(value) });
         break;
+      case 'selectionToolbar': {
+        const enabled = Boolean(value);
+        settings = { ...settings, selectionToolbar: enabled };
+        const userSettings = (window as unknown as { MarkEdit?: { userSettings?: Record<string, unknown> } }).MarkEdit?.userSettings;
+        if (userSettings !== undefined) {
+          userSettings.selectionToolbar = enabled;
+        }
+        break;
+      }
       case 'autoArrows': {
         const enabled = Boolean(value);
         settings = { ...settings, autoArrows: enabled };
@@ -1046,6 +1060,7 @@ export function createSettingsModal(
     applyLocalChange('autoCharacterPairs', next.autoCharacterPairs);
     applyLocalChange('imagePasteFolder', next.imagePasteFolder);
     applyLocalChange('smartQuotesEnabled', next.smartQuotesEnabled);
+    applyLocalChange('selectionToolbar', next.selectionToolbar);
     applyLocalChange('defaultLineBreak', next.defaultLineBreak);
     applyLocalChange('reduceTransparency', next.reduceTransparency);
     applyLocalChange('markdownRenderer', next.markdownRenderer);
@@ -1198,6 +1213,9 @@ export function createSettingsModal(
     }));
     wordsSection.appendChild(createToggle('Smart Quotes', settings.smartQuotesEnabled, value => {
       void updateSetting('smartQuotesEnabled', value);
+    }));
+    wordsSection.appendChild(createToggle('Selection Floating Toolbar', settings.selectionToolbar, value => {
+      void updateSetting('selectionToolbar', value);
     }));
 
     const imageSection = createSection('Image Paste');

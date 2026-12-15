@@ -125,7 +125,7 @@ body.is-col-resizing * {
   align-items: center;
   justify-content: space-between;
   padding: 0 10px 0 16px;
-  border-bottom: 1px solid var(--chrome-border, rgba(0, 0, 0, 0.06));
+  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.2));
   box-sizing: border-box;
 }
 
@@ -194,6 +194,10 @@ body.is-col-resizing * {
   display: block;
 }
 
+#markedit-pane-files {
+  padding-top: 0;
+}
+
 /* Side Bar Resizer */
 .markedit-sidebar-resizer {
   position: absolute;
@@ -223,14 +227,17 @@ body.is-col-resizing * {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  box-sizing: border-box;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.6px;
   color: var(--chrome-text-secondary, #666666);
   cursor: pointer;
   user-select: none;
-  border-bottom: 1px solid var(--chrome-border, rgba(0, 0, 0, 0.04));
+  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.2));
   transition: background-color 0.08s ease;
 }
 

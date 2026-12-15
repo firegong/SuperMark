@@ -35,6 +35,8 @@ import { createScriptRunner } from './src/scriptContext';
 import { setUpQuickLook } from './src/@quicklook';
 import { initChromeUI } from './src/chrome';
 import { initSidebar } from './src/chrome/sidebar';
+import { initDocumentTabs } from './src/chrome/documentTabs';
+import { initFrontmatterCard } from './src/chrome/frontmatterCard';
 import { initStatusBar } from './src/chrome/statusBar';
 
 // In release mode, window.config = "{{EDITOR_CONFIG}}" is replaced with a JSON literal
@@ -185,6 +187,8 @@ function setUpMainApp(config: Config) {
   startObserving();
   initChromeUI();
   initSidebar();
+  initDocumentTabs();
+  initFrontmatterCard();
   initStatusBar();
 
   // Ensure Ctrl/Cmd+S saves on all platforms (Windows WebView2 may not fire the menu accelerator).

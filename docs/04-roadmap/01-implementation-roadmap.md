@@ -20,7 +20,7 @@ Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 | Phase 5 | 2026-12-14 | Data Integrity, OS Secret Storage, Bundle Sizing (Real Windows & live updater tests remain) | Partially Completed (P0) |
 | Phase 6 | 2026-12-14 | Status Bar, Extension APIs, TextBundle UX, Retention Caps, `ts-gyb` Rust Codegen | Completed (P1) |
 | Phase 7 | Later | SuperMark Format Advanced Features, Word Suggestions, Performance Phases 3–4 | Planned (P2) |
-| Phase 8 | `v0.6.0` Target | Writing Productivity & Workspace UX (Quick Open, Command Palette, Slash/Selection UX, Table Editor, Tabs) | Planned (P1–P2) |
+| Phase 8 | `2026-12-15` | Writing Productivity & Workspace UX (Quick Open, Command Palette, Slash/Selection UX, Table Editor, Tabs, Properties Card) | Completed (`v0.6.0` Scope) |
 | Phase 9 | `v0.7.0` Target | PKM (Backlinks / `#tag` Index), One-Click Pandoc Publishing, Templates & Slides | Planned (P2) |
 
 ---
@@ -100,13 +100,13 @@ Status legend: `[~]` Partially Completed · `[ ]` Not Started
 
 Benchmarked against VS Code, Typora, Notion/MarkText, and Obsidian (`2026-12-15` survey) — focused on keyboard velocity and everyday editing ergonomics without bloating core startup.
 
-| ID | Status | Task | Basis | Scale | Planned Scope & Touchpoints |
+| ID | Status | Task | Basis | Scale | Implemented Scope & Touchpoints |
 | --- | :---: | --- | --- | :---: | --- |
-| M8.1 | `[ ]` | Quick Open (`Ctrl/Cmd+P`) & Command Palette (`Ctrl/Cmd+Shift+P`) | VS Code / Obsidian | M | Fuzzy file switcher over workspace files (`sidebar.ts` tree / flat Rust index) with `@` heading jump, plus unified command runner exposing menu actions (`menu/mod.rs`), modal actions, and live shortcut badges (`keybindings.ts`) via `chrome/commandPalette.ts`. |
-| M8.2 | `[ ]` | Slash Commands (`/`) & Selection Formatting Toolbar | Notion / MarkText | S–M | `@codemirror/autocomplete` trigger on line-start/whitespace `/` for headings, callouts, Mermaid/PlantUML/D2/Graphviz, math, tables, `TabSet`, and SuperMark captions (`modules/completion/slashCommands.ts`); optional floating inline toolbar on selection (`chrome/selectionToolbar.ts`). |
-| M8.3 | `[ ]` | Visual Table Editor & Excel/CSV Paste Conversion | Typora / Obsidian | M | In-table `Tab`/`Shift+Tab`/`Enter` cell navigation and column-width alignment (`modules/commands/tableCommands.ts`), contextual table toolbar (add/delete row/col, align), and HTML `<table>` / TSV clipboard-to-Markdown-table paste conversion (`modules/input/pasteTable.ts`, Shift-paste keeps plain text). |
-| M8.4 | `[ ]` | Document Tabs & Session Restoration | VS Code / Obsidian | M–L | Top tab bar (`chrome/documentTabs.ts`) preserving per-tab CodeMirror `EditorState` (cursor, scroll, undo history, dirty state) synced with `DocumentManager` (`src-tauri/src/document/mod.rs`), `Ctrl/Cmd+Tab` MRU switch, `Ctrl/Cmd+W`, and `Ctrl/Cmd+Shift+T` reopen closed tab. |
-| M8.5 | `[ ]` | YAML Frontmatter Properties Card & Reading Time / Goal | Obsidian / iA Writer | S | Collapsible Frontmatter properties form (`title`, `author`, `date`, `tags`, `syntax`) synced with `modules/frontMatter`, plus reading time (`~N min read`) and optional word-count target progress in `chrome/statusBar.ts`. |
+| M8.1 | `[x]` | Quick Open (`Ctrl+Alt+P`) & Command Palette (`F1` / `>`) | VS Code / Obsidian | M | Fuzzy file switcher over workspace files (`sidebar.ts` tree / `workspace_file_index` Rust command) with `@` heading jump, `:line` jump, MRU recent ranking, plus unified command runner exposing editor/preview/export/table/tab actions and live shortcut badges (`keybindings.ts`) via `chrome/commandPalette.ts`. |
+| M8.2 | `[x]` | Slash Commands (`/`) & Selection Formatting Toolbar | Notion / MarkText | S–M | `@codemirror/autocomplete` trigger on line-start/whitespace `/` for headings, callouts, Mermaid/PlantUML/D2/Graphviz, math, tables, `TabSet`, captions, and page breaks (`modules/completion/slashCommands.ts`); IME-safe floating inline toolbar on selection (`chrome/selectionToolbar.ts`) with `assistant.selectionToolbar` setting toggle. |
+| M8.3 | `[x]` | Visual Table Editor & Excel/CSV Paste Conversion | Typora / Obsidian | M | In-table `Tab`/`Shift+Tab`/`Enter` cell navigation and East-Asian width column alignment preserving `^^`/`<<` merges (`modules/commands/tableCommands.ts`), contextual table toolbar, and HTML `<table>` / TSV clipboard-to-Markdown-table paste conversion (`modules/input/pasteTable.ts`, `Ctrl/Cmd+Shift+V` keeps plain text). |
+| M8.4 | `[x]` | Document Tabs & Session Restoration | VS Code / Obsidian | M–L | Top tab bar (`chrome/documentTabs.ts`) preserving per-tab CodeMirror `EditorState` (scroll, undo history, dirty state via `snapshotHistoryCleanState`) synced with `DocumentManager` (`src-tauri/src/document/mod.rs`), `Ctrl+Tab` MRU switch, `Ctrl+T`, `Ctrl+Alt+W`, `Ctrl+Shift+T` reopen closed tab, pin tabs, and multi-tab `lastSession` persistence. |
+| M8.5 | `[x]` | YAML Frontmatter Properties Card & Reading Time / Goal | Obsidian / iA Writer | S | Collapsible YAML Frontmatter properties card (`title`, `author`, `date`, `tags`, `syntax`) preserving unknown keys cleanly (`chrome/frontmatterCard.ts`), plus reading time (`~N min read`) and per-document target word-count progress in `chrome/statusBar.ts`. |
 
 ### Phase 9 (`v0.7.0` Target): Knowledge Connection, Publishing & Templates
 
@@ -116,9 +116,9 @@ Benchmarked against VS Code, Typora, Notion/MarkText, and Obsidian (`2026-12-15`
 | M9.2 | `[ ]` | One-Click Pandoc Export (`DOCX`, `EPUB`, `HWPX`, Standalone HTML) | Typora / Zettlr | M | Auto-detect local `pandoc` binary (`diagrams` resolver pattern) beyond CLI copy (`menu/mod.rs` `build_pandoc_command`); preprocess Mermaid/PlantUML/D2/Graphviz blocks into rendered SVG/PNG and expand SuperMark captions/callouts before running `pandoc` via `File > Export`. |
 | M9.3 | `[ ]` | Document Templates & Presentation Slide Preview | Obsidian / HackMD | M | Template folder loader (`{{date}}`, `{{title}}` variable substitution) for new documents, plus optional `---` / heading-based Slide Preview mode for technical presentations. |
 
-### Verification Backlog & Automated Test Baseline (2026-12-14)
+### Verification Backlog & Automated Test Baseline (2026-12-15)
 
 - [x] **Relative image paths in preview (`assets/x.png`, TextBundle assets)** — Resolved via `resolvePreviewImages` (`common/documentPath.ts`) and live asset watcher (`src-tauri/src/document/watcher.rs` + `markdownPreview.ts`).
 - [~] **Printing truncating long documents** — Preview/PDF export renders unclipped flow pages (`pdf.rs`, `@media print`); direct `Ctrl/Cmd+P` while in **Editor-only mode** still hides `#editor` and prints the preview pane rather than an unclipped editor view (verify expected UX).
 - [ ] **Direct manual editing of `settings.json`** — `settings/mod.rs` is not watched by `ExternalFileWatcher`; manual edits to `settings.json` on disk still require an app restart to take effect.
-- **Test baseline**: `packages/core-editor` **67 suites / 880 tests** passing (`yarn build && yarn test`); `src-tauri` **98 tests** passing (`cargo test`, 0 warnings).
+- **Test baseline**: `packages/core-editor` **72 suites / 908 tests** passing (`yarn build && yarn test`); `src-tauri` **100 tests** passing (`cargo test`, 0 warnings).

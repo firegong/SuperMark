@@ -3737,3 +3737,434 @@ li.markedit-preview-task-item > p {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Quick Open & Command Palette (M8.1)                                        */
+/* -------------------------------------------------------------------------- */
+
+.markedit-palette-backdrop {
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 52px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.markedit-palette-dialog {
+  width: min(620px, calc(100vw - 32px));
+  max-height: min(460px, calc(100vh - 96px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  padding: 0;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+
+.markedit-palette-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.22));
+}
+
+.markedit-palette-mode-pill {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(0, 122, 204, 0.14);
+  color: var(--chrome-accent, #005fb8);
+}
+
+.markedit-palette-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  padding: 6px 8px;
+}
+
+.markedit-palette-hints {
+  padding: 4px 12px;
+  font-size: 11px;
+  color: var(--chrome-text-secondary, #777777);
+  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.14));
+}
+
+.markedit-palette-list {
+  overflow-y: auto;
+  padding: 4px;
+  max-height: 360px;
+}
+
+.markedit-palette-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chrome-text, inherit);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.markedit-palette-item:hover,
+.markedit-palette-item.is-selected {
+  background: var(--chrome-hover, rgba(0, 122, 204, 0.14));
+}
+
+.markedit-palette-item.is-selected {
+  outline: 1px solid rgba(0, 122, 204, 0.35);
+}
+
+.markedit-palette-item-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.markedit-palette-category {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chrome-text-secondary, #777777);
+}
+
+.markedit-palette-item-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.markedit-palette-item-sub {
+  font-size: 11.5px;
+  color: var(--chrome-text-secondary, #777777);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.markedit-palette-match {
+  background: transparent;
+  color: var(--chrome-accent, #005fb8);
+  font-weight: 700;
+}
+
+.markedit-palette-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--chrome-text-secondary, #777777);
+}
+
+.markedit-palette-shortcut {
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.28));
+  background: rgba(128, 128, 128, 0.08);
+  color: var(--chrome-text-secondary, #666666);
+}
+
+.markedit-palette-empty {
+  padding: 18px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--chrome-text-secondary, #777777);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Selection Floating Formatting Toolbar (M8.2)                               */
+/* -------------------------------------------------------------------------- */
+
+.markedit-selection-toolbar,
+.markedit-table-toolbar {
+  position: fixed;
+  z-index: 1080;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+
+.markedit-selection-toolbar[hidden],
+.markedit-table-toolbar[hidden] {
+  display: none;
+}
+
+.markedit-selection-toolbar-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--chrome-text, inherit);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.markedit-selection-toolbar-btn:hover {
+  background: var(--chrome-hover, rgba(0, 122, 204, 0.14));
+  color: var(--chrome-accent, #005fb8);
+}
+
+.markedit-selection-toolbar-btn.is-italic {
+  font-style: italic;
+}
+
+.markedit-selection-toolbar-btn.is-strikethrough {
+  text-decoration: line-through;
+}
+
+.markedit-selection-toolbar-btn.is-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+/* -------------------------------------------------------------------------- */
+/* YAML Frontmatter Properties Card & Word Goal (M8.5)                        */
+/* -------------------------------------------------------------------------- */
+
+.markedit-frontmatter-card {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.2));
+  background: var(--chrome-surface, rgba(128, 128, 128, 0.04));
+  font-size: 12px;
+}
+
+.markedit-frontmatter-card[hidden] {
+  display: none;
+}
+
+.markedit-frontmatter-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 29px;
+  min-height: 29px;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+
+.markedit-frontmatter-toggle {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--chrome-text, inherit);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.markedit-frontmatter-toggle:hover {
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.12));
+}
+
+.markedit-frontmatter-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--chrome-text-secondary, #777777);
+  font-size: 11.5px;
+}
+
+.markedit-frontmatter-add-btn {
+  appearance: none;
+  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: var(--chrome-text, inherit);
+  font-family: inherit;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.markedit-frontmatter-add-btn:hover {
+  border-color: var(--chrome-accent, #005fb8);
+  color: var(--chrome-accent, #005fb8);
+}
+
+.markedit-frontmatter-add-btn[hidden],
+.markedit-frontmatter-body[hidden],
+.markedit-frontmatter-extra-note[hidden] {
+  display: none;
+}
+
+.markedit-frontmatter-body {
+  padding: 6px 12px 10px;
+}
+
+.markedit-frontmatter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px 12px;
+}
+
+.markedit-frontmatter-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.markedit-frontmatter-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chrome-text-secondary, #777777);
+}
+
+.markedit-frontmatter-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 12px;
+  padding: 4px 8px;
+}
+
+.markedit-frontmatter-extra-note {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--chrome-text-secondary, #777777);
+}
+
+.markedit-status-bar-button.is-goal-reached {
+  color: #2ea043;
+  font-weight: 600;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Document Tabs Strip (M8.4)                                                 */
+/* -------------------------------------------------------------------------- */
+
+.markedit-doc-tab-strip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: 35px;
+  box-sizing: border-box;
+  background: var(--chrome-tab-strip-bg, rgba(128, 128, 128, 0.06));
+  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.2));
+  user-select: none;
+  overflow: hidden;
+}
+
+.markedit-doc-tab-list {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.markedit-doc-tab-list::-webkit-scrollbar {
+  display: none;
+}
+
+.markedit-doc-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 210px;
+  min-width: 90px;
+  padding: 0 10px;
+  border-right: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.16));
+  color: var(--chrome-text-secondary, #777777);
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.markedit-doc-tab:hover {
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.08));
+  color: var(--chrome-text, inherit);
+}
+
+.markedit-doc-tab.is-active {
+  background: var(--chrome-surface-active, rgba(128, 128, 128, 0.12));
+  color: var(--chrome-text, inherit);
+  font-weight: 500;
+  box-shadow: inset 0 2px 0 var(--chrome-accent, #005fb8);
+}
+
+.markedit-doc-tab-pin {
+  font-size: 10px;
+  line-height: 1;
+}
+
+.markedit-doc-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markedit-doc-tab-dirty {
+  font-size: 9px;
+  color: var(--chrome-accent, #005fb8);
+}
+
+.markedit-doc-tab-close {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+  line-height: 1;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.7;
+}
+
+.markedit-doc-tab-close:hover {
+  background: rgba(128, 128, 128, 0.22);
+  opacity: 1;
+}
+
+.markedit-doc-tab-new-btn {
+  appearance: none;
+  flex-shrink: 0;
+  width: 30px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--chrome-text-secondary, #777777);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.markedit-doc-tab-new-btn:hover {
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.1));
+  color: var(--chrome-text, inherit);
+}

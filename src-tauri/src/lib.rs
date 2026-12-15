@@ -1058,6 +1058,81 @@ async fn list_folder_tree(folder: String) -> Result<FolderNode, String> {
     Ok(build_folder_tree(&root))
 }
 
+#[derive(serde::Serialize)]
+struct WorkspaceFileEntry {
+    name: String,
+    path: String,
+    relative_path: String,
+}
+
+fn should_skip_workspace_dir(name: &str) -> bool {
+    name.starts_with('.')
+        || matches!(
+            name,
+            "node_modules" | "target" | "dist" | "build" | "out" | "__pycache__" | ".git"
+        )
+}
+
+fn collect_workspace_files(root: &std::path::Path, max_files: usize) -> Vec<WorkspaceFileEntry> {
+    let mut entries = Vec::new();
+    let mut queue = std::collections::VecDeque::new();
+    queue.push_back(root.to_path_buf());
+
+    while let Some(dir) = queue.pop_front() {
+        if entries.len() >= max_files {
+            break;
+        }
+        let Ok(read_dir) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut child_dirs = Vec::new();
+        let mut child_files = Vec::new();
+        for item in read_dir.flatten() {
+            let path = item.path();
+            let name = item.file_name().to_string_lossy().into_owned();
+            if path.is_dir() {
+                if !should_skip_workspace_dir(&name) {
+                    child_dirs.push(path);
+                }
+            } else if !name.starts_with('.') && crate::document::is_supported_document_path(&path) {
+                child_files.push(path);
+            }
+        }
+        child_dirs.sort();
+        child_files.sort();
+        for d in child_dirs {
+            queue.push_back(d);
+        }
+        for f in child_files {
+            if entries.len() >= max_files {
+                break;
+            }
+            let rel = f
+                .strip_prefix(root)
+                .unwrap_or(&f)
+                .to_string_lossy()
+                .replace('\\', "/");
+            let name = f
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            entries.push(WorkspaceFileEntry {
+                name,
+                path: f.to_string_lossy().into_owned(),
+                relative_path: rel,
+            });
+        }
+    }
+
+    entries.sort_by(|a, b| {
+        a.relative_path
+            .to_ascii_lowercase()
+            .cmp(&b.relative_path.to_ascii_lowercase())
+    });
+    entries
+}
+
 #[tauri::command]
 async fn list_folder_children(folder: String) -> Result<Vec<FolderNode>, String> {
     let root = std::path::PathBuf::from(&folder);
@@ -1065,6 +1140,15 @@ async fn list_folder_children(folder: String) -> Result<Vec<FolderNode>, String>
         return Err(format!("not a directory: {}", folder));
     }
     Ok(folder_children(&root))
+}
+
+#[tauri::command]
+async fn workspace_file_index(folder: String) -> Result<Vec<WorkspaceFileEntry>, String> {
+    let root = std::path::PathBuf::from(&folder);
+    if !root.is_dir() {
+        return Err(format!("not a directory: {}", folder));
+    }
+    Ok(collect_workspace_files(&root, 5000))
 }
 
 #[tauri::command]
@@ -1158,6 +1242,103 @@ async fn pick_file() -> Result<Option<String>, String> {
         .map(|p| p.to_string_lossy().into_owned()))
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TabFilePayload {
+    text: String,
+    file_path: String,
+    encoding: String,
+    line_endings: String,
+    title: String,
+}
+
+#[tauri::command]
+async fn read_tab_file(
+    window: WebviewWindow,
+    app: AppHandle,
+    path: String,
+) -> Result<TabFilePayload, String> {
+    let path_buf = std::path::PathBuf::from(&path);
+    if !crate::document::is_supported_document_path(&path_buf) {
+        return Err(format!("Unsupported file type: {}", path_buf.display()));
+    }
+    let label = window.label().to_string();
+    let doc_mgr = app.state::<DocumentManager>();
+    let (text, title, encoding, line_endings) = doc_mgr.with_session(&label, |s| {
+        let text = s.load_from_path(&path_buf)?;
+        Ok::<(String, String, String, &'static str), String>((
+            text,
+            s.display_title(),
+            s.display_encoding(),
+            s.line_ending_label(),
+        ))
+    })?;
+
+    doc_mgr.push_recent(path_buf.clone());
+    if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+        let _ = watcher.watch(&path_buf);
+    }
+    let _ = window.set_title(&title);
+
+    Ok(TabFilePayload {
+        text,
+        file_path: path_buf.to_string_lossy().into_owned(),
+        encoding,
+        line_endings: line_endings.to_string(),
+        title,
+    })
+}
+
+#[tauri::command]
+async fn sync_window_tabs(
+    window: WebviewWindow,
+    app: AppHandle,
+    tabs: Vec<crate::document::SavedTabEntry>,
+    active_tab_id: Option<String>,
+    active_file_path: Option<String>,
+    active_is_dirty: bool,
+    active_encoding: Option<String>,
+    active_line_endings: Option<String>,
+    active_content: Option<String>,
+) -> Result<(), String> {
+    let label = window.label().to_string();
+    let doc_mgr = app.state::<DocumentManager>();
+    doc_mgr.set_window_tabs(&label, tabs, active_tab_id);
+
+    let file_path_buf = active_file_path
+        .as_deref()
+        .filter(|p| !p.trim().is_empty())
+        .map(std::path::PathBuf::from);
+    let (title, _, _) = doc_mgr.sync_tab_into_session(
+        &label,
+        file_path_buf.clone(),
+        active_is_dirty,
+        active_encoding,
+        active_line_endings.as_deref(),
+        active_content,
+    );
+    if let Some(p) = file_path_buf {
+        if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+            let _ = watcher.watch(&p);
+        }
+    }
+    let _ = window.set_title(&title);
+    crate::persist_last_session(&app, None);
+    Ok(())
+}
+
+#[tauri::command]
+async fn get_restored_window_tabs(
+    window: WebviewWindow,
+    doc_mgr: State<'_, DocumentManager>,
+) -> Result<Option<(Vec<crate::document::SavedTabEntry>, Option<String>)>, String> {
+    let settings = SettingsManager::new().load_user_settings();
+    if settings.startup_behavior != "lastSession" {
+        return Ok(None);
+    }
+    Ok(doc_mgr.restored_tabs_for_label(window.label()))
+}
+
 #[tauri::command]
 async fn open_document(window: WebviewWindow, app: AppHandle, path: String) -> Result<(), String> {
     let path = std::path::PathBuf::from(path);
@@ -1167,37 +1348,9 @@ async fn open_document(window: WebviewWindow, app: AppHandle, path: String) -> R
     let label = window.label().to_string();
     let doc_mgr = app.state::<DocumentManager>();
 
-    // If the current document is dirty, ask before discarding.
-    let is_dirty = doc_mgr.with_session(&label, |s| s.is_dirty);
-    if is_dirty {
-        let result = rfd::MessageDialog::new()
-            .set_title("SuperMark")
-            .set_description("The current document has unsaved changes. Discard them and open the selected file?")
-            .set_level(rfd::MessageLevel::Warning)
-            .set_buttons(rfd::MessageButtons::OkCancel)
-            .show();
-        if result != rfd::MessageDialogResult::Ok {
-            return Ok(());
-        }
-    }
-
-    let loaded = doc_mgr.with_session(&label, |s| {
-        let text = s.load_from_path(&path)?;
-        Ok::<(String, String), String>((text, s.display_title()))
-    });
-    match loaded {
-        Ok((text, title)) => {
-            doc_mgr.push_recent(path.clone());
-            if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
-                let _ = watcher.watch(&path);
-            }
-            let _ = window.set_title(&title);
-            let _ = window.set_focus();
-            let _ = window.eval(&crate::bridge::WebBridge::set_document_path(Some(&path)));
-            let _ = window.eval(&crate::bridge::WebBridge::reset_editor(&text));
-            let _ = window.eval(&crate::bridge::WebBridge::reload_document());
-            crate::persist_last_session(&app, None);
-        }
+    let mut temp_session = crate::document::DocumentSession::new(&label);
+    let text = match temp_session.load_from_path(&path) {
+        Ok(text) => text,
         Err(error) => {
             let _ = rfd::MessageDialog::new()
                 .set_title("SuperMark")
@@ -1205,8 +1358,43 @@ async fn open_document(window: WebviewWindow, app: AppHandle, path: String) -> R
                 .set_level(rfd::MessageLevel::Error)
                 .set_buttons(rfd::MessageButtons::Ok)
                 .show();
+            return Ok(());
         }
+    };
+
+    let payload = TabFilePayload {
+        text: text.clone(),
+        file_path: path.to_string_lossy().into_owned(),
+        encoding: temp_session.display_encoding(),
+        line_endings: temp_session.line_ending_label().to_string(),
+        title: temp_session.display_title(),
+    };
+
+    doc_mgr.push_recent(path.clone());
+    if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+        let _ = watcher.watch(&path);
     }
+
+    let payload_json = serde_json::to_string(&payload).unwrap_or_else(|_| "null".to_string());
+    let path_set_script = crate::bridge::WebBridge::set_document_path(Some(&path));
+    let reset_script = crate::bridge::WebBridge::reset_editor(&text);
+    let reload_script = crate::bridge::WebBridge::reload_document();
+
+    // Update backend active session first so save/meta calls see the new file immediately.
+    let (title, _, _) = doc_mgr.sync_tab_into_session(
+        &label,
+        Some(path.clone()),
+        false,
+        Some(payload.encoding.clone()),
+        Some(payload.line_endings.as_str()),
+        Some(text),
+    );
+    let _ = window.set_title(&title);
+    let _ = window.set_focus();
+    let _ = window.eval(&format!(
+        "(function() {{ if (typeof window.__markeditOpenDocumentTab__ === 'function') {{ window.__markeditOpenDocumentTab__({payload_json}); return; }} {path_set_script} {reset_script} {reload_script} }})();"
+    ));
+    crate::persist_last_session(&app, None);
     Ok(())
 }
 
@@ -2014,6 +2202,9 @@ pub fn run() {
             open_document,
             pick_folder,
             pick_file,
+            read_tab_file,
+            sync_window_tabs,
+            get_restored_window_tabs,
             watch_document,
             watch_preview_assets,
             read_file_base64,
@@ -2025,6 +2216,7 @@ pub fn run() {
             write_file_text,
             list_folder_tree,
             list_folder_children,
+            workspace_file_index,
             search_in_folder,
             replace_in_files,
             git_status,
@@ -2136,5 +2328,25 @@ mod tests {
         let html = include_str!("../../packages/core-editor/index.html");
         assert!(html.contains("Object.assign({}, typeof hostConfig === 'object' ? hostConfig : {}, injected)"));
         assert!(!html.contains(concat!("window.config = ", "\"{{EDITOR_CONFIG}}\";")));
+    }
+
+    #[test]
+    fn workspace_file_index_filters_supported_files_and_skips_ignored_dirs() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+
+        std::fs::write(root.join("README.md"), "# Hi").unwrap();
+        std::fs::write(root.join("docs/guide.md"), "# Guide").unwrap();
+        std::fs::write(root.join("main.rs"), "fn main() {}").unwrap();
+        std::fs::write(root.join("image.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        std::fs::write(root.join("node_modules/pkg/index.md"), "# Skip").unwrap();
+        std::fs::write(root.join(".git/COMMIT_EDITMSG"), "skip").unwrap();
+
+        let entries = super::collect_workspace_files(root, 100);
+        let rels: Vec<&str> = entries.iter().map(|e| e.relative_path.as_str()).collect();
+        assert_eq!(rels, vec!["docs/guide.md", "main.rs", "README.md"]);
     }
 }

@@ -7,6 +7,7 @@ import { showAlert } from './api/ui';
 import { resetThemeContributions, setThemeExtension, applyThemeSelection, beginExtensionScript, endExtensionScript } from './chrome/themeExtensions';
 import { setMarkdownRendererAvailable, setActiveMarkdownRenderer, listMarkdownRenderers, registerMarkdownFormat, getActiveMarkdownRenderer } from './modules/markdown-renderer';
 import { setStatusBarDocumentMeta } from './chrome/statusBar';
+import { restoreSessionTabs } from './chrome/documentTabs';
 import { isMarkdownItAvailable, markdownItEngineId, markdownItFormat } from './modules/markdown-renderer/formats/markdownIt';
 
 /**
@@ -196,6 +197,8 @@ export async function loadHostDocument(reply: unknown): Promise<void> {
       console.error('[MarkEdit] Failed to load the document:', error);
     }
   }
+
+  await restoreSessionTabs();
 
   try {
     notifyAppReady();

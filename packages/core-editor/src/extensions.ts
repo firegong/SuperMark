@@ -43,8 +43,11 @@ import { filterTransaction, wordTokenizer, observeChanges, interceptInputs } fro
 import { smartQuotesHandler } from './modules/smartQuotes';
 import { autoArrowsHandler } from './modules/autoArrows';
 import { pasteImageHandler } from './modules/input/pasteImage';
+import { pasteTableHandler } from './modules/input/pasteTable';
 import { customizedCommandsKeymap, emojiDeletionKeymap } from './modules/commands';
+import { tableKeymap } from './modules/commands/tableCommands';
 import { autocompleteExtensions, standardLinkCompletion, referenceLinkCompletion } from './modules/completion';
+import { slashCommandCompletion } from './modules/completion/slashCommands';
 import { tocKeymap } from './modules/toc';
 import { userExtensions, userMarkdownConfigs, userCodeLanguages, userHTMLLanguage } from './api/methods';
 
@@ -125,6 +128,7 @@ export function extensions(options: { lineBreak?: string }) {
     }),
 
     // Keymap
+    tableKeymap,
     keymap.of([
       // CodeMirror built-in
       //
@@ -176,6 +180,7 @@ export function extensions(options: { lineBreak?: string }) {
     wordTokenizer(),
     interceptInputs(),
     observeChanges(),
+    pasteTableHandler,
     pasteImageHandler,
     smartQuotesHandler,
     autoArrowsHandler,
@@ -212,6 +217,7 @@ export function markdownConfigurations() {
     markdownLanguage.data.of(markdownExtendedData),
     markdownLanguage.data.of(standardLinkCompletion),
     markdownLanguage.data.of(referenceLinkCompletion),
+    markdownLanguage.data.of(slashCommandCompletion),
   ];
 }
 

@@ -89,6 +89,10 @@ fn default_image_paste_folder() -> String {
     "assets".to_string()
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl Default for EditorConfig {
     fn default() -> Self {
         UserSettings::default().to_editor_config()
@@ -156,6 +160,9 @@ pub struct UserSettings {
     pub auto_character_pairs: bool,
     #[serde(rename = "assistant.smartQuotes")]
     pub smart_quotes_enabled: bool,
+    #[serde(rename = "assistant.selectionToolbar")]
+    #[serde(default = "default_true")]
+    pub selection_toolbar: bool,
     /// Folder (relative to the document or using VS Code tokens like `${documentBaseName}`) where pasted images are saved.
     #[serde(rename = "editor.imagePasteFolder")]
     pub image_paste_folder: String,
@@ -288,6 +295,7 @@ impl Default for UserSettings {
             suggest_while_typing: false,
             auto_character_pairs: true,
             smart_quotes_enabled: true,
+            selection_toolbar: true,
             image_paste_folder: default_image_paste_folder(),
             appearance: "system".to_string(),
             new_filename_extension: "md".to_string(),
@@ -403,6 +411,10 @@ impl UserSettings {
                 json!(self.smart_quotes_enabled),
             );
             obj.insert(
+                "selectionToolbar".to_string(),
+                json!(self.selection_toolbar),
+            );
+            obj.insert(
                 "imagePasteFolder".to_string(),
                 json!(self.image_paste_folder),
             );
@@ -482,6 +494,9 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         }
         "assistant.smartQuotes" | "smartQuotes" | "smartQuotesEnabled" => {
             Some("assistant.smartQuotes")
+        }
+        "assistant.selectionToolbar" | "selectionToolbar" => {
+            Some("assistant.selectionToolbar")
         }
         "editor.imagePasteFolder" | "imagePasteFolder" => Some("editor.imagePasteFolder"),
         "general.appearance" | "appearance" => Some("general.appearance"),

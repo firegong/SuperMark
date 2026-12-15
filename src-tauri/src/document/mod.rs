@@ -156,11 +156,24 @@ pub struct BackupMetadata {
     pub timestamp_secs: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTabEntry {
+    pub tab_id: String,
+    pub path: Option<PathBuf>,
+    #[serde(default)]
+    pub pinned: bool,
+}
+
 /// One window of the previous session (`last-session.json`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LastSessionEntry {
     pub label: String,
     pub path: Option<PathBuf>,
+    #[serde(default)]
+    pub tabs: Vec<SavedTabEntry>,
+    #[serde(default)]
+    pub active_tab_id: Option<String>,
 }
 
 /// A document to reopen at startup: the file to load and/or unsaved text from a backup.
@@ -489,6 +502,7 @@ fn file_mtime_secs(path: &Path) -> Option<u64> {
 
 pub struct DocumentManager {
     sessions: Mutex<HashMap<String, DocumentSession>>,
+    window_tabs: Mutex<HashMap<String, (Vec<SavedTabEntry>, Option<String>)>>,
     recent_files: Mutex<Vec<PathBuf>>,
     /// Files handed over by macOS via `RunEvent::Opened` before the main window
     /// (see `setup`); they are opened into it instead of creating a second window.
@@ -531,6 +545,7 @@ impl DocumentManager {
 
         Self {
             sessions: Mutex::new(map),
+            window_tabs: Mutex::new(HashMap::new()),
             recent_files: Mutex::new(recent_loaded),
             user_menu_items: Mutex::new(Vec::new()),
             app_data_dir,
@@ -748,6 +763,63 @@ impl DocumentManager {
         let _ = fs::remove_file(dir.join(format!("{label}.json")));
     }
 
+    pub fn set_window_tabs(
+        &self,
+        label: &str,
+        tabs: Vec<SavedTabEntry>,
+        active_tab_id: Option<String>,
+    ) {
+        if let Ok(mut guard) = self.window_tabs.lock() {
+            guard.insert(label.to_string(), (tabs, active_tab_id));
+        }
+    }
+
+    pub fn get_window_tabs(&self, label: &str) -> Option<(Vec<SavedTabEntry>, Option<String>)> {
+        self.window_tabs
+            .lock()
+            .ok()
+            .and_then(|guard| guard.get(label).cloned())
+    }
+
+    pub fn restored_tabs_for_label(&self, label: &str) -> Option<(Vec<SavedTabEntry>, Option<String>)> {
+        self.read_last_session()
+            .into_iter()
+            .find(|entry| entry.label == label && !entry.tabs.is_empty())
+            .map(|entry| (entry.tabs, entry.active_tab_id))
+    }
+
+    pub fn sync_tab_into_session(
+        &self,
+        label: &str,
+        file_path: Option<PathBuf>,
+        is_dirty: bool,
+        encoding_name: Option<String>,
+        line_endings: Option<&str>,
+        content_cache: Option<String>,
+    ) -> (String, String, &'static str) {
+        self.with_session(label, |s| {
+            let path_changed = s.file_path != file_path;
+            s.file_path = file_path;
+            s.is_dirty = is_dirty;
+            if let Some(enc) = encoding_name {
+                s.encoding_name = enc;
+            }
+            if let Some(le) = line_endings {
+                s.line_endings = match le {
+                    "LF" => LineEndings::LF,
+                    "CR" => LineEndings::CR,
+                    _ => LineEndings::CRLF,
+                };
+            }
+            if let Some(content) = content_cache {
+                s.content_cache = content;
+            } else if path_changed {
+                s.last_modified_secs = s.file_path.as_deref().and_then(file_mtime_secs);
+            }
+            (s.display_title(), s.display_encoding(), s.line_ending_label())
+        })
+    }
+
     pub fn last_session_path(&self) -> PathBuf {
         self.app_data_dir.join("last-session.json")
     }
@@ -756,14 +828,27 @@ impl DocumentManager {
     /// reopened with the `lastSession` startup behavior. Untitled windows are kept only while
     /// they have an unsaved backup.
     pub fn write_last_session(&self, labels: &[String]) -> Result<(), String> {
+        let tabs_map = self
+            .window_tabs
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+
         let entries: Vec<LastSessionEntry> = labels
             .iter()
             .filter_map(|label| {
                 let path = self.with_session(label, |s| s.file_path.clone());
                 let has_backup = self.backups_dir().join(format!("{label}.md")).exists();
-                (path.is_some() || has_backup).then(|| LastSessionEntry {
+                let (tabs, active_tab_id) = tabs_map.get(label).cloned().unwrap_or_default();
+                let persisted_tabs: Vec<SavedTabEntry> = tabs
+                    .into_iter()
+                    .filter(|tab| tab.path.as_ref().is_some_and(|p| p.exists()))
+                    .collect();
+                (path.is_some() || has_backup || !persisted_tabs.is_empty()).then(|| LastSessionEntry {
                     label: label.clone(),
                     path,
+                    tabs: persisted_tabs,
+                    active_tab_id,
                 })
             })
             .collect();
@@ -1154,5 +1239,31 @@ mod tests {
         assert!(session.load_from_path(&nul_txt).is_err());
         assert_eq!(session.file_path.as_deref(), Some(md_path.as_path()));
         assert_eq!(session.content_cache, "# Keep Me");
+    }
+
+    #[test]
+    fn persists_and_restores_multi_tab_session_entries() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let f1 = tmp.path().join("one.md");
+        let f2 = tmp.path().join("two.md");
+        fs::write(&f1, "# One").unwrap();
+        fs::write(&f2, "# Two").unwrap();
+
+        let mgr = DocumentManager::with_data_dir(tmp.path().to_path_buf());
+        mgr.set_window_tabs(
+            "main",
+            vec![
+                SavedTabEntry { tab_id: "t1".into(), path: Some(f1.clone()), pinned: true },
+                SavedTabEntry { tab_id: "t2".into(), path: Some(f2.clone()), pinned: false },
+            ],
+            Some("t2".into()),
+        );
+        mgr.write_last_session(&["main".into()]).expect("write last session");
+
+        let restored = mgr.restored_tabs_for_label("main").expect("restored tabs");
+        assert_eq!(restored.0.len(), 2);
+        assert_eq!(restored.0[0].pinned, true);
+        assert_eq!(restored.0[1].path.as_deref(), Some(f2.as_path()));
+        assert_eq!(restored.1.as_deref(), Some("t2"));
     }
 }

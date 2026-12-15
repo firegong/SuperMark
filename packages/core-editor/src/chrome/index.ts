@@ -5,6 +5,9 @@ import type { WebModuleSearch } from '../bridge/web/search';
 import type { WebModuleTableOfContents } from '../bridge/web/toc';
 
 import { createFindBar, FindBarApi, FindBarSessionState } from './findBar';
+import { createCommandPalette, initQuickOpenTracking } from './commandPalette';
+import { setupSelectionToolbar } from './selectionToolbar';
+import { setupTableToolbar } from '../modules/commands/tableCommands';
 import { createTocPopover } from './tocPopover';
 import { createStatisticsPopover } from './statisticsPopover';
 import { createGotoLinePrompt } from './gotoLine';
@@ -17,6 +20,7 @@ import { createSettingsModal, SettingsTab } from './settingsModal';
 import { createVersionHistoryModal } from './versionHistoryModal';
 import { resolveKeybinding } from './keybindings';
 import { toggleSidebar, setActiveTab, isSidebarVisible } from './sidebar';
+import { closeTab, createNewTab, getActiveTab, reopenLastClosedTab, stepAdjacentTab } from './documentTabs';
 import {
   getMarkdownPreviewMode,
   setMarkdownPreviewMode,
@@ -87,6 +91,9 @@ export function initChromeUI(): void {
   root.className = 'markedit-chrome-root';
   document.body.appendChild(root);
   publishViewState();
+  initQuickOpenTracking();
+  setupSelectionToolbar();
+  setupTableToolbar();
 
   let activePanel: HTMLElement | null = null;
   let activeFindBar: FindBarApi | null = null;
@@ -173,6 +180,41 @@ export function initChromeUI(): void {
       activePanel = createGotoLinePrompt(() => chromeUI.closeAll());
       root.appendChild(activePanel);
       activePanel.querySelector('input')?.focus();
+    },
+    openQuickOpen() {
+      if (activePanel?.classList.contains('markedit-palette-backdrop') === true) {
+        closeActive();
+        return;
+      }
+      closeActive();
+      const palette = createCommandPalette({
+        onClose: () => {
+          activePanel = null;
+          activeCloseHandler = null;
+        },
+      });
+      activePanel = palette.element;
+      activeCloseHandler = palette.close;
+      root.appendChild(activePanel);
+      palette.focus();
+    },
+    openCommandPalette() {
+      if (activePanel?.classList.contains('markedit-palette-backdrop') === true) {
+        closeActive();
+        return;
+      }
+      closeActive();
+      const palette = createCommandPalette({
+        initialValue: '>',
+        onClose: () => {
+          activePanel = null;
+          activeCloseHandler = null;
+        },
+      });
+      activePanel = palette.element;
+      activeCloseHandler = palette.close;
+      root.appendChild(activePanel);
+      palette.focus();
     },
     showAlert(options) {
       closeActive();
@@ -406,6 +448,8 @@ export function initChromeUI(): void {
   const keybindingActions: Record<string, () => void> = {
     openFind: () => chromeUI.openFindBar(false),
     openReplace: () => chromeUI.openFindBar(true),
+    quickOpen: () => chromeUI.openQuickOpen(),
+    commandPalette: () => chromeUI.openCommandPalette(),
     gotoLine: () => chromeUI.openGotoLine(),
     toggleToc: () => chromeUI.toggleToc(),
     toggleStatistics: () => chromeUI.toggleStatistics(),
@@ -414,6 +458,16 @@ export function initChromeUI(): void {
     searchInFiles: () => { if (!isSidebarVisible()) toggleSidebar(true); setActiveTab('search', true); },
     openFiles: () => { if (!isSidebarVisible()) toggleSidebar(true); setActiveTab('files', true); },
     toggleSidebar: () => toggleSidebar(),
+    newTab: () => createNewTab(),
+    closeTab: () => {
+      const active = getActiveTab();
+      if (active !== null) {
+        void closeTab(active.id);
+      }
+    },
+    reopenClosedTab: () => { void reopenLastClosedTab(); },
+    nextTab: () => { stepAdjacentTab(1); },
+    prevTab: () => { stepAdjacentTab(-1); },
   };
 
   chromeKeydownHandler = (event: KeyboardEvent) => {

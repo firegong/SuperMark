@@ -1924,6 +1924,10 @@ export function setMarkdownRenderer(id: string): void {
   }
 }
 
+export function getSupermarkCaptionGuidelines(): boolean {
+  return superMarkdownEngine.isSupermarkCaptionGuidelinesEnabled();
+}
+
 export function setSupermarkCaptionGuidelines(enabled: boolean): void {
   const changed = superMarkdownEngine.isSupermarkCaptionGuidelinesEnabled() !== enabled;
   superMarkdownEngine.setSupermarkCaptionGuidelines(enabled);
