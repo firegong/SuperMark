@@ -530,14 +530,47 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
     }
 }
 
+fn paired_theme_family(theme: &str) -> Option<(&'static str, &'static str, bool)> {
+    match theme {
+        "supermark-light" => Some(("supermark-light", "supermark-dark", false)),
+        "supermark-dark" => Some(("supermark-light", "supermark-dark", true)),
+        "github-light" => Some(("github-light", "github-dark", false)),
+        "github-dark" => Some(("github-light", "github-dark", true)),
+        "xcode-light" => Some(("xcode-light", "xcode-dark", false)),
+        "xcode-dark" => Some(("xcode-light", "xcode-dark", true)),
+        "winter-is-coming-light" => Some(("winter-is-coming-light", "winter-is-coming-dark", false)),
+        "winter-is-coming-dark" => Some(("winter-is-coming-light", "winter-is-coming-dark", true)),
+        "minimal-light" => Some(("minimal-light", "minimal-dark", false)),
+        "minimal-dark" => Some(("minimal-light", "minimal-dark", true)),
+        "rose-pine-dawn" => Some(("rose-pine-dawn", "rose-pine", false)),
+        "rose-pine" => Some(("rose-pine-dawn", "rose-pine", true)),
+        "solarized-light" => Some(("solarized-light", "solarized-dark", false)),
+        "solarized-dark" => Some(("solarized-light", "solarized-dark", true)),
+        _ => None,
+    }
+}
+
 fn apply_settings_patch_map(
     target_map: &mut serde_json::Map<String, Value>,
     patch_map: &serde_json::Map<String, Value>,
 ) {
+    let has_explicit_appearance = patch_map.contains_key("appearance")
+        || patch_map.contains_key("general.appearance");
     for (k, v) in patch_map {
         if k == "theme" || k == "editor.theme" {
-            target_map.insert("editor.lightTheme".to_string(), v.clone());
-            target_map.insert("editor.darkTheme".to_string(), v.clone());
+            if let Some((light, dark, is_dark)) = v.as_str().and_then(paired_theme_family) {
+                target_map.insert("editor.lightTheme".to_string(), json!(light));
+                target_map.insert("editor.darkTheme".to_string(), json!(dark));
+                if !has_explicit_appearance {
+                    target_map.insert(
+                        "general.appearance".to_string(),
+                        json!(if is_dark { "dark" } else { "light" }),
+                    );
+                }
+            } else {
+                target_map.insert("editor.lightTheme".to_string(), v.clone());
+                target_map.insert("editor.darkTheme".to_string(), v.clone());
+            }
         } else if let Some(canonical) = canonical_setting_key(k) {
             target_map.insert(canonical.to_string(), v.clone());
         } else {
@@ -1034,5 +1067,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(mgr.load_user_settings().font_family, "'JetBrains Mono', monospace");
+    }
+
+    #[test]
+    fn theme_patch_keeps_light_dark_pairs_synchronized() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = SettingsManager::with_dir(tmp.path());
+
+        let updated = mgr
+            .update_user_settings(&json!({ "theme": "rose-pine" }))
+            .expect("select rose-pine");
+        assert_eq!(updated.light_theme, "rose-pine-dawn");
+        assert_eq!(updated.dark_theme, "rose-pine");
+        assert_eq!(updated.appearance, "dark");
+        assert_eq!(updated.effective_theme(), "rose-pine");
+
+        let switched = mgr
+            .update_user_settings(&json!({ "appearance": "light" }))
+            .expect("switch to light");
+        assert_eq!(switched.effective_theme(), "rose-pine-dawn");
     }
 }

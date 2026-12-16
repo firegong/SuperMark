@@ -3,7 +3,7 @@ import { alertSymbolHtml, blockAttributes, codeBlockHtml as sharedCodeBlockHtml,
 import { sanitizeHtml } from '../../core/htmlSanitizer';
 import { hasDiagramPlugin, renderDiagramWithPlugin } from '../../plugins/registry';
 import { diagramBlockHtml } from '../../plugins/builtin';
-import { parseInline, parseStandaloneImage } from './inline';
+import { imageExtensions, parseInline, parseStandaloneImage } from './inline';
 import {
   extractChunkOptions,
   optionFlag,
@@ -72,7 +72,7 @@ const hrPattern = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const blockquotePattern = /^ {0,3}> ?(.*)$/;
 const fencedDivPattern = /^ {0,3}(:{3,})[ \t]*(.*?)[ \t]*$/;
 const tocPattern = /^\[TOC(?:\s+depth\s*=\s*(\d))?\]\s*$/i;
-const includePattern = /^@include[ \t]+(.+?)[ \t]*$/;
+const includePattern = /^@(include|import)[ \t]+(.+?)[ \t]*$/;
 const definitionPattern = /^ {0,3}:[ \t]+(.*)$/;
 const listItemPattern = /^( {0,3})([-*+]|\d{1,9}[.)]|\(@[\w-]*\))(?:([ \t]+)(.*))?$/;
 
@@ -1695,6 +1695,20 @@ function renderParagraph(
     if (preCaption !== undefined) {
       return null;
     }
+
+    const noteEmbedMatch = /^!\[\[([^\]\n]+)\]\]$/.exec(text.trim());
+    if (noteEmbedMatch !== null) {
+      const embedPath = noteEmbedMatch[1].split('|')[0].split('#')[0].trim();
+      if (!imageExtensions.test(embedPath)) {
+        const embedded = context.renderNoteEmbed?.(noteEmbedMatch[1]) ?? null;
+        if (embedded !== null) {
+          return {
+            html: `<div ${blockAttributes(lines[index].line)}${idAttr}>${embedded}</div>`,
+            consumed: cursor - index,
+          };
+        }
+      }
+    }
   }
 
   const inline = parseInline(text, context);
@@ -1952,8 +1966,8 @@ function renderBlocksAtDepth(lines: SourceLine[], context: SuperContext, tight: 
 
     const include = includePattern.exec(text);
     if (include !== null) {
-      // Unresolved include (resolved ones were expanded during pre-processing).
-      parts.push(`<div ${blockAttributes(line, 'msm-include')}>${notice(`@include ${include[1]}: ${lines[index].includeError ?? 'not resolved'}`)}</div>`);
+      // Unresolved include/import (resolved ones were expanded during pre-processing).
+      parts.push(`<div ${blockAttributes(line, 'msm-include')}>${notice(`@${include[1]} ${include[2]}: ${lines[index].includeError ?? 'not resolved'}`)}</div>`);
       index += 1;
       continue;
     }

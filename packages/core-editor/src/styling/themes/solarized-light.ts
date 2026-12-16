@@ -27,19 +27,29 @@ function theme() {
   return buildTheme(colors);
 }
 
-function highlight(palette: { grass: string }, colors: EditorColors) {
+interface SolarizedPalette {
+  grass: string;
+  green?: string;
+  red?: string;
+  yellow?: string;
+  cyan?: string;
+  orange?: string;
+  magenta?: string;
+}
+
+function highlight(palette: SolarizedPalette, colors: EditorColors) {
   // Order matters, don't change it unless you fully understand how it works
   return buildHighlight(colors, [
     { tag: [tags.definitionKeyword, tags.tagName], color: colors.accent },
-    { tag: [tags.literal, tags.inserted], color: '#219186' },
-    { tag: [tags.deleted, tags.macroName], color: '#dc322f' },
-    { tag: [tags.listMark, tags.bool, tags.className, tags.definition(tags.typeName), tags.definition(tags.propertyName)], color: '#b58900' },
+    { tag: [tags.literal, tags.inserted], color: palette.green ?? '#219186' },
+    { tag: [tags.deleted, tags.macroName], color: palette.red ?? '#dc322f' },
+    { tag: [tags.listMark, tags.bool, tags.className, tags.definition(tags.typeName), tags.definition(tags.propertyName)], color: palette.yellow ?? '#b58900' },
     { tag: [tags.variableName, tags.function(tags.propertyName)], color: colors.caret },
-    { tag: [tags.link, tags.inlineCode, tags.codeMark, tags.codeInfo, tags.escape, tags.string, tags.regexp, tags.special(tags.string)], color: '#2aa198' },
+    { tag: [tags.link, tags.inlineCode, tags.codeMark, tags.codeInfo, tags.escape, tags.string, tags.regexp, tags.special(tags.string)], color: palette.cyan ?? '#2aa198' },
     { tag: [tags.contentSeparator, tags.url, tags.propertyName, tags.linkMark], color: colors.text },
     { tag: [tags.keyword, tags.modifier, tags.operator], color: palette.grass },
-    { tag: [tags.moduleKeyword, tags.labelName], color: '#cb4b16' },
-    { tag: [tags.emphasis, tags.strong, tags.number, tags.atom], color: '#d33682' },
+    { tag: [tags.moduleKeyword, tags.labelName], color: palette.orange ?? '#cb4b16' },
+    { tag: [tags.emphasis, tags.strong, tags.number, tags.atom], color: palette.magenta ?? '#d33682' },
     { tag: [tags.meta, tags.comment], color: colors.comment, fontStyle: 'italic' },
     { tag: tags.quote, color: palette.grass, fontStyle: 'italic' },
     { tag: tags.attributeName, color: colors.comment },

@@ -740,12 +740,13 @@ describe('Settings Modal', () => {
     expect(tabs.length).toBe(5);
     expect(Array.from(tabs).map(tab => tab.textContent)).toEqual(['General', 'Editor', 'Assistant', 'Preview', 'Window']);
 
-    // A drop-down whose button and options show each theme's colors.
-    expect(themeButton().dataset.value).toBe(sampleSettings.theme);
+    // A drop-down whose button and options show each theme family once without Light/Dark split.
+    expect(themeButton().dataset.value).toBe('github');
     expect(themeButton().querySelector('.markedit-theme-swatch')).not.toBeNull();
-    expect(themeOptions().length).toBe(18);
+    expect(themeOptions().length).toBe(7);
     expect(themeOptions().every(option => option.querySelector('.markedit-theme-swatch') !== null)).toBe(true);
-    expect(themeOptions().find(option => option.getAttribute('aria-selected') === 'true')?.dataset.value).toBe(sampleSettings.theme);
+    expect(themeOptions().some(option => /\((Light|Dark)\)/.test(option.textContent))).toBe(false);
+    expect(themeOptions().find(option => option.getAttribute('aria-selected') === 'true')?.dataset.value).toBe('github');
 
     expect(document.querySelector('.markedit-settings-more-themes')).not.toBeNull();
   });
@@ -767,19 +768,30 @@ describe('Settings Modal', () => {
     list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await tick();
-    expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { theme: 'github-dark' } });
+    expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { theme: 'xcode-light' } });
   });
 
-  test('selecting a theme invokes settings_update and config.setTheme', async () => {
+  test('selecting a theme invokes settings_update and config.setTheme while preserving light/dark mode', async () => {
     (window.chromeUI as ChromeUI).openSettings('editor');
     await tick();
 
-    selectTheme('github-dark');
+    selectTheme('solarized');
 
     await tick();
 
-    expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { theme: 'github-dark' } });
-    expect(configSetters.setTheme).toHaveBeenCalledWith({ name: 'github-dark' });
+    expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { theme: 'solarized-light' } });
+    expect(configSetters.setTheme).toHaveBeenCalledWith({ name: 'solarized-light' });
+
+    // Switching while already in Dark Mode selects the dark variant of the chosen theme family.
+    settingsInvokeMock.mockImplementation(async () => ({ ...sampleSettings, theme: 'github-dark', appearance: 'dark' }));
+    document.querySelector<HTMLButtonElement>('.markedit-chrome-close')?.click();
+    (window.chromeUI as ChromeUI).openSettings('editor');
+    await tick();
+    selectTheme('solarized');
+    await tick();
+
+    expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { theme: 'solarized-dark' } });
+    expect(configSetters.setTheme).toHaveBeenCalledWith({ name: 'solarized-dark' });
   });
 
   test('installed theme extensions are offered as themes and saved as the theme extension', async () => {
@@ -815,7 +827,7 @@ describe('Settings Modal', () => {
       expect(theming.__markeditTheming__.customThemes).toEqual({ dark: 'one-dark' });
 
       // Back to a built-in theme: the extension's colors are removed.
-      selectTheme('github-light');
+      selectTheme('github');
       await tick();
       expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { themeExtension: '' } });
       expect(theming.__markeditTheming__.customThemes).toEqual({});
@@ -955,7 +967,7 @@ describe('Settings Modal', () => {
 
     // Styles of another theme are kept apart and not applied to this one.
     const otherTheme = document.querySelector('.markedit-chrome-settings-body select') as HTMLSelectElement;
-    otherTheme.value = 'dracula';
+    otherTheme.value = 'solarized-dark';
     otherTheme.dispatchEvent(new Event('change'));
     await tick();
     expect((document.querySelector('input[data-element="h1"][data-property="fontSize"]') as HTMLInputElement).value).toBe('');

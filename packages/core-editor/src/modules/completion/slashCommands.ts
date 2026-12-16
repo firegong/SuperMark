@@ -157,6 +157,15 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [
     keywords: ['pdf', 'print', 'break'],
   },
   {
+    command: '/import',
+    label: 'Import File (@import)',
+    category: 'SuperMark',
+    detail: '@import "path" — embed Markdown, code, CSV, diagram, or image',
+    insert: '@import ""',
+    cursorOffset: 9,
+    keywords: ['include', 'embed', 'file'],
+  },
+  {
     command: '/hr',
     label: 'Horizontal Rule',
     category: 'Block',

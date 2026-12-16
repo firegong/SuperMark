@@ -591,6 +591,13 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       run: () => { stepAdjacentTab(1); },
     },
     {
+      id: 'toggleDarkLightTheme',
+      category: 'View',
+      label: 'Toggle Dark / Light Theme',
+      keywords: ['theme', 'dark', 'light', 'appearance'],
+      run: () => ui()?.toggleDarkLightTheme(),
+    },
+    {
       id: 'openSettings',
       category: 'App',
       label: 'Open Settings',
@@ -617,6 +624,60 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       label: 'Open Version History',
       keywords: ['snapshots', 'backups', 'revert'],
       run: () => ui()?.openVersionHistory(),
+    },
+    {
+      id: 'newFromTemplate',
+      category: 'File',
+      label: 'New Document from Template...',
+      keywords: ['template', 'new', 'meeting', 'spec', 'daily'],
+      run: () => ui()?.openTemplatesModal(),
+    },
+    {
+      id: 'toggleSlidePreview',
+      category: 'View',
+      label: 'Toggle Slide Preview',
+      keywords: ['slides', 'presentation', 'deck'],
+      run: () => ui()?.toggleSlidePreview(),
+    },
+    {
+      id: 'openLinksPanel',
+      category: 'Sidebar',
+      label: 'Show Backlinks & #tags',
+      keywords: ['backlinks', 'tags', 'knowledge', 'graph'],
+      run: () => {
+        if (!isSidebarVisible()) {
+          toggleSidebar();
+        }
+        setActiveTab('links', true);
+      },
+    },
+    {
+      id: 'exportPandocDocx',
+      category: 'Export',
+      label: 'Export Word (.docx) via Pandoc',
+      keywords: ['pandoc', 'word', 'docx', 'export'],
+      run: () => ui()?.exportWithPandoc('docx'),
+    },
+    {
+      id: 'exportPandocEpub',
+      category: 'Export',
+      label: 'Export EPUB (.epub) via Pandoc',
+      keywords: ['pandoc', 'epub', 'book', 'export'],
+      run: () => ui()?.exportWithPandoc('epub'),
+    },
+    {
+      id: 'exportPandocHwpx',
+      category: 'Export',
+      label: 'Export HWPX (.hwpx) via Pandoc',
+      keywords: ['pandoc', 'hwpx', 'hangul', 'export'],
+      run: () => ui()?.exportWithPandoc('hwpx'),
+    },
+    {
+      id: 'exportPandocHtml',
+      category: 'Export',
+      label: 'Export Standalone HTML via Pandoc',
+      keywords: ['pandoc', 'html', 'standalone', 'export'],
+      run: () => ui()?.exportWithPandoc('html'),
     },
   ];
 }

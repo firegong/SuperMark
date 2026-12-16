@@ -10,6 +10,7 @@ import {
   type TextReplacementRule,
 } from '../modules/autoArrows';
 import { listThemeExtensions, setThemeExtension } from './themeExtensions';
+import { BUILTIN_THEME_PAIRS, findThemePair, isDarkThemeId } from './themePairs';
 import { InvisiblesBehavior } from '../config';
 import { TabKeyBehavior } from '../modules/indentation';
 import { listMarkdownRenderers, setDiagramServer, setDiagramRendering, clearDiagramCache, superMarkdownEngine } from '../modules/markdown-renderer';
@@ -272,16 +273,12 @@ const builtInThemes: { id: string; label: string; colors: string }[] = [
   { id: 'github-dark', label: 'GitHub (Dark)', colors: '#0d1117,#c9d1d9,#131d2e,#ff7b72,#79c0ff,#d2a8ff' },
   { id: 'xcode-light', label: 'Xcode (Light)', colors: '#ffffff,#262626,#e4f0ff,#aa0d91,#1c00cf,#3f6e74' },
   { id: 'xcode-dark', label: 'Xcode (Dark)', colors: '#1f1f24,#ffffff,#1d293b,#ff7ab2,#d9c97c,#dabaff' },
-  { id: 'dracula', label: 'Dracula', colors: '#282a36,#f8f8f2,#353746,#ff79c6,#bd93f9,#50fa7b' },
-  { id: 'cobalt', label: 'Cobalt', colors: '#00254b,#ffffff,#001933,#ff9d00,#ff628c,#ffdd00' },
   { id: 'winter-is-coming-light', label: 'Winter is Coming (Light)', colors: '#ffffff,#2c2255,#f4f8fc,#a44185,#0657a8,#b26700' },
   { id: 'winter-is-coming-dark', label: 'Winter is Coming (Dark)', colors: '#011627,#d6deeb,#0b253a,#c792ea,#82aaff,#addb67' },
   { id: 'minimal-light', label: 'Minimal (Light)', colors: '#ffffff,#000000,#f5f5f5,#555555,#777777,#333333' },
   { id: 'minimal-dark', label: 'Minimal (Dark)', colors: '#1e1e1e,#ffffff,#2a2a2a,#aaaaaa,#888888,#cccccc' },
-  { id: 'synthwave84', label: "SynthWave '84", colors: '#251b2f,#f3eff5,#1c1524,#f4d35e,#ff7edb,#36f9f6' },
-  { id: 'night-owl', label: 'Night Owl', colors: '#011627,#d6deeb,#0b253a,#c792ea,#f78c6c,#82aaff' },
-  { id: 'rose-pine-dawn', label: 'Rosé Pine Dawn', colors: '#faf4ed,#575279,#f2e9e1,#b4637a,#286983,#d7827e' },
-  { id: 'rose-pine', label: 'Rosé Pine', colors: '#191724,#e0def4,#211f2d,#eb6f92,#31748f,#ebbcba' },
+  { id: 'rose-pine-dawn', label: 'Rosé Pine (Light)', colors: '#faf4ed,#575279,#f2e9e1,#b4637a,#286983,#d7827e' },
+  { id: 'rose-pine', label: 'Rosé Pine (Dark)', colors: '#191724,#e0def4,#211f2d,#eb6f92,#31748f,#ebbcba' },
   { id: 'solarized-light', label: 'Solarized (Light)', colors: '#fdf6e3,#657b83,#f5eed9,#859900,#d33682,#268bd2' },
   { id: 'solarized-dark', label: 'Solarized (Dark)', colors: '#002b36,#839496,#053542,#859900,#d33682,#268bd2' },
 ];
@@ -978,16 +975,27 @@ export function createSettingsModal(
       case 'appearance': {
         const appearance = value as UserSettings['appearance'];
         document.documentElement.dataset.appearance = appearance;
-        if (appearance === 'dark' && settings.theme.endsWith('-light')) {
+        const pair = findThemePair(settings.theme);
+        if (pair !== undefined && (appearance === 'dark' || appearance === 'light')) {
+          const counterpart = appearance === 'dark' ? pair.dark : pair.light;
+          if (counterpart !== settings.theme) {
+            settings = { ...settings, theme: counterpart };
+            window.config.theme = counterpart;
+            configModule?.setTheme?.({ name: counterpart });
+          }
+          document.documentElement.dataset.themeMode = appearance;
+        } else if (appearance === 'dark' && settings.theme.endsWith('-light')) {
           const darkCounterpart = settings.theme.replace(/-light$/, '-dark');
           settings = { ...settings, theme: darkCounterpart };
           window.config.theme = darkCounterpart;
           configModule?.setTheme?.({ name: darkCounterpart });
+          document.documentElement.dataset.themeMode = 'dark';
         } else if (appearance === 'light' && settings.theme.endsWith('-dark')) {
           const lightCounterpart = settings.theme.replace(/-dark$/, '-light');
           settings = { ...settings, theme: lightCounterpart };
           window.config.theme = lightCounterpart;
           configModule?.setTheme?.({ name: lightCounterpart });
+          document.documentElement.dataset.themeMode = 'light';
         }
         break;
       }
@@ -1092,13 +1100,23 @@ export function createSettingsModal(
   /** Theme drop-down with a color preview of each theme: built-in themes, then installed theme extensions. */
   function createThemeSelect(): HTMLElement {
     const extensionPrefix = 'extension:';
+    const currentDark = isDarkThemeId(settings.theme);
+    const currentPair = findThemePair(settings.theme);
     const current = settings.themeExtension !== ''
       ? `${extensionPrefix}${settings.themeExtension}`
-      : settings.theme;
+      : (currentPair?.family ?? settings.theme);
 
+    const swatchById = new Map(builtInThemes.map(theme => [theme.id, theme.colors]));
     const groups: ThemePickerGroup[] = [{
       label: 'Built-in',
-      items: builtInThemes.map(theme => ({ value: theme.id, label: theme.label, colors: theme.colors })),
+      items: BUILTIN_THEME_PAIRS.map(pair => {
+        const swatchThemeId = currentDark ? pair.dark : pair.light;
+        return {
+          value: pair.family,
+          label: pair.label,
+          colors: swatchById.get(swatchThemeId) ?? extensionLightSwatch,
+        };
+      }),
     }];
     const extensions = listThemeExtensions();
     if (extensions.length > 0) {
@@ -1127,11 +1145,15 @@ export function createSettingsModal(
         return;
       }
 
-      // A built-in theme replaces any theme extension.
+      // A built-in theme replaces any theme extension and keeps the active Light/Dark mode.
+      const pair = BUILTIN_THEME_PAIRS.find(item => item.family === value);
+      const nextTheme = pair === undefined
+        ? value
+        : (isDarkThemeId(settings.theme) ? pair.dark : pair.light);
       if (settings.themeExtension !== '') {
         void updateSetting('themeExtension', '');
       }
-      void updateSetting('theme', value);
+      void updateSetting('theme', nextTheme);
     });
   }
 
@@ -1148,6 +1170,8 @@ export function createSettingsModal(
 
     const themeSection = createSection('Theme');
     themeSection.appendChild(createThemeSelect());
+    createElement('div', 'markedit-settings-hint', themeSection,
+      'Select a theme family here. Switch between Light Mode and Dark Mode in the View menu.');
 
     const moreThemesButton = createButton('Get More Themes...', () => {
       window.chromeUI?.openExtensionsManager('discover');

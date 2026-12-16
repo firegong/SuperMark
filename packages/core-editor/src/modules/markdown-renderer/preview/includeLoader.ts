@@ -73,23 +73,36 @@ async function loadDocumentPath(onLoaded: () => void): Promise<void> {
   onLoaded();
 }
 
-async function loadFile(path: string, onLoaded: () => void): Promise<void> {
+async function loadFile(path: string, onLoaded: () => void, aliasPath?: string): Promise<void> {
   loading.add(path);
   try {
-    const text = await hostApi()?.getFileContent?.({ path });
-    contents.set(path, typeof text === 'string' ? text : null);
+    let text = await hostApi()?.getFileContent?.({ path });
+    if (typeof text !== 'string' && aliasPath !== undefined && aliasPath !== path) {
+      text = await hostApi()?.getFileContent?.({ path: aliasPath });
+    }
+    const resolved = typeof text === 'string' ? text : null;
+    contents.set(path, resolved);
+    if (aliasPath !== undefined) {
+      contents.set(aliasPath, resolved);
+    }
   } catch {
     contents.set(path, null);
+    if (aliasPath !== undefined) {
+      contents.set(aliasPath, null);
+    }
   } finally {
     loading.delete(path);
   }
   onLoaded();
 }
 
+const noteEmbedPattern = /!\[\[[^\]\n]+\]\]/;
+const hasExtensionPattern = /\.[A-Za-z0-9]{1,10}$/;
+
 /** Options for SuperMarkdown rendering in the preview; `onLoaded` re-renders the preview. */
 export function includeOptions(markdown: string, onLoaded: () => void): IncludeOptions | undefined {
-  // `@include path` and `@import "path"` directives.
-  if (!/^@(?:include|import)[ \t]/m.test(markdown) || hostApi()?.getFileContent === undefined) {
+  // `@include path`, `@import "path"`, and `![[note]]` embeds.
+  if ((!/^@(?:include|import)[ \t]/m.test(markdown) && !noteEmbedPattern.test(markdown)) || hostApi()?.getFileContent === undefined) {
     return undefined;
   }
 
@@ -108,8 +121,12 @@ export function includeOptions(markdown: string, onLoaded: () => void): IncludeO
       if (contents.has(full)) {
         return contents.get(full) ?? null;
       }
+      const mdCandidate = hasExtensionPattern.test(full) ? undefined : `${full}.md`;
+      if (mdCandidate !== undefined && contents.has(mdCandidate)) {
+        return contents.get(mdCandidate) ?? null;
+      }
       if (!loading.has(full)) {
-        void loadFile(full, onLoaded);
+        void loadFile(full, onLoaded, mdCandidate);
       }
       return `*Loading ${path}…*`;
     },

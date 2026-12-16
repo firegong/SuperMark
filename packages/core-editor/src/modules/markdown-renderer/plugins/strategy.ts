@@ -80,29 +80,89 @@ async function loadImage(src: string, name: string): Promise<HTMLImageElement> {
   return image;
 }
 
-// Local tools are slow processes (PlantUML starts a JVM); run at most two at a time and skip
-// placeholders that left the document (the preview re-rendered while they were waiting).
-let running = 0;
-const waiting: (() => void)[] = [];
+// Per-renderer concurrency queues so fast in-process engines (Mermaid, Graphviz) never wait
+// behind slow external tools (PlantUML), and PlantUML serializes cleanly into its persistent
+// Rust pipe worker without cold-starting extra JVMs.
+interface SlotQueue {
+  running: number;
+  waiting: (() => void)[];
+}
 
-async function withLocalSlot<T>(task: () => Promise<T>): Promise<T> {
-  if (running >= 2) {
+const slotQueues = new Map<string, SlotQueue>();
+const inFlightLocal = new Map<string, Promise<string>>();
+const inFlightServer = new Map<string, Promise<string>>();
+const localWaiters = new Map<string, Set<HTMLElement>>();
+
+function slotConfig(lang: string): { group: string; maxConcurrency: number } {
+  const normalized = lang.toLowerCase();
+  if (normalized === 'plantuml' || normalized === 'puml' || normalized === 'uml') {
+    return { group: 'plantuml', maxConcurrency: 1 };
+  }
+  if (normalized === 'mermaid' || normalized === 'mmd') {
+    return { group: 'mermaid', maxConcurrency: 4 };
+  }
+  if (normalized === 'd2') {
+    return { group: 'd2', maxConcurrency: 4 };
+  }
+  if (normalized === 'dot' || normalized === 'graphviz') {
+    return { group: 'graphviz', maxConcurrency: 4 };
+  }
+  return { group: 'default', maxConcurrency: 2 };
+}
+
+async function withRendererSlot<T>(lang: string, task: () => Promise<T>): Promise<T> {
+  const { group, maxConcurrency } = slotConfig(lang);
+  let queue = slotQueues.get(group);
+  if (queue === undefined) {
+    queue = { running: 0, waiting: [] };
+    slotQueues.set(group, queue);
+  }
+  if (queue.running >= maxConcurrency) {
+    const waiting = queue.waiting;
     await new Promise<void>(resolve => waiting.push(resolve));
   }
-  running += 1;
+  queue.running += 1;
   try {
     return await task();
   } finally {
-    running -= 1;
-    waiting.shift()?.();
+    queue.running -= 1;
+    queue.waiting.shift()?.();
   }
 }
 
 class StaleElementError extends Error {}
 
+function deduplicated(
+  map: Map<string, Promise<string>>,
+  key: string,
+  factory: () => Promise<string>,
+): Promise<string> {
+  const existing = map.get(key);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const run = async (): Promise<string> => {
+    try {
+      return await factory();
+    } finally {
+      if (map.get(key) === promise) {
+        map.delete(key);
+      }
+    }
+  };
+  const promise = run();
+  map.set(key, promise);
+  return promise;
+}
+
+function isElementConnected(element: HTMLElement): boolean {
+  return element.isConnected;
+}
+
 /** Renders a placeholder with the sources allowed by `context.rendering`. */
 export async function renderDiagramSources(element: HTMLElement, sources: DiagramSources, context: DiagramRenderContext): Promise<void> {
   const order = context.rendering === 'local' ? ['local'] : context.rendering === 'server' ? ['server'] : ['local', 'server'];
+  const key = cacheKey(context, sources.lang, sources.code);
   const reasons: string[] = [];
 
   for (const source of order) {
@@ -113,15 +173,41 @@ export async function renderDiagramSources(element: HTMLElement, sources: Diagra
       }
 
       try {
+        if (!isElementConnected(element)) {
+          return;
+        }
+        let waiters = localWaiters.get(key);
+        if (waiters === undefined) {
+          waiters = new Set();
+          localWaiters.set(key, waiters);
+        }
+        waiters.add(element);
+
         const local = sources.local;
-        const svg = await withLocalSlot(async () => {
-          if (!element.isConnected) {
-            throw new StaleElementError();
+        let svg: string;
+        try {
+          svg = await deduplicated(inFlightLocal, key, () => withRendererSlot(sources.lang, async () => {
+            const currentWaiters = localWaiters.get(key);
+            const hasConnected = currentWaiters !== undefined && Array.from(currentWaiters).some(isElementConnected);
+            if (!hasConnected) {
+              throw new StaleElementError();
+            }
+            return local();
+          }));
+        } finally {
+          waiters.delete(element);
+          if (waiters.size === 0) {
+            localWaiters.delete(key);
           }
-          return local();
-        });
+        }
+        if (!isElementConnected(element)) {
+          return;
+        }
         const src = svgToDataUrl(svg);
         const image = await loadImage(src, sources.name);
+        if (!isElementConnected(element)) {
+          return;
+        }
         remember(context, sources.lang, sources.code, imageHtml(src, sources.name));
         markDiagramRendered(element, image);
         return;
@@ -149,8 +235,16 @@ export async function renderDiagramSources(element: HTMLElement, sources: Diagra
       }
 
       try {
-        const url = await krokiImageUrl(context.server, sources.serverType, sources.code);
+        const server = context.server;
+        const serverType = sources.serverType;
+        const url = await deduplicated(inFlightServer, key, () => krokiImageUrl(server, serverType, sources.code));
+        if (!isElementConnected(element)) {
+          return;
+        }
         const image = await loadImage(url, sources.name);
+        if (!isElementConnected(element)) {
+          return;
+        }
         remember(context, sources.lang, sources.code, imageHtml(url, sources.name));
         markDiagramRendered(element, image);
       } catch {

@@ -1,8 +1,8 @@
 # Implementation Roadmap
 
 - **Document ID**: `PLAN-001`
-- **Date**: 2026-11-08 (initial), 2026-11-21 (v2.0), 2026-12-14 (v2.2 Phase 5 & 6), 2026-12-15 (v2.3 v0.5.0 release & v0.6.0/v0.7.0 roadmap)
-- **Status**: v2.3 — Phases 1–4 and Phase 6 completed (`v0.5.0` released); Phase 5 implementation items completed except real Windows hardware validation & multi-version live updater test; Phases 8–9 added for `v0.6.0` / `v0.7.0` benchmarked features
+- **Date**: 2026-11-08 (initial), 2026-11-21 (v2.0), 2026-12-14 (v2.2 Phase 5 & 6), 2026-12-15 (v2.3 v0.5.0 release & v0.6.0/v0.7.0 roadmap), 2026-12-16 (v2.4 Phase 9 implemented)
+- **Status**: v2.4 — Phases 1–4, 6, 8, and 9 completed; Phase 5 implementation items completed except real Windows hardware validation & multi-version live updater test
 - **Related Documents**: `REQ-002` Requirements (implementation status), `ARCH-002` Bridge Specification (method status), `DES-004` Writing Productivity, Workspace UX & PKM (`docs/03-design/04-writing-productivity-and-pkm-design.md`), `PERF-001` Large Document Rendering Performance (`docs/04-roadmap/02-large-document-rendering-performance.md`)
 
 Scale: **S** < 1 day · **M** a few days · **L** > 1 week
@@ -21,7 +21,7 @@ Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 | Phase 6 | 2026-12-14 | Status Bar, Extension APIs, TextBundle UX, Retention Caps, `ts-gyb` Rust Codegen | Completed (P1) |
 | Phase 7 | Later | SuperMark Format Advanced Features, Word Suggestions, Performance Phases 3–4 | Planned (P2) |
 | Phase 8 | `2026-12-15` | Writing Productivity & Workspace UX (Quick Open, Command Palette, Slash/Selection UX, Table Editor, Tabs, Properties Card) | Completed (`v0.6.0` Scope) |
-| Phase 9 | `v0.7.0` Target | PKM (Backlinks / `#tag` Index), One-Click Pandoc Publishing, Templates & Slides | Planned (P2) |
+| Phase 9 | `2026-12-16` | PKM (Backlinks / `#tag` Index, `![[note]]` Embeds), One-Click Pandoc Publishing, Templates & Slides | Completed (`v0.7.0` Scope) |
 
 ---
 
@@ -92,7 +92,7 @@ Status legend: `[~]` Partially Completed · `[ ]` Not Started
 | M7.1 | `[~]` | SuperMark Format execution chunks (§13) | FR-05.3 | L | Parser/renderer hook (`codeInfo.run && context.execute`, `codeRunner`) exists in `blocks.ts`, currently showing fallback notice. **Remaining**: security review and sandboxed interpreter execution + timeout settings. |
 | M7.2 | `[ ]` | Chunk result caching `.cache/<label>` (§13.5, §14.4) | FR-05.3 | M | Depends on `M7.1`. |
 | M7.3 | `[ ]` | Diagram `format: png` support (§14.2) | FR-05.3 | S–M | Diagrams currently render to inline SVG/image via SVG pipeline or clipboard PNG conversion. |
-| M7.4 | `[~]` | Note embeds `![[note]]` | FR-05.3 | M | Image embeds (`![[img.png]]`) render inline in `inline.ts`; note transclusion (`![[note]]`, `![[note#heading]]`) currently renders as a link and needs `includeLoader` integration with cycle guards (pairs with `M9.1`). |
+| M7.4 | `[x]` | Note embeds `![[note]]` | FR-05.3 | M | Image embeds (`![[img.png]]`) and note/section transclusion (`![[note]]`, `![[note#heading]]`) render inline/block via `includeLoader` + `engine.ts` (`sliceMarkdownSection`, `.msm-note-embed`) with cycle/depth guards (`embedStack`, max depth 4), integrated with `M9.1`. |
 | M7.5 | `[~]` | Word suggestions and completions while typing | REQ-002 §3 | M–L | Link, heading, and footnote completion exists (`modules/completion/index.ts`), but general word/text completion while typing is not implemented. |
 | M7.6 | `[~]` | Large document performance & startup benchmarks | NFR-02, NFR-03 | M–L | Block cache & DOM patching (`PERF-001` Phases 1–2) implemented. **Remaining**: 300ms cold-start / 10MB automated benchmarks, plus `PERF-001` Phase 3 (viewport virtualization) & Phase 4 (optional Rust parser). |
 
@@ -108,17 +108,17 @@ Benchmarked against VS Code, Typora, Notion/MarkText, and Obsidian (`2026-12-15`
 | M8.4 | `[x]` | Document Tabs & Session Restoration | VS Code / Obsidian | M–L | Top tab bar (`chrome/documentTabs.ts`) preserving per-tab CodeMirror `EditorState` (scroll, undo history, dirty state via `snapshotHistoryCleanState`) synced with `DocumentManager` (`src-tauri/src/document/mod.rs`), `Ctrl+Tab` MRU switch, `Ctrl+T`, `Ctrl+Alt+W`, `Ctrl+Shift+T` reopen closed tab, pin tabs, and multi-tab `lastSession` persistence. |
 | M8.5 | `[x]` | YAML Frontmatter Properties Card & Reading Time / Goal | Obsidian / iA Writer | S | Collapsible YAML Frontmatter properties card (`title`, `author`, `date`, `tags`, `syntax`) preserving unknown keys cleanly (`chrome/frontmatterCard.ts`), plus reading time (`~N min read`) and per-document target word-count progress in `chrome/statusBar.ts`. |
 
-### Phase 9 (`v0.7.0` Target): Knowledge Connection, Publishing & Templates
+### Phase 9 (`v0.7.0` Scope): Knowledge Connection, Publishing & Templates
 
-| ID | Status | Task | Basis | Scale | Planned Scope & Touchpoints |
+| ID | Status | Task | Basis | Scale | Implemented Scope & Touchpoints |
 | --- | :---: | --- | --- | :---: | --- |
-| M9.1 | `[ ]` | Backlinks Panel & `#tag` Workspace Index | Obsidian / Deepdwn / Bear | M | Lightweight background indexer in `src-tauri/src/search.rs` scanning `[[wikilink]]`, `[...](*.md)`, and `#tags` (including YAML `tags`) across the open folder; sidebar panel (`sidebar.ts`) showing incoming backlinks with context snippets, unlinked mentions, and tag filtering (integrates with `M7.4`). |
-| M9.2 | `[ ]` | One-Click Pandoc Export (`DOCX`, `EPUB`, `HWPX`, Standalone HTML) | Typora / Zettlr | M | Auto-detect local `pandoc` binary (`diagrams` resolver pattern) beyond CLI copy (`menu/mod.rs` `build_pandoc_command`); preprocess Mermaid/PlantUML/D2/Graphviz blocks into rendered SVG/PNG and expand SuperMark captions/callouts before running `pandoc` via `File > Export`. |
-| M9.3 | `[ ]` | Document Templates & Presentation Slide Preview | Obsidian / HackMD | M | Template folder loader (`{{date}}`, `{{title}}` variable substitution) for new documents, plus optional `---` / heading-based Slide Preview mode for technical presentations. |
+| M9.1 | `[x]` | Backlinks Panel & `#tag` Workspace Index | Obsidian / Deepdwn / Bear | M | Rust workspace indexer (`src-tauri/src/knowledge.rs`: `workspace_backlinks`, `workspace_tags`) extracting `[[wikilink]]`, `[...](*.md)`, unlinked mentions, inline `#tags`, and YAML `tags`; sidebar `links` tab (`chrome/linksPanel.ts`, `sidebar.ts`) with tag filtering and click-to-line navigation (integrated with `M7.4`). |
+| M9.2 | `[x]` | One-Click Pandoc Export (`DOCX`, `EPUB`, `HWPX`, Standalone HTML) | Typora / Zettlr | M | `pandoc` auto-discovery & staged export runner (`src-tauri/src/pandoc.rs`: `pandoc_status`, `pandoc_export`), frontend diagram rasterization (`diagramMediaToPngBase64`) & callout preprocessing (`chrome/pandocExport.ts`), plus `File > Export` & Command Palette items (`menu/mod.rs`, `commandPalette.ts`). |
+| M9.3 | `[x]` | Document Templates & Presentation Slide Preview | Obsidian / HackMD | M | Workspace/user/built-in `.md` template loader (`src-tauri/src/templates.rs`: `list_templates`, `open_templates_folder`) and template modal (`chrome/templateModal.ts`: `{{date}}`, `{{time}}`, `{{datetime}}`, `{{title}}`, `{{filename}}`, `{{cursor}}`) from `File > New from Template...`; non-destructive `Slide Preview` overlay (`chrome/slidePreview.ts`, `View > Slide Preview`) splitting on `---` or `h1`/`h2` with keyboard/fullscreen navigation. |
 
-### Verification Backlog & Automated Test Baseline (2026-12-15)
+### Verification Backlog & Automated Test Baseline (2026-12-16)
 
 - [x] **Relative image paths in preview (`assets/x.png`, TextBundle assets)** — Resolved via `resolvePreviewImages` (`common/documentPath.ts`) and live asset watcher (`src-tauri/src/document/watcher.rs` + `markdownPreview.ts`).
 - [~] **Printing truncating long documents** — Preview/PDF export renders unclipped flow pages (`pdf.rs`, `@media print`); direct `Ctrl/Cmd+P` while in **Editor-only mode** still hides `#editor` and prints the preview pane rather than an unclipped editor view (verify expected UX).
 - [ ] **Direct manual editing of `settings.json`** — `settings/mod.rs` is not watched by `ExternalFileWatcher`; manual edits to `settings.json` on disk still require an app restart to take effect.
-- **Test baseline**: `packages/core-editor` **72 suites / 908 tests** passing (`yarn build && yarn test`); `src-tauri` **100 tests** passing (`cargo test`, 0 warnings).
+- **Test baseline**: `packages/core-editor` **74 suites / 924 tests** passing (`yarn build && yarn test`); `src-tauri` **108 tests** passing (`cargo test`, 0 warnings).

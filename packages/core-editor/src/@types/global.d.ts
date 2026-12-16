@@ -80,9 +80,11 @@ declare global {
     openExtensionsManager(initialTab?: 'discover' | 'installed' | 'updates'): void;
     openSettings(initialTab?: 'editor' | 'preview' | 'assistant' | 'general' | 'window'): void;
     openVersionHistory(): void;
+    openTemplatesModal(): void;
     toggleMarkdownPreview(preferredMode?: 'split' | 'preview'): void;
     setMarkdownPreviewMode(mode: 'editor' | 'split' | 'preview'): void;
     getMarkdownPreviewMode(): 'editor' | 'split' | 'preview';
+    toggleSlidePreview(): void;
     setMarkdownStandard(standard: string): void;
     getMarkdownStandard(): string;
     registerMarkdownRenderer(engine: MarkdownRendererEngine): void;
@@ -92,6 +94,8 @@ declare global {
     togglePreviewSyncScroll(): void;
     setEditorLivePreview(enabled: boolean): void;
     setThemeExtension(capability: string): void;
+    setThemeMode(mode: 'light' | 'dark'): void;
+    toggleDarkLightTheme(): void;
     /** Preview typography per theme (`preview.themeStyles`). */
     setPreviewThemeStyles(styles: unknown): void;
     setSupermarkCaptionGuidelines(enabled: boolean): void;
@@ -101,6 +105,7 @@ declare global {
     exportPng(): void;
     exportJpg(): void;
     exportHtml(): void;
+    exportWithPandoc(format: 'docx' | 'epub' | 'hwpx' | 'html'): void;
     closeAll(): void;
   }
 }

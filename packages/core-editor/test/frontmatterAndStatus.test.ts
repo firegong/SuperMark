@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, test, beforeEach, afterEach } from '@jest/globals';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -121,5 +123,13 @@ describe('Frontmatter Properties Card & Reading Goals (M8.5)', () => {
     const goalBtn = bar.querySelector('.is-goal-reached');
     expect(goalBtn).not.toBeNull();
     view.destroy();
+  });
+
+  test('editor container uses 100% height instead of 100vh so Properties and Tabs do not clip scroll', () => {
+    const baseCss = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
+    const sidebarCss = fs.readFileSync(path.resolve(__dirname, '../src/chrome/sidebar.css'), 'utf8');
+    expect(baseCss).toContain('.cm-editor {\n  height: 100%;\n  min-height: 0;');
+    expect(baseCss).not.toContain('.cm-editor {\n  height: 100vh;');
+    expect(sidebarCss).toContain('#editor > .cm-editor {\n  flex: 1 1 0;\n  min-height: 0;\n  height: 100%;');
   });
 });

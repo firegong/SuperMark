@@ -112,6 +112,17 @@ pub fn apply_view_state<R: Runtime>(app: &AppHandle<R>, state: ViewState) {
         *stored = Some(state);
     }
 }
+
+/// Keeps the View -> Light Mode / Dark Mode checkmarks in sync with active settings.
+pub fn sync_theme_mode_menu<R: Runtime>(app: &AppHandle<R>, is_dark: bool) {
+    set_menu_checked(app, "view.theme.light", !is_dark);
+    set_menu_checked(app, "view.theme.dark", is_dark);
+}
+
+/// Keeps View -> Slide Preview checkmark in sync with active preview mode.
+pub fn sync_slide_preview_menu<R: Runtime>(app: &AppHandle<R>, enabled: bool) {
+    set_menu_checked(app, "view.slide_preview", enabled);
+}
 static FLOAT_ON_TOP: AtomicBool = AtomicBool::new(false);
 
 pub const REOPEN_ENCODINGS: &[(&str, &str)] = &[
@@ -336,6 +347,11 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&MenuItemBuilder::with_id("file.exportPng", "PNG...").build(app)?)
         .item(&MenuItemBuilder::with_id("file.exportJpg", "JPG...").build(app)?)
         .item(&MenuItemBuilder::with_id("file.exportHtml", "HTML...").build(app)?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("file.exportDocx", "Word (.docx)...").build(app)?)
+        .item(&MenuItemBuilder::with_id("file.exportEpub", "EPUB (.epub)...").build(app)?)
+        .item(&MenuItemBuilder::with_id("file.exportHwpx", "HWPX (.hwpx)...").build(app)?)
+        .item(&MenuItemBuilder::with_id("file.exportPandocHtml", "Standalone HTML (Pandoc)...").build(app)?)
         .build()?;
 
     let file_menu = SubmenuBuilder::new(app, "File")
@@ -347,6 +363,10 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(
             &MenuItemBuilder::with_id("file.new_from_clipboard", "New File from Clipboard")
                 .accelerator("CmdOrCtrl+Shift+N")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("file.new_from_template", "New from Template...")
                 .build(app)?,
         )
         .item(
@@ -770,6 +790,11 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
                 .checked(view_state.live_preview)
                 .build(app)?,
         )
+        .item(
+            &CheckMenuItemBuilder::with_id("view.slide_preview", "Slide Preview")
+                .checked(false)
+                .build(app)?,
+        )
         .separator()
         .item(&MenuItemBuilder::with_id("view.toc", "Table of Contents").build(app)?)
         .item(&MenuItemBuilder::with_id("view.stats", "Document Statistics").build(app)?)
@@ -781,7 +806,8 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&CheckMenuItemBuilder::with_id("view.typewriter", "Toggle Typewriter Mode").checked(crate::settings::SettingsManager::new().load_user_settings().typewriter_mode).build(app)?)
         .item(&CheckMenuItemBuilder::with_id("view.focus", "Toggle Focus Mode").checked(crate::settings::SettingsManager::new().load_user_settings().focus_mode).build(app)?)
         .separator()
-        .item(&MenuItemBuilder::with_id("view.theme", "Toggle Dark / Light Theme").build(app)?)
+        .item(&CheckMenuItemBuilder::with_id("view.theme.light", "Light Mode").checked(crate::settings::SettingsManager::new().load_user_settings().appearance != "dark").build(app)?)
+        .item(&CheckMenuItemBuilder::with_id("view.theme.dark", "Dark Mode").checked(crate::settings::SettingsManager::new().load_user_settings().appearance == "dark").build(app)?)
         .separator()
         .item(
             &MenuItemBuilder::with_id("view.zoom_in", "Zoom In")
@@ -936,10 +962,15 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         "file.versions.browse" => Some(WebBridge::format_chrome_call("openVersionHistory", None)),
         // The preview pane scrolls inside the window, so native print would capture only the
         // visible part. The frontend lays the whole document out before exporting.
+        "file.new_from_template" => Some("window.chromeUI?.openTemplatesModal?.();".to_string()),
         "file.exportPdf" => Some("window.chromeUI?.exportPdf?.();".to_string()),
         "file.exportPng" => Some("window.chromeUI?.exportPng?.();".to_string()),
         "file.exportJpg" => Some("window.chromeUI?.exportJpg?.();".to_string()),
         "file.exportHtml" => Some("window.chromeUI?.exportHtml?.();".to_string()),
+        "file.exportDocx" => Some("window.chromeUI?.exportWithPandoc?.('docx');".to_string()),
+        "file.exportEpub" => Some("window.chromeUI?.exportWithPandoc?.('epub');".to_string()),
+        "file.exportHwpx" => Some("window.chromeUI?.exportWithPandoc?.('hwpx');".to_string()),
+        "file.exportPandocHtml" => Some("window.chromeUI?.exportWithPandoc?.('html');".to_string()),
         "edit.undo" => Some(WebBridge::format_call("history", "undo", None)),
         "edit.redo" => Some(WebBridge::format_call("history", "redo", None)),
         "edit.find" => Some(WebBridge::format_chrome_call("openFindBar", Some(json!(false)))),
@@ -1143,6 +1174,7 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         "view.preview_sync" => Some(WebBridge::format_chrome_call("togglePreviewSyncScroll", None)),
         "view.preview_copy_html" => Some(WebBridge::format_chrome_call("copyPreviewHtml", None)),
         "view.live_preview" => Some(WebBridge::format_chrome_call("toggleEditorLivePreview", None)),
+        "view.slide_preview" => Some("window.chromeUI?.toggleSlidePreview?.();".to_string()),
         "view.toc" | "go.header" => Some(WebBridge::format_chrome_call("toggleToc", None)),
         "view.stats" => Some(WebBridge::format_chrome_call("toggleStatistics", None)),
         "view.line_numbers" => Some(
@@ -1169,8 +1201,16 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
             "window.config.focusMode = !window.config.focusMode; window.webModules?.config?.setFocusMode?.({ enabled: window.config.focusMode }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { focusMode: window.config.focusMode } });"
                 .to_string(),
         ),
+        "view.theme.light" => Some(
+            "if (window.chromeUI?.setThemeMode) { window.chromeUI.setThemeMode('light'); } else { window.config.theme = window.config.theme === 'rose-pine' ? 'rose-pine-dawn' : /-dark$/.test(window.config.theme) ? window.config.theme.replace(/-dark$/, '-light') : (window.config.theme || 'supermark-light'); window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme, appearance: 'light' } }); }"
+                .to_string(),
+        ),
+        "view.theme.dark" => Some(
+            "if (window.chromeUI?.setThemeMode) { window.chromeUI.setThemeMode('dark'); } else { window.config.theme = window.config.theme === 'rose-pine-dawn' ? 'rose-pine' : /-light$/.test(window.config.theme) ? window.config.theme.replace(/-light$/, '-dark') : (window.config.theme || 'supermark-dark'); window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme, appearance: 'dark' } }); }"
+                .to_string(),
+        ),
         "view.theme" => Some(
-            "window.config.theme = /-dark$/.test(window.config.theme) ? window.config.theme.replace(/-dark$/, '-light') : (/-light$/.test(window.config.theme) ? window.config.theme.replace(/-light$/, '-dark') : 'supermark-dark'); window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme } });"
+            "if (window.chromeUI?.toggleDarkLightTheme) { window.chromeUI.toggleDarkLightTheme(); } else { window.config.theme = window.config.theme === 'rose-pine' ? 'rose-pine-dawn' : window.config.theme === 'rose-pine-dawn' ? 'rose-pine' : /-dark$/.test(window.config.theme) ? window.config.theme.replace(/-dark$/, '-light') : (/-light$/.test(window.config.theme) ? window.config.theme.replace(/-light$/, '-dark') : 'supermark-dark'); window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme } }); }"
                 .to_string(),
         ),
         "view.le_crlf" => Some(WebBridge::format_call(
@@ -1217,6 +1257,12 @@ fn apply_expected_view_state<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         state.sync_scroll = !state.sync_scroll;
     } else if menu_id == "view.live_preview" {
         state.live_preview = !state.live_preview;
+    } else if menu_id == "view.theme.light" {
+        sync_theme_mode_menu(app, false);
+        return;
+    } else if menu_id == "view.theme.dark" {
+        sync_theme_mode_menu(app, true);
+        return;
     } else {
         return;
     }
@@ -2126,6 +2172,8 @@ mod tests {
         assert!(menu_id_to_web_script("view.preview_sync").expect("sync").contains("togglePreviewSyncScroll"));
         assert!(menu_id_to_web_script("view.preview_copy_html").expect("copy").contains("copyPreviewHtml"));
         assert!(menu_id_to_web_script("view.live_preview").expect("live").contains("toggleEditorLivePreview"));
+        assert!(menu_id_to_web_script("view.theme.light").expect("view.theme.light").contains("setThemeMode('light')"));
+        assert!(menu_id_to_web_script("view.theme.dark").expect("view.theme.dark").contains("setThemeMode('dark')"));
 
         // Parser items switch the renderer and persist the choice.
         let parser = parser_menu_script("view.parser.super").expect("parser");
@@ -2263,6 +2311,24 @@ mod tests {
         assert!(menu_id_to_web_script("file.exportHtml")
             .expect("export html")
             .contains("exportHtml"));
+        assert!(menu_id_to_web_script("file.exportDocx")
+            .expect("export docx")
+            .contains("exportWithPandoc?.('docx')"));
+        assert!(menu_id_to_web_script("file.exportEpub")
+            .expect("export epub")
+            .contains("exportWithPandoc?.('epub')"));
+        assert!(menu_id_to_web_script("file.exportHwpx")
+            .expect("export hwpx")
+            .contains("exportWithPandoc?.('hwpx')"));
+        assert!(menu_id_to_web_script("file.exportPandocHtml")
+            .expect("export pandoc html")
+            .contains("exportWithPandoc?.('html')"));
+        assert!(menu_id_to_web_script("file.new_from_template")
+            .expect("new from template")
+            .contains("openTemplatesModal"));
+        assert!(menu_id_to_web_script("view.slide_preview")
+            .expect("slide preview")
+            .contains("toggleSlidePreview"));
         // View toggles are persisted.
         assert!(menu_id_to_web_script("view.line_numbers")
             .expect("line numbers")

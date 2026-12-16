@@ -796,6 +796,29 @@ function extractSinglePngDataUrl(fragment: DocumentFragment, visibleText: string
   return /^data:image\/png;base64,/i.test(src) ? src : undefined;
 }
 
+/** Converts a rendered SVG or `<img>` diagram node into base64 PNG bytes (without `data:` prefix). */
+export async function diagramMediaToPngBase64(media: Element, doc: Document): Promise<string | null> {
+  let pngUrl: string | null = null;
+  if (media instanceof SVGSVGElement) {
+    const rect = media.getBoundingClientRect();
+    pngUrl = await rasterizeSvg(media, Math.round(rect.width), Math.round(rect.height), '#ffffff', doc);
+  } else if (media instanceof HTMLImageElement) {
+    const src = media.currentSrc.length > 0 ? media.currentSrc : (media.getAttribute('src') ?? '');
+    const w = media.naturalWidth || Math.round(media.getBoundingClientRect().width) || 640;
+    const h = media.naturalHeight || Math.round(media.getBoundingClientRect().height) || 360;
+    if (/^data:image\/svg\+xml/i.test(src)) {
+      pngUrl = await rasterizeSvgDataUrl(src, w, h, '#ffffff', doc);
+    } else if (/^https?:|^data:/i.test(src)) {
+      pngUrl = await drawImageToPng(src, w, h, '#ffffff', doc);
+    }
+  }
+  if (pngUrl === null) {
+    return null;
+  }
+  const idx = pngUrl.indexOf(',');
+  return idx >= 0 ? pngUrl.slice(idx + 1) : null;
+}
+
 /** The rendered HTML and plain text for the clipboard. */
 export async function renderedPreviewCopy(
   source: PreviewCopySource,

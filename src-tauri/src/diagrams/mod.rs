@@ -5,16 +5,20 @@
 //! stdin and the SVG read from stdout, so nothing is written to disk and no shell is involved.
 
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// How long a single render may take before the process is killed.
 pub const RENDER_TIMEOUT: Duration = Duration::from_secs(30);
+const JAVA_CACHE_TTL: Duration = Duration::from_secs(60);
+const RENDER_CACHE_MAX_ENTRIES: usize = 128;
+const PLANTUML_PIPE_DELIM: &str = "___SUPERMARK_PLANTUML_DELIM_9F3A7C___";
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum LocalRenderError {
@@ -294,7 +298,7 @@ pub fn resolve_command_with_java(
         if !Path::new(first).is_file() {
             return Err(LocalRenderError::NotInstalled(format!("{first} not found")));
         }
-        let java = resolve_java(java_home)?;
+        let java = resolve_java_cached(java_home)?;
         let envs = java_env_overrides(&java);
         let mut args = vec!["-jar".to_string(), first.clone()];
         args.extend(rest.iter().cloned());
@@ -303,7 +307,7 @@ pub fn resolve_command_with_java(
 
     let first_lower = first.to_ascii_lowercase();
     if first_lower == "java" || first_lower == "java.exe" {
-        let java = resolve_java(java_home)?;
+        let java = resolve_java_cached(java_home)?;
         let envs = java_env_overrides(&java);
         return Ok((PathBuf::from(java.executable), rest.to_vec(), envs));
     }
@@ -319,9 +323,9 @@ pub fn resolve_command_with_java(
     let mut envs = Vec::new();
     if is_plantuml_cmd {
         if !java_home.trim().is_empty() {
-            let java = resolve_java(java_home)?;
+            let java = resolve_java_cached(java_home)?;
             envs = java_env_overrides(&java);
-        } else if let Some(java) = discover_java_installations().into_iter().next() {
+        } else if let Some(java) = cached_first_java() {
             envs = java_env_overrides(&java);
         }
     }
@@ -374,8 +378,7 @@ fn probe_java_executable(executable: &Path) -> Option<String> {
     })
 }
 
-/// Discovers runnable OpenJDK / Java installations across JAVA_HOME, PATH, and standard OS locations.
-pub fn discover_java_installations() -> Vec<JavaInstallation> {
+fn collect_java_candidates() -> Vec<(PathBuf, &'static str)> {
     let mut candidates: Vec<(PathBuf, &'static str)> = Vec::new();
 
     if let Some(env_home) = std::env::var_os("JAVA_HOME") {
@@ -461,9 +464,13 @@ pub fn discover_java_installations() -> Vec<JavaInstallation> {
         push_dir_children(&mut candidates, &home_path.join(".asdf/installs/java"), "ASDF", None);
     }
 
+    candidates
+}
+
+fn scan_java_installations(first_only: bool) -> Vec<JavaInstallation> {
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut found = Vec::new();
-    for (candidate, source) in candidates {
+    for (candidate, source) in collect_java_candidates() {
         let Some((exe, _raw_home)) = resolve_java_path_spec(&candidate) else {
             continue;
         };
@@ -481,9 +488,51 @@ pub fn discover_java_installations() -> Vec<JavaInstallation> {
             version: Some(version),
             source: source.to_string(),
         });
+        if first_only {
+            break;
+        }
+    }
+    found
+}
+
+/// Discovers runnable OpenJDK / Java installations across JAVA_HOME, PATH, and standard OS locations.
+pub fn discover_java_installations() -> Vec<JavaInstallation> {
+    scan_java_installations(false)
+}
+
+fn cached_first_java() -> Option<JavaInstallation> {
+    resolve_java_cached("").ok()
+}
+
+fn resolve_java_cached(configured_java_home: &str) -> Result<JavaInstallation, LocalRenderError> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, Result<JavaInstallation, LocalRenderError>)>>> = OnceLock::new();
+    let key = configured_java_home.trim().to_string();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some((stored_at, result)) = guard.get(&key) {
+            if stored_at.elapsed() < JAVA_CACHE_TTL {
+                return result.clone();
+            }
+        }
     }
 
-    found
+    let fresh = if key.is_empty() {
+        scan_java_installations(true).into_iter().next().ok_or_else(|| {
+            LocalRenderError::NotInstalled(
+                "OpenJDK / Java was not found (install OpenJDK or set OpenJDK Path in Settings)".to_string(),
+            )
+        })
+    } else {
+        resolve_java(&key)
+    };
+
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() > 16 {
+            guard.clear();
+        }
+        guard.insert(key, (Instant::now(), fresh.clone()));
+    }
+    fresh
 }
 
 /// Resolves the configured OpenJDK path, or auto-detects the first runnable installation when empty.
@@ -683,6 +732,288 @@ pub fn render_local(lang: &str, source: &str, command_for: impl Fn(&str) -> Stri
     render_local_with_java(lang, source, command_for, "")
 }
 
+/// Persistent PlantUML JVM worker using `-pipedelimitor` so repeated diagrams render in ~12ms.
+struct PlantUmlWorker {
+    child: Child,
+    stdin: ChildStdin,
+    lines_rx: mpsc::Receiver<Option<String>>,
+    stderr_lines: Arc<Mutex<Vec<String>>>,
+}
+
+#[derive(Default)]
+struct PlantUmlWorkerPool {
+    workers: HashMap<String, Arc<Mutex<Option<PlantUmlWorker>>>>,
+    order: VecDeque<String>,
+    unsupported_keys: HashSet<String>,
+}
+
+fn prepare_plantuml_pipe_payload(source: &str) -> Option<String> {
+    if source.contains(PLANTUML_PIPE_DELIM) {
+        return None;
+    }
+    let trimmed = source.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let start_count = trimmed
+        .lines()
+        .filter(|line| line.trim_start().to_ascii_lowercase().starts_with("@start"))
+        .count();
+    if start_count == 1 {
+        let has_end = trimmed
+            .lines()
+            .last()
+            .is_some_and(|line| line.trim_start().to_ascii_lowercase().starts_with("@end"));
+        if !has_end {
+            return None;
+        }
+        Some(format!("{trimmed}\n{PLANTUML_PIPE_DELIM}\n"))
+    } else if start_count == 0 {
+        Some(format!("@startuml\n{trimmed}\n@enduml\n{PLANTUML_PIPE_DELIM}\n"))
+    } else {
+        None
+    }
+}
+
+fn spawn_plantuml_worker(
+    program: &Path,
+    leading_args: &[String],
+    env_overrides: &[(String, OsString)],
+) -> Option<PlantUmlWorker> {
+    let mut command = Command::new(program);
+    command
+        .args(leading_args)
+        .args([
+            "-pipedelimitor",
+            PLANTUML_PIPE_DELIM,
+            "-tsvg",
+            "-pipe",
+            "-charset",
+            "UTF-8",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    for (k, v) in env_overrides {
+        command.env(k, v);
+    }
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+
+    let mut child = command.spawn().ok()?;
+    let stdin = child.stdin.take()?;
+    let stdout = child.stdout.take()?;
+    let stderr = child.stderr.take()?;
+
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        loop {
+            let mut line = String::new();
+            match reader.read_line(&mut line) {
+                Ok(0) | Err(_) => {
+                    let _ = tx.send(None);
+                    break;
+                }
+                Ok(_) => {
+                    if tx.send(Some(line)).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    let stderr_lines = Arc::new(Mutex::new(Vec::<String>::new()));
+    let stderr_buf = Arc::clone(&stderr_lines);
+    std::thread::spawn(move || {
+        let reader = BufReader::new(stderr);
+        for line in reader.lines().map_while(Result::ok) {
+            if let Ok(mut guard) = stderr_buf.lock() {
+                if guard.len() > 64 {
+                    guard.drain(..32);
+                }
+                guard.push(line);
+            }
+        }
+    });
+
+    Some(PlantUmlWorker {
+        child,
+        stdin,
+        lines_rx: rx,
+        stderr_lines,
+    })
+}
+
+fn worker_key(program: &Path, leading_args: &[String], env_overrides: &[(String, OsString)]) -> String {
+    let java_home = env_overrides
+        .iter()
+        .find(|(k, _)| k == "JAVA_HOME")
+        .map(|(_, v)| v.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    format!("{}|{}|{}", program.display(), leading_args.join(" "), java_home)
+}
+
+fn render_plantuml_via_worker(
+    program: &Path,
+    leading_args: &[String],
+    env_overrides: &[(String, OsString)],
+    source: &str,
+) -> Option<Result<String, LocalRenderError>> {
+    static POOL: OnceLock<Mutex<PlantUmlWorkerPool>> = OnceLock::new();
+    let payload = prepare_plantuml_pipe_payload(source)?;
+    let key = worker_key(program, leading_args, env_overrides);
+
+    let pool_mutex = POOL.get_or_init(|| Mutex::new(PlantUmlWorkerPool::default()));
+    let worker_slot = {
+        let mut pool = pool_mutex.lock().ok()?;
+        if pool.unsupported_keys.contains(&key) {
+            return None;
+        }
+        if let Some(existing) = pool.workers.get(&key) {
+            Arc::clone(existing)
+        } else {
+            while pool.order.len() >= 4 {
+                if let Some(evict_key) = pool.order.pop_front() {
+                    if let Some(evicted) = pool.workers.remove(&evict_key) {
+                        if let Ok(mut guard) = evicted.lock() {
+                            if let Some(mut old) = guard.take() {
+                                let _ = old.child.kill();
+                                let _ = old.child.wait();
+                            }
+                        }
+                    }
+                }
+            }
+            let slot = Arc::new(Mutex::new(None));
+            pool.order.push_back(key.clone());
+            pool.workers.insert(key.clone(), Arc::clone(&slot));
+            slot
+        }
+    };
+
+    let mut slot_guard = worker_slot.lock().ok()?;
+    if slot_guard.is_none() {
+        *slot_guard = spawn_plantuml_worker(program, leading_args, env_overrides);
+    }
+
+    let worker = slot_guard.as_mut()?;
+    if let Ok(mut guard) = worker.stderr_lines.lock() {
+        guard.clear();
+    }
+
+    if worker.stdin.write_all(payload.as_bytes()).is_err() || worker.stdin.flush().is_err() {
+        if let Some(mut dead) = slot_guard.take() {
+            let _ = dead.child.kill();
+            let _ = dead.child.wait();
+        }
+        return None;
+    }
+
+    let started = Instant::now();
+    let mut collected = String::new();
+
+    loop {
+        let remaining = RENDER_TIMEOUT.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            if let Some(mut timed_out) = slot_guard.take() {
+                let _ = timed_out.child.kill();
+                let _ = timed_out.child.wait();
+            }
+            return Some(Err(LocalRenderError::Failed(format!(
+                "timed out after {} seconds",
+                RENDER_TIMEOUT.as_secs()
+            ))));
+        }
+
+        match worker.lines_rx.recv_timeout(remaining) {
+            Ok(Some(line)) => {
+                if let Some(pos) = line.find(PLANTUML_PIPE_DELIM) {
+                    collected.push_str(&line[..pos]);
+                    break;
+                }
+                collected.push_str(&line);
+            }
+            Ok(None) => {
+                if let Some(mut ended) = slot_guard.take() {
+                    let _ = ended.child.wait();
+                }
+                if let Ok(mut pool) = pool_mutex.lock() {
+                    pool.unsupported_keys.insert(key);
+                }
+                if let Ok(svg) = extract_svg(collected.as_bytes()) {
+                    return Some(Ok(svg));
+                }
+                return None;
+            }
+            Err(_) => {
+                if let Some(mut timed_out) = slot_guard.take() {
+                    let _ = timed_out.child.kill();
+                    let _ = timed_out.child.wait();
+                }
+                return Some(Err(LocalRenderError::Failed(format!(
+                    "timed out after {} seconds",
+                    RENDER_TIMEOUT.as_secs()
+                ))));
+            }
+        }
+    }
+
+    if collected.contains("Syntax Error?") {
+        let err_msg = worker
+            .stderr_lines
+            .lock()
+            .ok()
+            .map(|lines| lines.join("\n").trim().to_string())
+            .filter(|msg| !msg.is_empty())
+            .unwrap_or_else(|| "Syntax Error?".to_string());
+        return Some(Err(LocalRenderError::Failed(
+            err_msg.chars().take(600).collect(),
+        )));
+    }
+
+    Some(extract_svg(collected.as_bytes()))
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct RenderCacheKey {
+    tool: String,
+    command_spec: String,
+    java_home: String,
+    source: String,
+}
+
+fn render_cache_get(key: &RenderCacheKey) -> Option<String> {
+    static CACHE: OnceLock<Mutex<VecDeque<(RenderCacheKey, String)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
+    let mut guard = cache.lock().ok()?;
+    let idx = guard.iter().position(|(k, _)| k == key)?;
+    let entry = guard.remove(idx)?;
+    let svg = entry.1.clone();
+    guard.push_back(entry);
+    Some(svg)
+}
+
+fn render_cache_put(key: RenderCacheKey, svg: &str) {
+    static CACHE: OnceLock<Mutex<VecDeque<(RenderCacheKey, String)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(VecDeque::new()));
+    if let Ok(mut guard) = cache.lock() {
+        if let Some(idx) = guard.iter().position(|(k, _)| k == &key) {
+            guard.remove(idx);
+        }
+        while guard.len() >= RENDER_CACHE_MAX_ENTRIES {
+            guard.pop_front();
+        }
+        guard.push_back((key, svg.to_string()));
+    }
+}
+
 /// Renders `source` with the local tool for `lang`, injecting the configured/discovered OpenJDK.
 pub fn render_local_with_java(
     lang: &str,
@@ -692,10 +1023,36 @@ pub fn render_local_with_java(
 ) -> Result<String, LocalRenderError> {
     let tool = tool_for_language(lang)
         .ok_or_else(|| LocalRenderError::NotInstalled(format!("no local renderer for '{lang}'")))?;
-    let (program, mut args, env) = resolve_command_with_java(&command_for(tool), java_home)?;
-    args.extend(tool_arguments(tool).unwrap_or_default());
-    let output = run_process_with_env(&program, &args, source.as_bytes(), &env, RENDER_TIMEOUT)?;
-    extract_svg(&output.stdout)
+    let command_spec = command_for(tool);
+    let cache_key = RenderCacheKey {
+        tool: tool.to_string(),
+        command_spec: command_spec.clone(),
+        java_home: java_home.trim().to_string(),
+        source: source.to_string(),
+    };
+    if let Some(cached) = render_cache_get(&cache_key) {
+        return Ok(cached);
+    }
+
+    let (program, leading_args, env) = resolve_command_with_java(&command_spec, java_home)?;
+    let svg = if tool == "plantuml" {
+        if let Some(result) = render_plantuml_via_worker(&program, &leading_args, &env, source) {
+            result?
+        } else {
+            let mut args = leading_args;
+            args.extend(tool_arguments(tool).unwrap_or_default());
+            let output = run_process_with_env(&program, &args, source.as_bytes(), &env, RENDER_TIMEOUT)?;
+            extract_svg(&output.stdout)?
+        }
+    } else {
+        let mut args = leading_args;
+        args.extend(tool_arguments(tool).unwrap_or_default());
+        let output = run_process_with_env(&program, &args, source.as_bytes(), &env, RENDER_TIMEOUT)?;
+        extract_svg(&output.stdout)?
+    };
+
+    render_cache_put(cache_key, &svg);
+    Ok(svg)
 }
 
 /// Reports whether each local tool can be found and which version it is.
@@ -920,5 +1277,53 @@ mod tests {
             collect_executables_in_dirs("plantuml", &[shims_dir, fallback_dir], true, true),
             vec![exe]
         );
+    }
+
+    #[test]
+    fn prepares_plantuml_pipe_payloads_and_rejects_multi_diagram_or_delim_collisions() {
+        let single = prepare_plantuml_pipe_payload("@startuml\nA -> B\n@enduml\n").expect("single");
+        assert!(single.ends_with(&format!("{PLANTUML_PIPE_DELIM}\n")));
+
+        let bare = prepare_plantuml_pipe_payload("A -> B").expect("bare");
+        assert!(bare.starts_with("@startuml\nA -> B\n@enduml\n"));
+
+        assert!(prepare_plantuml_pipe_payload("@startuml\nA->B\n@enduml\n@startuml\nC->D\n@enduml").is_none());
+        assert!(prepare_plantuml_pipe_payload(PLANTUML_PIPE_DELIM).is_none());
+        assert!(prepare_plantuml_pipe_payload("   ").is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn persistent_plantuml_worker_reuses_one_process_and_caches_results() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let counter_file = tmp.path().join("spawns.txt");
+        let fake_plantuml = tmp.path().join("plantuml");
+        fs::write(
+            &fake_plantuml,
+            format!(
+                "#!/bin/sh\necho x >> \"{}\"\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *\"{}\"*) echo \"<svg>ok</svg>{}\" ;;\n  esac\ndone\n",
+                counter_file.display(),
+                PLANTUML_PIPE_DELIM,
+                PLANTUML_PIPE_DELIM
+            ),
+        )
+        .expect("write script");
+        fs::set_permissions(&fake_plantuml, fs::Permissions::from_mode(0o755)).expect("chmod");
+        let cmd = fake_plantuml.to_string_lossy().to_string();
+
+        let svg1 = render_local_with_java("plantuml", "@startuml\nA -> B\n@enduml", |_| cmd.clone(), "")
+            .expect("first render");
+        let svg2 = render_local_with_java("plantuml", "@startuml\nC -> D\n@enduml", |_| cmd.clone(), "")
+            .expect("second render");
+        let svg2_cached = render_local_with_java("plantuml", "@startuml\nC -> D\n@enduml", |_| cmd.clone(), "")
+            .expect("cached render");
+
+        assert_eq!(svg1, "<svg>ok</svg>");
+        assert_eq!(svg2, "<svg>ok</svg>");
+        assert_eq!(svg2_cached, "<svg>ok</svg>");
+        let spawns = fs::read_to_string(&counter_file).expect("read spawns").lines().count();
+        assert_eq!(spawns, 1, "expected 1 persistent process spawn, got {spawns}");
     }
 }

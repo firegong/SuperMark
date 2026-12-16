@@ -430,23 +430,35 @@ export async function openDocumentInTab(payload: TabOpenPayload): Promise<Docume
   return newTab;
 }
 
-export function createNewTab(): DocumentTab {
+export function createNewTab(options?: {
+  content?: string;
+  title?: string;
+  cursorOffset?: number;
+  dirty?: boolean;
+}): DocumentTab {
   ensureInitialTabFromEditor();
   captureActiveTabSnapshot();
 
   const meta = getStatusBarDocumentMeta();
   const lineBreak = defaultLineBreak();
+  const initialContent = options?.content ?? '';
+  let editorState = createTabEditorState(initialContent, lineBreak);
+  if (options?.cursorOffset !== undefined) {
+    const pos = Math.max(0, Math.min(options.cursorOffset, editorState.doc.length));
+    editorState = editorState.update({ selection: { anchor: pos } }).state;
+  }
+
   const tab: DocumentTab = {
     id: makeTabId(),
-    title: 'Untitled',
+    title: options?.title ?? 'Untitled',
     filePath: null,
-    isDirty: false,
+    isDirty: options?.dirty ?? false,
     pinned: false,
     scrollTop: 0,
     scrollLeft: 0,
     encoding: meta.encoding,
     lineEndings: meta.lineEndings,
-    editorState: createTabEditorState('', lineBreak),
+    editorState,
     historySnapshot: null,
     lineBreak,
     lastAccessedAt: Date.now(),

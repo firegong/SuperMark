@@ -2,6 +2,7 @@ import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
 import { isMarkdownFilePath, isSupportedDocumentPath } from '../common/documentKind';
 import { renderSearch } from './searchPanel';
 import { renderGit } from './gitPanel';
+import { renderLinks } from './linksPanel';
 import { EditorView } from '@codemirror/view';
 
 export type SidebarTab = 'files' | 'outline' | string;
@@ -103,6 +104,11 @@ const ICONS = {
       <circle cx="6" cy="18" r="2.5"></circle>
       <circle cx="18" cy="12" r="2.5"></circle>
       <path d="M6 8.5v7M8.5 6.5l7 4"></path>
+    </svg>`,
+  links: `
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
     </svg>`,
   outline: `
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -469,6 +475,42 @@ function registerDefaultTabs(): void {
     ],
   });
 
+  // 5. Knowledge Graph (Backlinks & Tags) Tab
+  registerSidebarTab({
+    id: 'links',
+    title: 'BACKLINKS & TAGS',
+    tooltip: 'Backlinks & #tags',
+    iconSvg: ICONS.links,
+    render: (container) => {
+      renderLinks(container);
+    },
+    onActivate: () => {
+      const pane = getOrCreatePane('links');
+      const r = (pane as unknown as { __refreshLinks?: () => void }).__refreshLinks;
+      if (typeof r === 'function') r();
+    },
+    getHeaderActions: () => [
+      {
+        id: 'refresh-links',
+        title: 'Refresh Backlinks & Tags',
+        iconSvg: ICONS.refresh,
+        onClick: () => {
+          const pane = getOrCreatePane('links');
+          const r = (pane as unknown as { __refreshLinks?: () => void }).__refreshLinks;
+          if (typeof r === 'function') r();
+        },
+      },
+      {
+        id: 'close-sidebar',
+        title: 'Close Side Bar',
+        iconSvg: ICONS.close,
+        onClick: () => {
+          setSidebarVisible(false);
+        },
+      },
+    ],
+  });
+
 }
 
 // -----------------------------------------------------------------------------
@@ -816,6 +858,32 @@ export async function openFolder(path: string): Promise<void> {
   }
 }
 
+async function hydrateExpandedChildren(node: FolderNode): Promise<void> {
+  const inv = invoke();
+  if (inv === undefined || !node.is_dir) {
+    return;
+  }
+  const tasks: Promise<void>[] = [];
+  for (const child of node.children) {
+    if (!child.is_dir || !expandedPaths.has(child.path)) {
+      continue;
+    }
+    tasks.push((async () => {
+      try {
+        const subChildren = await inv('list_folder_children', { folder: child.path });
+        if (Array.isArray(subChildren)) {
+          child.children = subChildren as FolderNode[];
+          child.loaded = true;
+          await hydrateExpandedChildren(child);
+        }
+      } catch {
+        // Ignore stale folder paths
+      }
+    })());
+  }
+  await Promise.all(tasks);
+}
+
 export async function refreshFolder(): Promise<void> {
   if (currentFolderPath === null) {
     return;
@@ -826,6 +894,7 @@ export async function refreshFolder(): Promise<void> {
   }
   try {
     const tree = (await inv('list_folder_tree', { folder: currentFolderPath })) as FolderNode;
+    await hydrateExpandedChildren(tree);
     currentFolderTree = tree;
     const pane = getOrCreatePane('files');
     pane.innerHTML = '';
@@ -835,31 +904,157 @@ export async function refreshFolder(): Promise<void> {
   }
 }
 
-async function createNewFile(): Promise<void> {
+function nativeFileApi() {
+  return (window as unknown as {
+    nativeModules?: {
+      api?: {
+        createFile?: (args: { options: { path: string; isDirectory?: boolean; content?: string; overwrite?: boolean } }) => Promise<boolean>;
+        deleteFile?: (args: { path: string }) => Promise<boolean>;
+        moveFile?: (args: { options: { from: string; to: string; overwrite?: boolean } }) => Promise<boolean>;
+        revealFile?: (args: { path: string }) => Promise<boolean>;
+        openFile?: (args: { path: string }) => Promise<boolean>;
+        getFileContent?: (args: { path: string }) => Promise<string | null | undefined>;
+      };
+    };
+  }).nativeModules?.api;
+}
+
+function pathSep(filePath: string): string {
+  return filePath.includes('\\') ? '\\' : '/';
+}
+
+function joinTreePath(dirPath: string, name: string): string {
+  const sep = pathSep(dirPath);
+  return dirPath.endsWith('/') || dirPath.endsWith('\\') ? `${dirPath}${name}` : `${dirPath}${sep}${name}`;
+}
+
+function parentTreePath(targetPath: string): string {
+  const idx = Math.max(targetPath.lastIndexOf('/'), targetPath.lastIndexOf('\\'));
+  return idx > 0 ? targetPath.slice(0, idx) : targetPath;
+}
+
+function baseTreeName(targetPath: string): string {
+  const idx = Math.max(targetPath.lastIndexOf('/'), targetPath.lastIndexOf('\\'));
+  return idx >= 0 ? targetPath.slice(idx + 1) : targetPath;
+}
+
+function relativeTreePath(targetPath: string): string {
   if (currentFolderPath === null) {
+    return baseTreeName(targetPath);
+  }
+  const normRoot = currentFolderPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const normTarget = targetPath.replace(/\\/g, '/');
+  if (normTarget.startsWith(`${normRoot}/`)) {
+    return normTarget.slice(normRoot.length + 1);
+  }
+  return baseTreeName(targetPath);
+}
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // ignore clipboard errors in headless environments
+  }
+}
+
+async function createNewFile(targetDir: string | null = currentFolderPath): Promise<void> {
+  const baseDir = targetDir ?? currentFolderPath;
+  const api = nativeFileApi();
+  if (baseDir === null || typeof api?.createFile !== 'function') {
     return;
   }
-  const inv = invoke();
-  if (inv === undefined) {
-    return;
-  }
-  let path = `${currentFolderPath}/Untitled.md`;
+  let path = joinTreePath(baseDir, 'Untitled.md');
   let attempts = 0;
   while (attempts < 100) {
     attempts += 1;
-    const ok = await inv('createFile', { options: { path, isDirectory: false, content: '' } });
-    if (ok === true) {
+    const ok = await api.createFile({ options: { path, isDirectory: false, content: '' } });
+    if (ok) {
       break;
     }
-    path = `${currentFolderPath}/Untitled ${attempts + 1}.md`;
+    path = joinTreePath(baseDir, `Untitled ${attempts + 1}.md`);
   }
-  expandedPaths.add(currentFolderPath);
+  expandedPaths.add(baseDir);
   await refreshFolder();
-  startRenameFileItem(path);
+  startRenameTreeItem(path);
 }
 
-function startRenameFileItem(filePath: string): void {
-  const item = document.querySelector(`.markedit-filetree-file[data-path="${CSS.escape(filePath)}"]`) as HTMLElement | null;
+async function createNewFolder(targetDir: string | null = currentFolderPath): Promise<void> {
+  const baseDir = targetDir ?? currentFolderPath;
+  const api = nativeFileApi();
+  if (baseDir === null || typeof api?.createFile !== 'function') {
+    return;
+  }
+  let path = joinTreePath(baseDir, 'New Folder');
+  let attempts = 0;
+  while (attempts < 100) {
+    attempts += 1;
+    const ok = await api.createFile({ options: { path, isDirectory: true } });
+    if (ok) {
+      break;
+    }
+    path = joinTreePath(baseDir, `New Folder ${attempts + 1}`);
+  }
+  expandedPaths.add(baseDir);
+  await refreshFolder();
+  startRenameTreeItem(path);
+}
+
+async function duplicateTreeFile(filePath: string): Promise<void> {
+  const api = nativeFileApi();
+  if (typeof api?.createFile !== 'function') {
+    return;
+  }
+  const parent = parentTreePath(filePath);
+  const name = baseTreeName(filePath);
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  const content = (await api.getFileContent?.({ path: filePath })) ?? '';
+
+  let targetPath = joinTreePath(parent, `${stem} copy${ext}`);
+  let attempts = 0;
+  while (attempts < 100) {
+    attempts += 1;
+    const ok = await api.createFile({ options: { path: targetPath, isDirectory: false, content } });
+    if (ok) {
+      break;
+    }
+    targetPath = joinTreePath(parent, `${stem} copy ${attempts + 1}${ext}`);
+  }
+  expandedPaths.add(parent);
+  await refreshFolder();
+  startRenameTreeItem(targetPath);
+}
+
+async function deleteTreeEntry(targetPath: string, isDir: boolean): Promise<void> {
+  const api = nativeFileApi();
+  if (typeof api?.deleteFile !== 'function') {
+    return;
+  }
+  const name = baseTreeName(targetPath);
+  const ui = window.chromeUI;
+  if (ui !== undefined) {
+    const choice = await ui.showAlert({
+      title: isDir ? 'Delete Folder' : 'Delete File',
+      message: `Are you sure you want to delete "${name}"${isDir ? ' and its contents' : ''}?`,
+      buttons: ['Delete', 'Cancel'],
+    });
+    if (choice !== 0) {
+      return;
+    }
+  }
+  const ok = await api.deleteFile({ path: targetPath });
+  if (ok) {
+    if (isDir) {
+      expandedPaths.delete(targetPath);
+    }
+    await refreshFolder();
+  }
+}
+
+export function startRenameTreeItem(targetPath: string): void {
+  const item = document.querySelector(`.markedit-filetree-item[data-path="${CSS.escape(targetPath)}"]`) as HTMLElement | null;
   if (item === null) {
     return;
   }
@@ -867,6 +1062,7 @@ function startRenameFileItem(filePath: string): void {
   if (label === null) {
     return;
   }
+  const oldName = baseTreeName(targetPath);
   label.contentEditable = 'true';
   label.focus();
   const range = document.createRange();
@@ -883,17 +1079,19 @@ function startRenameFileItem(filePath: string): void {
     committed = true;
     label.contentEditable = 'false';
     const newName = label.textContent.trim();
-    const oldName = filePath.split('/').pop() ?? '';
-    if (newName === '' || newName === oldName) {
+    if (newName === '' || newName === oldName || /[\\/]/.test(newName)) {
       label.textContent = oldName;
       return;
     }
-    const parent = filePath.substring(0, filePath.lastIndexOf('/'));
-    const newPath = `${parent}/${newName}`;
-    const inv = invoke();
-    if (inv !== undefined) {
-      const ok = await inv('moveFile', { options: { from: filePath, to: newPath, overwrite: false } });
-      if (ok === true) {
+    const parent = parentTreePath(targetPath);
+    const newPath = joinTreePath(parent, newName);
+    const api = nativeFileApi();
+    if (typeof api?.moveFile === 'function') {
+      const ok = await api.moveFile({ options: { from: targetPath, to: newPath, overwrite: false } });
+      if (ok) {
+        if (expandedPaths.delete(targetPath)) {
+          expandedPaths.add(newPath);
+        }
         await refreshFolder();
         return;
       }
@@ -907,14 +1105,211 @@ function startRenameFileItem(filePath: string): void {
       void commit();
     } else if (event.key === 'Escape') {
       event.preventDefault();
+      committed = true;
       label.contentEditable = 'false';
-      label.textContent = filePath.split('/').pop() ?? '';
+      label.textContent = oldName;
     }
-  }, { once: true });
+  });
 
   label.addEventListener('blur', () => {
     void commit();
   }, { once: true });
+}
+
+type TreeContextTarget =
+  | { kind: 'file'; path: string; supported: boolean }
+  | { kind: 'dir'; path: string }
+  | { kind: 'root'; path: string };
+
+function closeFileTreeContextMenu(): void {
+  document.querySelectorAll('.markedit-filetree-context-backdrop').forEach(el => el.remove());
+  document.querySelectorAll('.markedit-filetree-item.is-context-target, .markedit-filetree-root-header.is-context-target')
+    .forEach(el => el.classList.remove('is-context-target'));
+}
+
+export function showFileTreeContextMenu(
+  x: number,
+  y: number,
+  target: TreeContextTarget,
+  highlightEl?: HTMLElement | null,
+): void {
+  closeFileTreeContextMenu();
+  if (highlightEl !== undefined && highlightEl !== null) {
+    highlightEl.classList.add('is-context-target');
+  }
+
+  const backdrop = document.createElement('div');
+  backdrop.className = 'markedit-chrome-context-backdrop markedit-filetree-context-backdrop';
+
+  const menu = document.createElement('div');
+  menu.className = 'markedit-chrome-panel markedit-chrome-context-menu';
+  menu.style.left = `${x}px`;
+  menu.style.top = `${y}px`;
+  backdrop.appendChild(menu);
+
+  const api = nativeFileApi();
+  const inv = invoke();
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+  const revealLabel = isMac ? 'Reveal in Finder' : 'Reveal in File Explorer';
+
+  type MenuEntry =
+    | { separator: true }
+    | { separator?: false; label: string; enabled?: boolean; shortcut?: string; run: () => void | Promise<void> };
+
+  const entries: MenuEntry[] = [];
+  if (target.kind === 'file') {
+    entries.push(
+      {
+        label: 'Open',
+        enabled: target.supported,
+        run: async () => {
+          await inv?.('open_document', { path: target.path });
+        },
+      },
+      {
+        label: 'Open with Default App',
+        run: async () => {
+          await api?.openFile?.({ path: target.path });
+        },
+      },
+      { separator: true },
+      {
+        label: revealLabel,
+        run: async () => {
+          await api?.revealFile?.({ path: target.path });
+        },
+      },
+      {
+        label: 'Copy Path',
+        run: () => copyTextToClipboard(target.path),
+      },
+      {
+        label: 'Copy Relative Path',
+        run: () => copyTextToClipboard(relativeTreePath(target.path)),
+      },
+      { separator: true },
+      {
+        label: 'Duplicate',
+        run: () => duplicateTreeFile(target.path),
+      },
+      {
+        label: 'Rename',
+        shortcut: 'F2',
+        run: () => startRenameTreeItem(target.path),
+      },
+      {
+        label: 'Delete',
+        run: () => deleteTreeEntry(target.path, false),
+      },
+    );
+  } else {
+    entries.push(
+      {
+        label: 'New File...',
+        run: () => createNewFile(target.path),
+      },
+      {
+        label: 'New Folder...',
+        run: () => createNewFolder(target.path),
+      },
+      { separator: true },
+      {
+        label: revealLabel,
+        run: async () => {
+          await api?.revealFile?.({ path: target.path });
+        },
+      },
+      {
+        label: 'Copy Path',
+        run: () => copyTextToClipboard(target.path),
+      },
+      {
+        label: 'Copy Relative Path',
+        run: () => copyTextToClipboard(relativeTreePath(target.path)),
+      },
+    );
+    if (target.kind === 'dir') {
+      entries.push(
+        { separator: true },
+        {
+          label: 'Rename',
+          shortcut: 'F2',
+          run: () => startRenameTreeItem(target.path),
+        },
+        {
+          label: 'Delete',
+          run: () => deleteTreeEntry(target.path, true),
+        },
+      );
+    } else {
+      entries.push(
+        { separator: true },
+        {
+          label: 'Refresh',
+          run: () => refreshFolder(),
+        },
+      );
+    }
+  }
+
+  for (const entry of entries) {
+    if (entry.separator === true) {
+      const sep = document.createElement('div');
+      sep.className = 'markedit-chrome-context-separator';
+      menu.appendChild(sep);
+      continue;
+    }
+    const enabled = entry.enabled !== false;
+    const row = document.createElement('div');
+    row.className = `markedit-chrome-context-item${enabled ? '' : ' markedit-chrome-disabled'}`;
+    const labelEl = document.createElement('span');
+    labelEl.className = 'markedit-chrome-context-label';
+    labelEl.textContent = entry.label;
+    row.appendChild(labelEl);
+    if (entry.shortcut !== undefined) {
+      const sc = document.createElement('span');
+      sc.className = 'markedit-chrome-context-shortcut';
+      sc.textContent = entry.shortcut;
+      row.appendChild(sc);
+    }
+    if (enabled) {
+      row.addEventListener('click', event => {
+        event.stopPropagation();
+        closeFileTreeContextMenu();
+        void entry.run();
+      });
+    }
+    menu.appendChild(row);
+  }
+
+  const onEscape = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      closeFileTreeContextMenu();
+      document.removeEventListener('keydown', onEscape, true);
+    }
+  };
+  document.addEventListener('keydown', onEscape, true);
+
+  backdrop.addEventListener('mousedown', event => {
+    if (event.target === backdrop) {
+      closeFileTreeContextMenu();
+      document.removeEventListener('keydown', onEscape, true);
+    }
+  });
+  backdrop.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    closeFileTreeContextMenu();
+    document.removeEventListener('keydown', onEscape, true);
+  });
+
+  (document.querySelector('.markedit-chrome-root') ?? document.body).appendChild(backdrop);
+
+  const rect = menu.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    const pad = 8;
+    menu.style.left = `${Math.max(pad, Math.min(x, window.innerWidth - rect.width - pad))}px`;
+    menu.style.top = `${Math.max(pad, Math.min(y, window.innerHeight - rect.height - pad))}px`;
+  }
 }
 
 function renderFolderTree(rootNode: FolderNode, container: HTMLElement): void {
@@ -961,6 +1356,20 @@ function renderFolderTree(rootNode: FolderNode, container: HTMLElement): void {
     rootChildrenContainer.style.display = nextExpanded ? 'block' : 'none';
   });
 
+  rootHeader.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    showFileTreeContextMenu(event.clientX, event.clientY, { kind: 'root', path: rootNode.path }, rootHeader);
+  });
+
+  treeRoot.addEventListener('contextmenu', event => {
+    if (event.target === treeRoot || event.target === rootChildrenContainer) {
+      event.preventDefault();
+      event.stopPropagation();
+      showFileTreeContextMenu(event.clientX, event.clientY, { kind: 'root', path: rootNode.path });
+    }
+  });
+
   treeRoot.append(rootHeader, rootChildrenContainer);
 
   // Render children sorted: directories first (alphabetical), then files (alphabetical)
@@ -997,7 +1406,14 @@ function renderDirectoryNode(node: FolderNode, parentEl: HTMLElement, depth: num
 
   const dirItem = document.createElement('div');
   dirItem.className = `markedit-filetree-item markedit-filetree-dir${isExpanded ? ' is-expanded' : ''}`;
+  dirItem.dataset.path = node.path;
   dirItem.style.paddingLeft = `${depth * 14}px`;
+
+  dirItem.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    showFileTreeContextMenu(event.clientX, event.clientY, { kind: 'dir', path: node.path }, dirItem);
+  });
 
   const arrow = document.createElement('span');
   arrow.className = 'markedit-filetree-arrow';
@@ -1094,6 +1510,12 @@ function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number):
 
   fileItem.append(icon, label);
   parentEl.appendChild(fileItem);
+
+  fileItem.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    showFileTreeContextMenu(event.clientX, event.clientY, { kind: 'file', path: node.path, supported }, fileItem);
+  });
 
   if (!supported) {
     return;

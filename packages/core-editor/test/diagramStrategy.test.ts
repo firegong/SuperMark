@@ -218,4 +218,39 @@ describe('diagram rendering strategy (local tools / server)', () => {
     expect(sized).not.toContain('max-width');
     expect(withIntrinsicSize('<svg><g/></svg>')).toBe('<svg><g/></svg>');
   });
+
+  test('identical pending diagrams share one in-flight render and d2 does not wait behind plantuml', async () => {
+    let releasePlantuml = () => {};
+    const plantumlGate = new Promise<void>(resolve => {
+      releasePlantuml = resolve;
+    });
+    const invoke = jest.fn<Invoke>(async (_cmd, args) => {
+      const lang = String(args?.lang ?? '');
+      if (lang === 'plantuml') {
+        await plantumlGate;
+        return '<svg id="puml">P</svg>';
+      }
+      return '<svg id="d2">D</svg>';
+    });
+    mockTauri(invoke);
+
+    document.body.innerHTML = [
+      renderDiagramWithPlugin('plantuml', '@startuml\nA -> B\n@enduml'),
+      renderDiagramWithPlugin('plantuml', '@startuml\nA -> B\n@enduml'),
+      renderDiagramWithPlugin('d2', 'x -> y'),
+    ].join('');
+
+    const hydratePromise = hydrateDiagrams(document.body);
+    // D2 resolves immediately even while PlantUML is still in flight.
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const elements = document.body.querySelectorAll('.markedit-diagram');
+    expect(elements[2].classList.contains('is-rendered')).toBe(true);
+
+    releasePlantuml();
+    await hydratePromise;
+
+    expect(elements[0].classList.contains('is-rendered')).toBe(true);
+    expect(elements[1].classList.contains('is-rendered')).toBe(true);
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
 });

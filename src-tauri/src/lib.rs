@@ -6,12 +6,15 @@ pub mod document;
 pub mod drag_drop;
 pub mod extensions;
 pub mod git;
+pub mod knowledge;
 pub mod licenses;
 pub mod menu;
 pub mod links;
+pub mod pandoc;
 pub mod pdf;
 pub mod settings;
 pub mod search;
+pub mod templates;
 pub mod updates;
 
 use base64::Engine as _;
@@ -624,6 +627,7 @@ async fn settings_update(
 ) -> Result<Value, String> {
     let mgr = SettingsManager::new();
     let updated = mgr.update_user_settings(&patch)?;
+    menu::sync_theme_mode_menu(&app, updated.appearance == "dark");
     let sync_js = mgr.build_live_sync_js(&updated);
     for (_, webview) in app.webview_windows() {
         let _ = webview.eval(&sync_js);
@@ -635,6 +639,7 @@ async fn settings_update(
 async fn settings_reset(app: AppHandle) -> Result<Value, String> {
     let mgr = SettingsManager::new();
     let defaults = mgr.reset_user_settings()?;
+    menu::sync_theme_mode_menu(&app, defaults.appearance == "dark");
     let sync_js = mgr.build_live_sync_js(&defaults);
     for (_, webview) in app.webview_windows() {
         let _ = webview.eval(&sync_js);
@@ -1002,10 +1007,6 @@ fn folder_children(root: &std::path::Path) -> Vec<FolderNode> {
         let mut files: Vec<std::path::PathBuf> = Vec::new();
         for entry in entries.flatten() {
             let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                continue;
-            }
             if path.is_dir() {
                 dirs.push(path);
             } else {
@@ -1412,6 +1413,75 @@ async fn read_file_base64(path: String) -> Result<String, String> {
     use base64::Engine;
     let bytes = std::fs::read(&path).map_err(|error| error.to_string())?;
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+#[tauri::command]
+async fn workspace_backlinks(
+    folder: String,
+    target_path: String,
+) -> Result<knowledge::BacklinksReport, String> {
+    tauri::async_runtime::spawn_blocking(move || knowledge::workspace_backlinks(&folder, &target_path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn workspace_tags(folder: String) -> Result<Vec<knowledge::WorkspaceTag>, String> {
+    tauri::async_runtime::spawn_blocking(move || knowledge::workspace_tags(&folder))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn pandoc_status() -> Result<pandoc::PandocStatus, String> {
+    tauri::async_runtime::spawn_blocking(pandoc::pandoc_status)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn pandoc_export(
+    source_path: Option<String>,
+    staged_markdown: String,
+    output_path: String,
+    format: String,
+    assets: Vec<pandoc::PandocAsset>,
+) -> Result<pandoc::PandocExportResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        pandoc::run_pandoc_export(
+            source_path.as_deref(),
+            &staged_markdown,
+            &output_path,
+            &format,
+            &assets,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn list_templates(
+    workspace_folder: Option<String>,
+) -> Result<Vec<templates::DocumentTemplate>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        templates::list_templates(workspace_folder.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn open_templates_folder() -> Result<String, String> {
+    let dir = templates::ensure_user_templates_dir()?;
+    let path_str = dir.to_string_lossy().into_owned();
+    links::reveal_in_file_manager(&dir);
+    Ok(path_str)
+}
+
+#[tauri::command]
+fn slide_preview_state_changed(app: AppHandle, enabled: bool) {
+    menu::sync_slide_preview_menu(&app, enabled);
 }
 
 /// Fetches a remote diagram/image over HTTP(S) and returns a `data:<mime>;base64,...` URL
@@ -2219,6 +2289,13 @@ pub fn run() {
             workspace_file_index,
             search_in_folder,
             replace_in_files,
+            workspace_backlinks,
+            workspace_tags,
+            pandoc_status,
+            pandoc_export,
+            list_templates,
+            open_templates_folder,
+            slide_preview_state_changed,
             git_status,
             git_diff,
             git_stage,
@@ -2348,5 +2425,22 @@ mod tests {
         let entries = super::collect_workspace_files(root, 100);
         let rels: Vec<&str> = entries.iter().map(|e| e.relative_path.as_str()).collect();
         assert_eq!(rels, vec!["docs/guide.md", "main.rs", "README.md"]);
+    }
+
+    #[test]
+    fn folder_children_includes_dot_prefixed_folders_and_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
+        std::fs::write(root.join("README.md"), "# Hi").unwrap();
+
+        let children = super::folder_children(root);
+        let names: Vec<&str> = children.iter().map(|c| c.name.as_str()).collect();
+        assert!(names.contains(&".github"));
+        assert!(names.contains(&"docs"));
+        assert!(names.contains(&".gitignore"));
+        assert!(names.contains(&"README.md"));
     }
 }

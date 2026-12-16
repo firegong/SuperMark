@@ -15,7 +15,8 @@ html, body {
 /* CodeMirror */
 
 .cm-editor {
-  height: 100vh;
+  height: 100%;
+  min-height: 0;
 
   /* selectionMatch doesn't work well with some fonts, such as system-ui, ui-rounded */
   font-kerning: none;
