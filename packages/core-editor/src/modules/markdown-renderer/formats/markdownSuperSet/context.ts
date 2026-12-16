@@ -34,6 +34,8 @@ export interface SuperMarkdownOptions extends MarkdownRenderOptions {
   crossRefLabels?: Partial<CrossRefLabels>;
   /** Enable SuperMark Caption Guidelines for diagrams, tables, code blocks, and figures. */
   enableSupermarkCaptionGuidelines?: boolean;
+  /** Internal recursion guard for nested `![[note]]` embeds. */
+  embedStack?: string[];
 }
 
 export interface HeadingInfo {
@@ -67,6 +69,7 @@ export interface SuperContext {
   blockPlugins: MarkdownBlockPlugin[];
   renderMath(latex: string, displayMode: boolean): string;
   renderMermaid(code: string): string;
+  renderNoteEmbed?(target: string): string | null;
   highlightCode(code: string, lang: string): string;
 }
 

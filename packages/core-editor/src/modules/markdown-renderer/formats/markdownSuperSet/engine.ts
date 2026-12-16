@@ -1,4 +1,5 @@
 import { escapeHtml } from '../../utils';
+import { imageExtensions, wikiHref } from './inline';
 import { renderMathWithPlugin } from '../../plugins/registry';
 import { registerBuiltinRendererPlugins } from '../../plugins/builtin';
 import { renderMermaidToSvg } from '../../plugins/mermaidPlugin';
@@ -12,6 +13,7 @@ import {
   normalizeLabel,
   placeholderEnd,
   placeholderStart,
+  slugifyUnicode,
   type SourceLine,
   type SuperContext,
   type SuperMarkdownOptions,
@@ -110,7 +112,187 @@ function joinPath(from: string | null, path: string): string {
   return resolved.join('/');
 }
 
-/** Expands `@include path` lines outside code blocks (§27). */
+const importDirectivePattern = /^@(include|import)[ \t]+(.+?)[ \t]*$/;
+
+const IMPORT_IMAGE_EXTENSIONS = new Set([
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico',
+]);
+
+const IMPORT_DIAGRAM_EXTENSIONS: Record<string, string | undefined> = {
+  mmd: 'mermaid',
+  mermaid: 'mermaid',
+  puml: 'plantuml',
+  plantuml: 'plantuml',
+  d2: 'd2',
+  dot: 'dot',
+  gv: 'dot',
+};
+
+const IMPORT_MARKDOWN_EXTENSIONS = new Set([
+  'md', 'markdown', 'mdown', 'mkd', 'mkdn',
+]);
+
+const IMPORT_CODE_LANGUAGE_MAP: Record<string, string | undefined> = {
+  rs: 'rust',
+  ts: 'typescript',
+  tsx: 'tsx',
+  js: 'javascript',
+  jsx: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  py: 'python',
+  c: 'c',
+  h: 'c',
+  cpp: 'cpp',
+  cc: 'cpp',
+  hpp: 'cpp',
+  cs: 'csharp',
+  go: 'go',
+  java: 'java',
+  kt: 'kotlin',
+  swift: 'swift',
+  dart: 'dart',
+  rb: 'ruby',
+  php: 'php',
+  sh: 'bash',
+  bash: 'bash',
+  zsh: 'zsh',
+  sql: 'sql',
+  json: 'json',
+  yaml: 'yaml',
+  yml: 'yaml',
+  toml: 'toml',
+  xml: 'xml',
+  html: 'html',
+  htm: 'html',
+  css: 'css',
+  scss: 'scss',
+  txt: 'text',
+  log: 'text',
+  ini: 'ini',
+  conf: 'text',
+  diff: 'diff',
+  patch: 'diff',
+};
+
+interface ParsedImportDirective {
+  kind: 'include' | 'import';
+  path: string;
+  attrs: Record<string, string | undefined>;
+}
+
+function parseImportAttributes(raw: string): Record<string, string | undefined> {
+  const attrs: Record<string, string | undefined> = {};
+  const attrRegex = /([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s,}]+))/g;
+  let match: RegExpExecArray | null = attrRegex.exec(raw);
+  while (match !== null) {
+    const groups = match as unknown as (string | undefined)[];
+    const val = groups[2] ?? groups[3] ?? groups[4];
+    attrs[match[1].toLowerCase()] = val;
+    match = attrRegex.exec(raw);
+  }
+  return attrs;
+}
+
+function parseIncludeOrImportLine(text: string): ParsedImportDirective | null {
+  const match = importDirectivePattern.exec(text);
+  if (match === null) {
+    return null;
+  }
+  const kind = match[1] as 'include' | 'import';
+  let remainder = match[2].trim();
+  let attrs: Record<string, string | undefined> = {};
+
+  if (kind === 'import') {
+    const braced = /^(.*?)[ \t]+\{([^}]*)\}[ \t]*$/.exec(remainder);
+    if (braced !== null) {
+      remainder = braced[1].trim();
+      attrs = parseImportAttributes(braced[2]);
+    }
+  }
+
+  const path = remainder.replace(/^(["'])(.*)\1$/, '$2').trim();
+  if (path.length === 0) {
+    return null;
+  }
+  return { kind, path, attrs };
+}
+
+function sliceImportedLines(content: string, attrs: Record<string, string | undefined>): string {
+  const beginRaw = attrs.line_begin ?? attrs.linebegin ?? attrs.from;
+  const endRaw = attrs.line_end ?? attrs.lineend ?? attrs.to;
+  if (beginRaw === undefined && endRaw === undefined) {
+    return content;
+  }
+  const allLines = content.split(/\r?\n/);
+  const startLine = beginRaw !== undefined ? Math.max(1, parseInt(beginRaw, 10) || 1) : 1;
+  const endLine = endRaw !== undefined ? Math.min(allLines.length, parseInt(endRaw, 10) || allLines.length) : allLines.length;
+  if (startLine > endLine) {
+    return '';
+  }
+  return allLines.slice(startLine - 1, endLine).join('\n');
+}
+
+function parseCsvLine(line: string, delimiter: string): string[] {
+  if (delimiter === '\t') {
+    return line.split('\t').map(cell => cell.trim());
+  }
+  const cells: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+      continue;
+    }
+    if (ch === ',' && !inQuotes) {
+      cells.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += ch;
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function delimitedToMarkdownTable(content: string, delimiter: ',' | '\t'): string {
+  const rawLines = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n').filter(l => l.trim().length > 0);
+  if (rawLines.length === 0) {
+    return '';
+  }
+  const rows = rawLines.map(line => parseCsvLine(line, delimiter).map(cell => cell.replace(/\|/g, '\\|')));
+  const colCount = Math.max(1, ...rows.map(r => r.length));
+  const normalize = (row: string[]) => Array.from({ length: colCount }, (_, i) => row[i] ?? '');
+  const header = normalize(rows[0]);
+  const separator = Array.from({ length: colCount }, () => '---');
+  const body = rows.slice(1).map(normalize);
+  return [
+    `| ${header.join(' | ')} |`,
+    `| ${separator.join(' | ')} |`,
+    ...body.map(r => `| ${r.join(' | ')} |`),
+  ].join('\n');
+}
+
+function wrapFencedBlock(content: string, lang: string): string {
+  let maxBackticks = 2;
+  const matches = content.match(/`+/g);
+  if (matches !== null) {
+    for (const run of matches) {
+      maxBackticks = Math.max(maxBackticks, run.length);
+    }
+  }
+  const fence = '`'.repeat(maxBackticks + 1);
+  return `${fence}${lang}\n${content.replace(/\n$/, '')}\n${fence}`;
+}
+
+/** Expands `@include path` and `@import "path"` lines outside code blocks (§27). */
 function expandIncludes(lines: SourceLine[], fromPath: string | null, stack: string[], context: SuperContext): SourceLine[] {
   const result: SourceLine[] = [];
   let fence: string | null = null;
@@ -131,13 +313,22 @@ function expandIncludes(lines: SourceLine[], fromPath: string | null, stack: str
       continue;
     }
 
-    const include = /^@include[ \t]+(.+?)[ \t]*$/.exec(line.text);
-    if (include === null) {
+    const parsed = parseIncludeOrImportLine(line.text);
+    if (parsed === null) {
       result.push(line);
       continue;
     }
 
-    const path = include[1].replace(/^(["'])(.*)\1$/, '$2');
+    const { kind, path, attrs } = parsed;
+    const ext = path.includes('.') ? (path.split('.').pop() ?? '').toLowerCase() : '';
+
+    // Images imported via `@import "diagram.png"` render as Markdown image links without host text reads.
+    if (kind === 'import' && IMPORT_IMAGE_EXTENSIONS.has(ext) && attrs.as === undefined) {
+      const alt = attrs.alt ?? (path.split(/[\\/]/).pop() ?? path);
+      result.push({ text: `![${alt}](${path})`, line: line.line });
+      continue;
+    }
+
     const resolver = context.options.includeResolver;
     if (resolver === undefined) {
       result.push({ ...line, includeError: 'file includes are not available in this preview' });
@@ -156,7 +347,45 @@ function expandIncludes(lines: SourceLine[], fromPath: string | null, stack: str
       continue;
     }
 
-    // Included files keep the include line's number so preview sync still points somewhere sensible.
+    // While host file read is pending (`includeLoader` loading placeholder), render as italic loading text.
+    if (/^\*Loading .+…\*$/.test(content.trim())) {
+      result.push({ text: content, line: line.line });
+      continue;
+    }
+
+    if (kind === 'import') {
+      const sliced = sliceImportedLines(content, attrs);
+      const forcedLang = attrs.as;
+      if (forcedLang !== undefined) {
+        result.push(...toLines(wrapFencedBlock(sliced, forcedLang), line.line));
+        continue;
+      }
+      const diagramLang: string | undefined = IMPORT_DIAGRAM_EXTENSIONS[ext];
+      if (diagramLang !== undefined) {
+        result.push(...toLines(wrapFencedBlock(sliced, diagramLang), line.line));
+        continue;
+      }
+      if (ext === 'csv' || ext === 'tsv') {
+        const tableMd = delimitedToMarkdownTable(sliced, ext === 'tsv' ? '\t' : ',');
+        result.push(...toLines(tableMd, line.line));
+        continue;
+      }
+      if (ext.length > 0 && !IMPORT_MARKDOWN_EXTENSIONS.has(ext)) {
+        const codeLang = IMPORT_CODE_LANGUAGE_MAP[ext] ?? ext;
+        result.push(...toLines(wrapFencedBlock(sliced, codeLang), line.line));
+        continue;
+      }
+      const included = extractMetadata(toLines(sliced, line.line));
+      for (const entry of included.entries) {
+        if (!context.metadata.has(metadataKey(entry.key))) {
+          context.metadata.set(metadataKey(entry.key), entry.value);
+        }
+      }
+      result.push(...expandIncludes(included.remaining, fullPath, [...stack, fullPath], context));
+      continue;
+    }
+
+    // `@include path`: included Markdown files keep the include line's number so sync points somewhere sensible.
     const included = extractMetadata(toLines(content, line.line));
     for (const entry of included.entries) {
       if (!context.metadata.has(metadataKey(entry.key))) {
@@ -426,6 +655,7 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
       blockPlugins: [...this.blockPlugins, ...(merged.blockPlugins ?? [])],
       renderMath: (latex, displayMode) => this.renderMath(latex, displayMode),
       renderMermaid: code => this.renderMermaid(code),
+      renderNoteEmbed: target => this.renderNoteEmbed(target, merged),
       highlightCode: (code, lang) => highlightCode(code, lang),
     };
   }
@@ -460,4 +690,92 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
   renderMermaid(code: string): string {
     return renderMermaidToSvg(code);
   }
+
+  private renderNoteEmbed(rawTarget: string, options: MarkdownRenderOptions & SuperMarkdownOptions): string | null {
+    const [rawPathAndSection, ...aliasParts] = rawTarget.split('|');
+    const trimmedTarget = rawPathAndSection.trim();
+    const hashIdx = trimmedTarget.indexOf('#');
+    const rawNotePath = (hashIdx === -1 ? trimmedTarget : trimmedTarget.slice(0, hashIdx)).trim();
+    const sectionQuery = hashIdx === -1 ? undefined : trimmedTarget.slice(hashIdx + 1).trim();
+    if (rawNotePath.length === 0 || imageExtensions.test(rawNotePath)) {
+      return null;
+    }
+
+    const resolver = options.includeResolver;
+    if (resolver === undefined) {
+      return null;
+    }
+
+    const fromPath = options.documentPath ?? null;
+    const fileCandidate = /\.[A-Za-z0-9]{1,10}$/.test(rawNotePath) ? rawNotePath : `${rawNotePath}.md`;
+    const fullPath = joinPath(fromPath, fileCandidate);
+    const stack = options.embedStack ?? (fromPath !== null ? [fromPath] : []);
+
+    if (stack.length >= 4 || stack.includes(fullPath)) {
+      return `<aside class="msm-note-embed is-error">Circular note embed blocked: <code>${escapeHtml(rawTarget)}</code></aside>`;
+    }
+
+    const content = resolver(fileCandidate, fromPath);
+    if (content === null) {
+      return null;
+    }
+    if (/^\*Loading .+…\*$/.test(content.trim())) {
+      return `<aside class="msm-note-embed is-loading">Loading <code>${escapeHtml(rawNotePath)}</code>…</aside>`;
+    }
+
+    const stripped = extractMetadata(toLines(content, null)).remaining.map(line => line.text).join('\n');
+    const sliced = sliceMarkdownSection(stripped, sectionQuery);
+    const innerHtml = this.render(sliced, {
+      ...options,
+      documentPath: fullPath,
+      embedStack: [...stack, fullPath],
+      enableFrontmatter: false,
+    });
+    const label = aliasParts.length > 0 ? aliasParts.join('|').trim() : trimmedTarget;
+    return `<aside class="msm-note-embed"><div class="msm-note-embed-header"><a href="${escapeHtml(wikiHref(trimmedTarget))}" class="msm-wikilink" data-wikilink="${escapeHtml(trimmedTarget)}">${escapeHtml(label)}</a></div><div class="msm-note-embed-body">${innerHtml}</div></aside>`;
+  }
+}
+
+function sliceMarkdownSection(markdown: string, headingQuery?: string): string {
+  if (headingQuery === undefined || headingQuery.length === 0) {
+    return markdown;
+  }
+  const normalizedQuery = headingQuery.replace(/^#/, '').trim().toLowerCase();
+  const querySlug = slugifyUnicode(normalizedQuery);
+  const lines = markdown.split('\n');
+  let startIndex = -1;
+  let sectionLevel = 7;
+  let fence: string | null = null;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (fence !== null) {
+      if (/^(?:`{3,}|~{3,})\s*$/.test(trimmed) && trimmed[0] === fence[0] && trimmed.length >= fence.length) {
+        fence = null;
+      }
+      continue;
+    }
+    const open = isFenceOpen(line);
+    if (open !== null) {
+      fence = open.fence;
+      continue;
+    }
+    const heading = /^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
+    if (heading === null) {
+      continue;
+    }
+    const level = heading[1].length;
+    const title = heading[2].trim();
+    if (startIndex === -1) {
+      if (title.toLowerCase() === normalizedQuery || slugifyUnicode(title) === querySlug) {
+        startIndex = i;
+        sectionLevel = level;
+      }
+    } else if (level <= sectionLevel) {
+      return lines.slice(startIndex, i).join('\n');
+    }
+  }
+
+  return startIndex === -1 ? markdown : lines.slice(startIndex).join('\n');
 }

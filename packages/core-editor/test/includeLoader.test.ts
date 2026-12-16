@@ -5,9 +5,12 @@ import { SuperMarkdownEngine } from '../src/modules/markdown-renderer/formats/ma
 const files: Record<string, string> = {
   '/docs/chapters/intro.md': '## 소개\n\n@include ../shared/note.md',
   '/docs/shared/note.md': '공통 메모',
+  '/docs/src/sample.rs': 'fn first() {}\nfn second() {}\nfn third() {}',
+  '/docs/data/metrics.csv': 'Name,Value\nAlpha,10\nBeta,20',
+  '/docs/diagrams/arch.mmd': 'flowchart LR\n  A --> B',
 };
 
-describe('@include in the preview', () => {
+describe('@include and @import in the preview', () => {
   beforeEach(() => {
     clearIncludeCache(true);
     (window as unknown as { nativeModules: unknown }).nativeModules = {
@@ -48,5 +51,34 @@ describe('@include in the preview', () => {
 
   test('documents without @include are untouched', () => {
     expect(includeOptions('# no includes', () => {})).toBeUndefined();
+  });
+
+  test('supports gmark @import for Markdown, sliced code, CSV tables, diagrams, and images', async () => {
+    const engine = new SuperMarkdownEngine();
+    const markdown = [
+      '@import "chapters/intro.md"',
+      '@import "src/sample.rs" {line_begin=2 line_end=2}',
+      '@import "data/metrics.csv"',
+      '@import "diagrams/arch.mmd"',
+      '@import "assets/pic.png"',
+    ].join('\n\n');
+
+    const render = () => engine.render(markdown, includeOptions(markdown, () => {}));
+    render();
+    for (let i = 0; i < 4; i += 1) {
+      await new Promise(resolve => { setTimeout(resolve, 0); });
+      render();
+    }
+
+    const html = render();
+    expect(html).toContain('소개');
+    expect(html).toContain('공통 메모');
+    expect(html).toContain('data-language="rust"');
+    expect(html).toContain('second');
+    expect(html).not.toContain('first');
+    expect(html).toContain('<table');
+    expect(html).toContain('Alpha');
+    expect(html).toContain('flowchart LR');
+    expect(html).toContain('assets/pic.png');
   });
 });

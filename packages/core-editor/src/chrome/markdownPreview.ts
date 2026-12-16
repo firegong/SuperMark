@@ -1,5 +1,6 @@
 import { createElement } from './utils';
 import { renderedPreviewCopy, type PreviewCopySource } from './previewClipboard';
+import { createSlideDeckOverlay, type SlideDeckController } from './slidePreview';
 import {
   blobToBase64,
   buildStandalonePreviewHtml,
@@ -312,19 +313,9 @@ function showPreviewContextMenu(x: number, y: number, target: EventTarget | null
   try {
     hidePreviewContextMenu();
     const menu = document.createElement('div');
-    menu.className = 'markedit-preview-context-menu';
-    menu.style.position = 'fixed';
+    menu.className = 'markedit-chrome-panel markedit-chrome-context-menu markedit-preview-context-menu';
     menu.style.left = `${x}px`;
     menu.style.top = `${y}px`;
-    menu.style.zIndex = '100000';
-    menu.style.background = '#ffffff';
-    menu.style.border = '1px solid #d0d0d0';
-    menu.style.borderRadius = '6px';
-    menu.style.boxShadow = '0 4px 12px rgba(0,0,0,0.15)';
-    menu.style.padding = '4px 0';
-    menu.style.minWidth = '120px';
-    menu.style.fontFamily = 'system-ui, sans-serif';
-    menu.style.fontSize = '13px';
 
     // Determine whether the preview currently has a text selection.
     let hasSelection = false;
@@ -345,15 +336,11 @@ function showPreviewContextMenu(x: number, y: number, target: EventTarget | null
 
     const makeItem = (label: string, action: () => void): HTMLElement => {
       const item = document.createElement('div');
-      item.textContent = label;
-      item.style.padding = '6px 14px';
-      item.style.cursor = 'pointer';
-      item.addEventListener('mouseenter', () => {
-        item.style.background = '#e8f0fe';
-      });
-      item.addEventListener('mouseleave', () => {
-        item.style.background = 'transparent';
-      });
+      item.className = 'markedit-chrome-context-item';
+      const span = document.createElement('span');
+      span.className = 'markedit-chrome-context-label';
+      span.textContent = label;
+      item.appendChild(span);
       item.addEventListener('click', (e) => {
         e.stopPropagation();
         hidePreviewContextMenu();
@@ -363,10 +350,7 @@ function showPreviewContextMenu(x: number, y: number, target: EventTarget | null
     };
 
     const divider = document.createElement('div');
-    divider.className = 'markedit-preview-context-divider';
-    divider.style.height = '1px';
-    divider.style.margin = '4px 0';
-    divider.style.background = '#e5e7eb';
+    divider.className = 'markedit-chrome-context-separator markedit-preview-context-divider';
 
     const pictureTarget = diagramOrPictureTarget(target);
     if (pictureTarget !== null) {
@@ -548,6 +532,9 @@ onDocumentPathChange(() => {
   }
 });
 
+let lastUpdateWasForced = true;
+let diagramHydrateTimer: ReturnType<typeof setTimeout> | null = null;
+
 function updateContent(force = false): void {
   const body = previewState.body;
   if (body === null || previewState.mode === 'editor') {
@@ -560,6 +547,7 @@ function updateContent(force = false): void {
       return;
     }
 
+    lastUpdateWasForced = forced;
     previewState.lastContent = text;
     // Each format shows its parser's output with its own preview (modules/markdown-renderer/formats/).
     const engine = getActiveMarkdownRenderer();
@@ -592,8 +580,22 @@ const previewHost: PreviewHost = {
     attachPreviewInteractions();
     realignAfterRender();
     // Async diagram plugins (PlantUML, D2, compressed draw.io, …) finish rendering here; their
-    // final size moves everything below them.
-    void hydrateAndRealign(body);
+    // final size moves everything below them. When actively typing inside an uncached diagram,
+    // coalesce rapid keystrokes briefly instead of spawning intermediate renders on every character.
+    if (diagramHydrateTimer !== null) {
+      clearTimeout(diagramHydrateTimer);
+      diagramHydrateTimer = null;
+    }
+    const hasPending = body.querySelector('.markedit-diagram.is-pending') !== null;
+    if (!lastUpdateWasForced && hasPending) {
+      diagramHydrateTimer = setTimeout(() => {
+        diagramHydrateTimer = null;
+        void hydrateAndRealign(body);
+      }, 180);
+    } else {
+      void hydrateAndRealign(body);
+    }
+    syncSlideDeck(body);
   },
   didLoadFrame(frameDocument) {
     // Links: same-document anchors scroll, others open outside the preview (open_link).
@@ -1516,6 +1518,56 @@ function attachFrameScrollSync(frameDocument: Document): void {
 async function hydrateAndRealign(body: HTMLElement): Promise<void> {
   await hydrateDiagrams(body);
   realignAfterRender();
+  syncSlideDeck(body);
+}
+
+let slidePreviewEnabled = false;
+let slideDeckController: SlideDeckController | null = null;
+
+function syncSlideDeck(body: HTMLElement | null): void {
+  if (!slidePreviewEnabled || body === null) {
+    return;
+  }
+  const pane = previewState.pane;
+  if (pane === null) {
+    return;
+  }
+  if (slideDeckController?.element.isConnected !== true) {
+    slideDeckController = createSlideDeckOverlay(pane, () => {
+      setSlidePreviewActive(false);
+    });
+  }
+  slideDeckController.updateFromPreviewBody(body);
+}
+
+export function isSlidePreviewActive(): boolean {
+  return slidePreviewEnabled;
+}
+
+export function setSlidePreviewActive(enabled: boolean): void {
+  slidePreviewEnabled = enabled;
+  if (enabled) {
+    if (previewState.mode === 'editor') {
+      setMarkdownPreviewMode('preview');
+    } else {
+      syncSlideDeck(previewState.body);
+    }
+    slideDeckController?.element.focus();
+  } else {
+    slideDeckController?.dispose();
+    slideDeckController = null;
+  }
+  void (async () => {
+    try {
+      await window.__TAURI_INTERNALS__?.invoke('slide_preview_state_changed', { enabled });
+    } catch {
+      // Ignore outside Tauri desktop runtime.
+    }
+  })();
+}
+
+export function toggleSlidePreview(): void {
+  setSlidePreviewActive(!slidePreviewEnabled);
 }
 
 /** Re-aligns the preview after it was re-rendered, unless the user is scrolling it. */
@@ -1720,6 +1772,10 @@ function stopLiveSync(): void {
     clearTimeout(previewState.updateTimeout);
     previewState.updateTimeout = null;
   }
+  if (diagramHydrateTimer !== null) {
+    clearTimeout(diagramHydrateTimer);
+    diagramHydrateTimer = null;
+  }
   const editor = getEditorView();
   editor?.scrollDOM.removeEventListener('scroll', handleEditorScroll);
   editor?.dom.removeEventListener('input', handleEditorInputForPreview);
@@ -1872,6 +1928,9 @@ export function setMarkdownPreviewMode(mode: MarkdownPreviewMode): void {
 
   if (mode === 'editor') {
     stopLiveSync();
+    if (slidePreviewEnabled) {
+      setSlidePreviewActive(false);
+    }
     getEditorView()?.focus();
   } else {
     stopLiveSync();

@@ -216,7 +216,26 @@ export function applyReducedMotion(reduceMotion: boolean, types: 'both' | 'curso
   }
 }
 
+function isDarkBackgroundHex(color: string): boolean {
+  const cleaned = color.trim().replace(/^#/, '');
+  if (cleaned.length !== 6 && cleaned.length !== 8 && cleaned.length !== 3) {
+    return false;
+  }
+  const hex = cleaned.length === 3
+    ? cleaned.split('').map(c => c + c).join('')
+    : cleaned.slice(0, 6);
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  if ([r, g, b].some(n => Number.isNaN(n))) {
+    return false;
+  }
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance < 0.5;
+}
+
 function setEditorColors(colors: EditorColors) {
+  document.documentElement.dataset.themeMode = isDarkBackgroundHex(colors.background) ? 'dark' : 'light';
   if (styleSheets.accentColor === undefined) {
     styleSheets.accentColor = createStyleSheet('.cm-md-header:not(.cm-md-quote) {}');
   }

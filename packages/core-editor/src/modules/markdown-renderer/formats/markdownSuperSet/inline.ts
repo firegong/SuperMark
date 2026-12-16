@@ -12,7 +12,7 @@ import { group, isSupermarkCaptionGuidelinesEnabled, normalizeLabel, placeholder
  */
 
 const asciiPunctuation = /[!-/:-@[-`{-~]/;
-const imageExtensions = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+export const imageExtensions = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
 
 interface InlineState {
   context: SuperContext;
@@ -264,7 +264,7 @@ function stripMarkup(text: string): string {
   return text.replace(/[*_~=`^]/g, '').replace(/\\(.)/g, '$1');
 }
 
-function wikiHref(target: string): string {
+export function wikiHref(target: string): string {
   const [page, ...anchorParts] = target.split('#');
   const anchor = anchorParts.join('#').trim();
   const anchorHref = anchor.length === 0
@@ -769,6 +769,11 @@ function renderEmbed(target: string, state: InlineState): string {
       return escapeHtml(`![[${target}]]`);
     }
     return `<img src="${escapeHtml(encodeURI(path))}" alt="${escapeHtml(path)}"${style} class="markedit-preview-image msm-embed-image">`;
+  }
+
+  const embedded = state.context.renderNoteEmbed?.(target) ?? null;
+  if (embedded !== null) {
+    return embedded;
   }
 
   const label = options.length > 0 ? options.join('|').trim() : path;

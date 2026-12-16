@@ -3,7 +3,7 @@ import { buildTheme, buildHighlight, tags } from '../builder';
 import { adjustAlpha } from '../helper';
 
 const palette = {
-  lightGray: '#6e6a86',
+  lightGray: '#8984a6',
   darkGray: '#908caa',
 };
 
@@ -37,7 +37,7 @@ function highlight() {
     { tag: [tags.link, tags.escape, tags.string, tags.regexp, tags.special(tags.string)], color: '#f6c177' },
     { tag: [tags.url, tags.linkMark, tags.propertyName], color: colors.text },
     { tag: [tags.listMark, tags.quoteMark], color: palette.darkGray },
-    { tag: [tags.keyword, tags.modifier, tags.operator, tags.operatorKeyword], color: '#31748f' },
+    { tag: [tags.keyword, tags.modifier, tags.operator, tags.operatorKeyword], color: '#569fba' },
     { tag: [
       tags.contentSeparator, tags.definition(tags.typeName),
       tags.definition(tags.propertyName), tags.function(tags.propertyName),

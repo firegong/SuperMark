@@ -18,6 +18,8 @@ import { setupEditorContextMenu } from './editorContextMenu';
 import { createExtensionsModal, ExtensionsManagerTab } from './extensionsModal';
 import { createSettingsModal, SettingsTab } from './settingsModal';
 import { createVersionHistoryModal } from './versionHistoryModal';
+import { createTemplateModal } from './templateModal';
+import { exportDocumentWithPandoc, type PandocExportFormat } from './pandocExport';
 import { resolveKeybinding } from './keybindings';
 import { toggleSidebar, setActiveTab, isSidebarVisible } from './sidebar';
 import { closeTab, createNewTab, getActiveTab, reopenLastClosedTab, stepAdjacentTab } from './documentTabs';
@@ -25,6 +27,7 @@ import {
   getMarkdownPreviewMode,
   setMarkdownPreviewMode,
   toggleMarkdownPreview,
+  toggleSlidePreview,
   setMarkdownStandard,
   getMarkdownStandard,
   registerMarkdownRenderer,
@@ -42,6 +45,7 @@ import {
 } from './markdownPreview';
 import { isEditorLivePreview, setEditorLivePreview } from './liveEditorPreview';
 import { setThemeExtension } from './themeExtensions';
+import { setThemeModeInPair, toggleThemeInPair, type ThemePair } from './themePairs';
 import { applyPreviewThemeStyles, initPreviewThemeStyles, setPreviewThemeStyles } from './previewThemeStyles';
 import { setUserCodeLanguages } from '../modules/markdown-renderer/plugins/syntaxHighlight';
 import { userCodeLanguages } from '../api/methods';
@@ -111,6 +115,34 @@ export function initChromeUI(): void {
     activePanel?.remove();
     activePanel = null;
   };
+
+  function applyThemePairResult({
+    nextTheme,
+    mode,
+    pair,
+  }: {
+    nextTheme: string;
+    mode: 'light' | 'dark';
+    pair: ThemePair;
+  }): void {
+    (window.config as { theme?: string }).theme = nextTheme;
+    document.documentElement.dataset.appearance = mode;
+    document.documentElement.dataset.themeMode = mode;
+    (window.webModules.config as unknown as { setTheme?: (args: { name: string }) => void }).setTheme?.({ name: nextTheme });
+    const invoke = (window as unknown as {
+      __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+    }).__TAURI_INTERNALS__?.invoke;
+    if (typeof invoke === 'function') {
+      void invoke('settings_update', {
+        patch: {
+          theme: nextTheme,
+          lightTheme: pair.light,
+          darkTheme: pair.dark,
+          appearance: mode,
+        },
+      });
+    }
+  }
 
   const chromeUI: ChromeUI = {
     openFindBar(withReplace = false) {
@@ -300,6 +332,19 @@ export function initChromeUI(): void {
       root.appendChild(activePanel);
       modal.focus();
     },
+    openTemplatesModal() {
+      closeActive();
+
+      const modal = createTemplateModal(() => {
+        activePanel = null;
+        activeCloseHandler = null;
+      });
+
+      activePanel = modal.element;
+      activeCloseHandler = modal.close;
+      root.appendChild(activePanel);
+      modal.focus();
+    },
     toggleMarkdownPreview(preferredMode) {
       toggleMarkdownPreview(preferredMode as 'split' | 'preview' | undefined);
     },
@@ -308,6 +353,9 @@ export function initChromeUI(): void {
     },
     getMarkdownPreviewMode() {
       return getMarkdownPreviewMode();
+    },
+    toggleSlidePreview() {
+      toggleSlidePreview();
     },
     closeAll() {
       const previewMode = getMarkdownPreviewMode();
@@ -351,6 +399,14 @@ export function initChromeUI(): void {
       setThemeExtension(capability);
       applyPreviewThemeStyles();
     },
+    setThemeMode(mode) {
+      const currentTheme = (window.config as { theme?: string }).theme ?? 'supermark-light';
+      applyThemePairResult(setThemeModeInPair(currentTheme, mode));
+    },
+    toggleDarkLightTheme() {
+      const currentTheme = (window.config as { theme?: string }).theme ?? 'supermark-light';
+      applyThemePairResult(toggleThemeInPair(currentTheme));
+    },
     setPreviewThemeStyles(styles) {
       setPreviewThemeStyles(styles);
     },
@@ -378,6 +434,9 @@ export function initChromeUI(): void {
     },
     exportHtml() {
       void exportMarkdownHtml();
+    },
+    exportWithPandoc(format: PandocExportFormat) {
+      void exportDocumentWithPandoc(format);
     },
     setDiagramRendering(mode) {
       setDiagramRendering(mode);
