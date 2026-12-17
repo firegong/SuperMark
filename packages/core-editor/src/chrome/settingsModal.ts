@@ -909,7 +909,7 @@ export function createSettingsModal(
         configModule?.setFocusMode?.({ enabled: Boolean(value) });
         break;
       case 'livePreview':
-        window.chromeUI?.setEditorLivePreview(Boolean(value));
+        // Hybridview is controlled from View → Hybridview rather than Settings.
         break;
       case 'lineWrapping':
         configModule?.setLineWrapping?.({ enabled: Boolean(value) });
@@ -1189,9 +1189,6 @@ export function createSettingsModal(
       void updateSetting('invisiblesBehavior', value);
     });
     displaySection.appendChild(invisiblesField);
-    displaySection.appendChild(createToggle('Live Preview in Editor', settings.livePreview, value => {
-      void updateSetting('livePreview', value);
-    }));
 
     const editSection = createSection('Edit Behavior');
     editSection.appendChild(createToggle('Line Wrapping', settings.lineWrapping, value => {

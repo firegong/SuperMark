@@ -15,16 +15,14 @@ use tauri::{
 
 static ZOOM_PERCENT: AtomicI32 = AtomicI32::new(100);
 
-/// Editor view state shown as checkmarks in the View menu (Editor / Split / Markdown View,
-/// Markdown Parser, Sync Preview Scroll). The editor reports it whenever it changes and when a
-/// window gains focus, so the app-wide menu reflects the focused window.
+/// Editor view state shown as checkmarks in the View menu (Edit / Hybridview / Preview /
+/// Splitview, Markdown Parser, Sync Preview Scroll). The editor reports it whenever it changes and
+/// when a window gains focus, so the app-wide menu reflects the focused window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewState {
     pub mode: String,
     pub renderer: String,
     pub sync_scroll: bool,
-    /// Elements rendered inside the editor (tables, math, diagrams…).
-    pub live_preview: bool,
 }
 
 static VIEW_STATE: Mutex<Option<ViewState>> = Mutex::new(None);
@@ -55,7 +53,7 @@ fn parser_available(parser_id: &str, extensions: Option<&ExtensionManager>) -> b
     true
 }
 
-pub const VIEW_MODES: &[&str] = &["editor", "split", "preview"];
+pub const VIEW_MODES: &[&str] = &["editor", "hybrid", "preview", "split"];
 
 pub fn current_view_state() -> ViewState {
     VIEW_STATE
@@ -68,7 +66,6 @@ pub fn current_view_state() -> ViewState {
                 mode: "editor".to_string(),
                 renderer: settings.markdown_renderer,
                 sync_scroll: true,
-                live_preview: settings.live_preview,
             }
         })
 }
@@ -107,7 +104,6 @@ pub fn apply_view_state<R: Runtime>(app: &AppHandle<R>, state: ViewState) {
         set_menu_checked(app, &format!("view.parser.{id}"), state.renderer == *id);
     }
     set_menu_checked(app, "view.preview_sync", state.sync_scroll);
-    set_menu_checked(app, "view.live_preview", state.live_preview);
     if let Ok(mut stored) = VIEW_STATE.lock() {
         *stored = Some(state);
     }
@@ -761,20 +757,25 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
 
     let view_menu = SubmenuBuilder::new(app, "View")
         .item(
-            &CheckMenuItemBuilder::with_id("view.mode.editor", "Editor")
+            &CheckMenuItemBuilder::with_id("view.mode.editor", "Edit")
                 .checked(view_state.mode == "editor")
                 .build(app)?,
         )
         .item(
-            &CheckMenuItemBuilder::with_id("view.mode.split", "Split Preview")
-                .accelerator("CmdOrCtrl+Shift+P")
-                .checked(view_state.mode == "split")
+            &CheckMenuItemBuilder::with_id("view.mode.hybrid", "Hybridview")
+                .checked(view_state.mode == "hybrid")
                 .build(app)?,
         )
         .item(
-            &CheckMenuItemBuilder::with_id("view.mode.preview", "Markdown View")
+            &CheckMenuItemBuilder::with_id("view.mode.preview", "Preview")
                 .accelerator("CmdOrCtrl+Shift+V")
                 .checked(view_state.mode == "preview")
+                .build(app)?,
+        )
+        .item(
+            &CheckMenuItemBuilder::with_id("view.mode.split", "Splitview")
+                .accelerator("CmdOrCtrl+Shift+P")
+                .checked(view_state.mode == "split")
                 .build(app)?,
         )
         .separator()
@@ -785,11 +786,6 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
                 .build(app)?,
         )
         .item(&MenuItemBuilder::with_id("view.preview_copy_html", "Copy Preview HTML").build(app)?)
-        .item(
-            &CheckMenuItemBuilder::with_id("view.live_preview", "Live Preview in Editor")
-                .checked(view_state.live_preview)
-                .build(app)?,
-        )
         .item(
             &CheckMenuItemBuilder::with_id("view.slide_preview", "Slide Preview")
                 .checked(false)
@@ -1169,11 +1165,11 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         "format.def_list" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "term\n: definition" })))),
 
         "view.mode.editor" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("editor")))),
-        "view.mode.split" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("split")))),
+        "view.mode.hybrid" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("hybrid")))),
         "view.mode.preview" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("preview")))),
+        "view.mode.split" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("split")))),
         "view.preview_sync" => Some(WebBridge::format_chrome_call("togglePreviewSyncScroll", None)),
         "view.preview_copy_html" => Some(WebBridge::format_chrome_call("copyPreviewHtml", None)),
-        "view.live_preview" => Some(WebBridge::format_chrome_call("toggleEditorLivePreview", None)),
         "view.slide_preview" => Some("window.chromeUI?.toggleSlidePreview?.();".to_string()),
         "view.toc" | "go.header" => Some(WebBridge::format_chrome_call("toggleToc", None)),
         "view.stats" => Some(WebBridge::format_chrome_call("toggleStatistics", None)),
@@ -1255,8 +1251,6 @@ fn apply_expected_view_state<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         state.renderer = id.to_string();
     } else if menu_id == "view.preview_sync" {
         state.sync_scroll = !state.sync_scroll;
-    } else if menu_id == "view.live_preview" {
-        state.live_preview = !state.live_preview;
     } else if menu_id == "view.theme.light" {
         sync_theme_mode_menu(app, false);
         return;
@@ -2171,7 +2165,7 @@ mod tests {
         }
         assert!(menu_id_to_web_script("view.preview_sync").expect("sync").contains("togglePreviewSyncScroll"));
         assert!(menu_id_to_web_script("view.preview_copy_html").expect("copy").contains("copyPreviewHtml"));
-        assert!(menu_id_to_web_script("view.live_preview").expect("live").contains("toggleEditorLivePreview"));
+        assert!(menu_id_to_web_script("view.live_preview").is_none());
         assert!(menu_id_to_web_script("view.theme.light").expect("view.theme.light").contains("setThemeMode('light')"));
         assert!(menu_id_to_web_script("view.theme.dark").expect("view.theme.dark").contains("setThemeMode('dark')"));
 

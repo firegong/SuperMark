@@ -1,8 +1,8 @@
 # Implementation Roadmap
 
 - **Document ID**: `PLAN-001`
-- **Date**: 2026-11-08 (initial), 2026-11-21 (v2.0), 2026-12-14 (v2.2 Phase 5 & 6), 2026-12-15 (v2.3 v0.5.0 release & v0.6.0/v0.7.0 roadmap), 2026-12-16 (v2.4 Phase 9 implemented)
-- **Status**: v2.4 — Phases 1–4, 6, 8, and 9 completed; Phase 5 implementation items completed except real Windows hardware validation & multi-version live updater test
+- **Date**: 2026-11-08 (initial), 2026-11-21 (v2.0), 2026-12-14 (v2.2 Phase 5 & 6), 2026-12-15 (v2.3 v0.5.0 release & v0.6.0/v0.7.0 roadmap), 2026-12-16 (v2.4 Phase 9 implemented), 2026-12-18 (v2.5 v0.7.0 released, Hybridview mode & Phase 10 roadmap)
+- **Status**: v2.5 — Phases 1–4, 6, 8, and 9 completed (`v0.7.0` released + View menu unified to `Edit` / `Hybridview` / `Preview` / `Splitview`); Phase 5 implementation items completed except real Windows hardware validation & multi-version live updater test; Phase 10 (`v0.8.0` scope) planned
 - **Related Documents**: `REQ-002` Requirements (implementation status), `ARCH-002` Bridge Specification (method status), `DES-004` Writing Productivity, Workspace UX & PKM (`docs/03-design/04-writing-productivity-and-pkm-design.md`), `PERF-001` Large Document Rendering Performance (`docs/04-roadmap/02-large-document-rendering-performance.md`)
 
 Scale: **S** < 1 day · **M** a few days · **L** > 1 week
@@ -22,6 +22,7 @@ Scale: **S** < 1 day · **M** a few days · **L** > 1 week
 | Phase 7 | Later | SuperMark Format Advanced Features, Word Suggestions, Performance Phases 3–4 | Planned (P2) |
 | Phase 8 | `2026-12-15` | Writing Productivity & Workspace UX (Quick Open, Command Palette, Slash/Selection UX, Table Editor, Tabs, Properties Card) | Completed (`v0.6.0` Scope) |
 | Phase 9 | `2026-12-16` | PKM (Backlinks / `#tag` Index, `![[note]]` Embeds), One-Click Pandoc Publishing, Templates & Slides | Completed (`v0.7.0` Scope) |
+| Phase 10 | `v0.8.0` Target | True Hybridview Polish, Visual Graph & Daily Notes, BibTeX Citations, Nested Tags & Link Hygiene | Planned (`v0.8.0` Scope) |
 
 ---
 
@@ -116,9 +117,23 @@ Benchmarked against VS Code, Typora, Notion/MarkText, and Obsidian (`2026-12-15`
 | M9.2 | `[x]` | One-Click Pandoc Export (`DOCX`, `EPUB`, `HWPX`, Standalone HTML) | Typora / Zettlr | M | `pandoc` auto-discovery & staged export runner (`src-tauri/src/pandoc.rs`: `pandoc_status`, `pandoc_export`), frontend diagram rasterization (`diagramMediaToPngBase64`) & callout preprocessing (`chrome/pandocExport.ts`), plus `File > Export` & Command Palette items (`menu/mod.rs`, `commandPalette.ts`). |
 | M9.3 | `[x]` | Document Templates & Presentation Slide Preview | Obsidian / HackMD | M | Workspace/user/built-in `.md` template loader (`src-tauri/src/templates.rs`: `list_templates`, `open_templates_folder`) and template modal (`chrome/templateModal.ts`: `{{date}}`, `{{time}}`, `{{datetime}}`, `{{title}}`, `{{filename}}`, `{{cursor}}`) from `File > New from Template...`; non-destructive `Slide Preview` overlay (`chrome/slidePreview.ts`, `View > Slide Preview`) splitting on `---` or `h1`/`h2` with keyboard/fullscreen navigation. |
 
-### Verification Backlog & Automated Test Baseline (2026-12-16)
+### Phase 10 (`v0.8.0` Target): Hybridview Polish, Graph/Daily PKM, Academic Citations & Workspace Hygiene
 
+Benchmarked against **Typora, Obsidian, Bear, Zettlr, iA Writer, Logseq, and Tangent Notes** (`2026-12-18` survey) — extending SuperMark's new `Hybridview` (`Edit` / `Hybridview` / `Preview` / `Splitview`), Rust knowledge indexer, and Pandoc publishing pipeline without sacrificing fast cold startup.
+
+| ID | Status | Task | Inspired By | Scale | Planned Scope & Touchpoints |
+| --- | :---: | --- | --- | :---: | --- |
+| M10.1 | `[ ]` | True `Hybridview` WYSIWYG Polish (Inline Markers, Embeds & Table Hover Controls) | Typora / Obsidian | M | Hide Markdown syntax markers (`# `, `**`, `*`, `~~`, `` ` ``, `[label](url)`, `>`) on inactive lines while keeping rich inline styling; render `![[note]]` note embeds and local diagrams (PlantUML/D2/Graphviz) alongside existing inline/block images in `liveEditorPreview.ts`; add quick row/column/alignment controls on rendered tables and smooth focus/arrow navigation across widgets. |
+| M10.2 | `[ ]` | Interactive Knowledge Graph View (Local & Workspace) | Obsidian / Deepdwn / Tangent Notes | M | Lightweight zero-dependency Canvas/SVG force-directed graph built on `knowledge.rs` (`workspace_backlinks`, `workspace_tags`), offering **Local Graph** (1–2 hop neighbors of active note) and **Workspace Graph** modes with tag/orphan filters, node search, hover neighborhood highlight, and click-to-open navigation. |
+| M10.3 | `[ ]` | Daily Notes & Periodic Journal Workflow | Obsidian / Logseq / Foam | S–M | One-click / shortcut (`Ctrl+Alt+D`) and Command Palette action to open/create today's note (`YYYY-MM-DD.md` in configurable journal folder) seeded from a chosen `M9.3` template, plus Previous/Next Day navigation and sidebar mini-calendar jump. |
+| M10.4 | `[ ]` | Academic Citations (`@citekey`) & BibTeX / CSL Pipeline | Zettlr / Pandoc | M | Workspace `.bib` / CSL-JSON bibliography parser in Rust, `@` autocomplete popup with author/year/title search, inline citation & auto-bibliography rendering in Preview / SuperMark Format, and automatic `--bibliography` / `--citeproc` arguments in `pandoc_export` (`M9.2`). |
+| M10.5 | `[ ]` | Nested Tags (`#parent/child`), Link Refactoring & Orphan Asset Hygiene | Bear / Obsidian / Typora | M | Hierarchical collapsible tag tree in `chrome/linksPanel.ts` for `#a/b/c` tags + batch tag rename; automatic workspace link update (`[[wikilink]]`, `[...](file.md)`) on file rename/move in `sidebar.ts`; broken link / missing image diagnostics & unreferenced `assets/` cleanup report. |
+| M10.6 | `[ ]` | Sentence-Level Focus Dimming & Side-by-Side Reference Note Split | iA Writer / Obsidian | S–M | Add sentence-granularity dimming option to Focus Mode (alongside existing line/paragraph focus), and allow pinning/opening a *second* read-only reference note (or version/Git diff) beside the active editor independently of `Splitview` preview. |
+
+### Verification Backlog & Automated Test Baseline (2026-12-18)
+
+- [x] **View Mode Unification (`Edit` / `Hybridview` / `Preview` / `Splitview`), Hybrid Table Editing & Image Rendering** — Moved `Live Preview in Editor` out of Settings into `View` menu (`menu/mod.rs`, `markdownPreview.ts`), fixed `liveEditorPreview.ts` boundary detection, click-to-cell unfolding, inline checkbox toggling, frontmatter/unclosed-fence guards, trailing-annotation single-line math, and added standalone/wiki-embed/inline/table-cell image rendering (`ImageWidget` + `resolvePreviewImages`).
 - [x] **Relative image paths in preview (`assets/x.png`, TextBundle assets)** — Resolved via `resolvePreviewImages` (`common/documentPath.ts`) and live asset watcher (`src-tauri/src/document/watcher.rs` + `markdownPreview.ts`).
 - [~] **Printing truncating long documents** — Preview/PDF export renders unclipped flow pages (`pdf.rs`, `@media print`); direct `Ctrl/Cmd+P` while in **Editor-only mode** still hides `#editor` and prints the preview pane rather than an unclipped editor view (verify expected UX).
 - [ ] **Direct manual editing of `settings.json`** — `settings/mod.rs` is not watched by `ExternalFileWatcher`; manual edits to `settings.json` on disk still require an app restart to take effect.
-- **Test baseline**: `packages/core-editor` **74 suites / 924 tests** passing (`yarn build && yarn test`); `src-tauri` **108 tests** passing (`cargo test`, 0 warnings).
+- **Test baseline**: `packages/core-editor` **74 suites / 928 tests** passing (`yarn build && yarn test`); `src-tauri` **108 tests** passing (`cargo test`, 0 warnings).

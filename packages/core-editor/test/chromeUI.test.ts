@@ -1378,28 +1378,60 @@ describe('Native View menu state', () => {
     expect(viewStates(invoke).length).toBe(before + 1);
   });
 
-  test('live preview in the editor is off by default and toggled from the View menu', async () => {
+  test('Hybridview is a View mode (not a Settings toggle) and toggles live preview cleanly', async () => {
     const invoke = jest.fn<Invoke>(async () => undefined);
     (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = { invoke };
-    // An editor with the app's live preview slot (the saved setting is off).
     document.body.innerHTML = '';
     editor.setUp('Intro\n\n| a | b |\n|---|---|\n| 1 | 2 |', livePreviewExtension());
     const view = window.editor;
     view.dispatch({ selection: { anchor: 0 } });
 
-    // Off: the table is plain source.
+    // Edit mode: plain source, no live table widget.
     expect(view.dom.querySelector('.cm-live-table')).toBeNull();
+    expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('editor');
 
-    (window.chromeUI as ChromeUI).toggleEditorLivePreview();
+    // Switch to Hybridview via setMarkdownPreviewMode('hybrid'): no preview pane, live preview active.
+    (window.chromeUI as ChromeUI).setMarkdownPreviewMode('hybrid');
     await tick();
+    expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('hybrid');
+    expect(document.body.classList.contains('markedit-mode-hybrid')).toBe(true);
+    expect(document.body.classList.contains('markedit-mode-split')).toBe(false);
+    expect(document.body.classList.contains('markedit-mode-preview')).toBe(false);
+    expect(document.querySelector('.markedit-markdown-preview-pane')).toBeNull();
     expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
-    expect(viewStates(invoke).at(-1)).toMatchObject({ livePreview: true });
-    expect(invoke).toHaveBeenCalledWith('settings_update', { patch: { livePreview: true } });
+    expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'hybrid', livePreview: true });
+    expect(invoke).not.toHaveBeenCalledWith('settings_update', expect.anything());
+
+    // Switching to Splitview or Preview turns off in-editor live preview widgets.
+    (window.chromeUI as ChromeUI).setMarkdownPreviewMode('split');
+    await tick();
+    expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('split');
+    expect(view.dom.querySelector('.cm-live-table')).toBeNull();
+    expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'split', livePreview: false });
+
+    // toggleEditorLivePreview toggles between Hybridview and Edit without persisting to settings.
+    (window.chromeUI as ChromeUI).toggleEditorLivePreview();
+    await tick();
+    expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('hybrid');
+    expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
 
     (window.chromeUI as ChromeUI).toggleEditorLivePreview();
     await tick();
+    expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('editor');
     expect(view.dom.querySelector('.cm-live-table')).toBeNull();
-    expect(viewStates(invoke).at(-1)).toMatchObject({ livePreview: false });
+    expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'editor', livePreview: false });
+  });
+
+  test('Settings Editor tab does not expose Live Preview in Editor toggle', async () => {
+    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: jest.fn(async () => ({})),
+    };
+    (window.chromeUI as ChromeUI).openSettings('editor');
+    await tick();
+
+    const labels = Array.from(document.querySelectorAll('.markedit-chrome-settings-dialog *'))
+      .map(el => el.textContent.trim());
+    expect(labels.some(text => text === 'Live Preview in Editor')).toBe(false);
   });
 
   test('Copy Preview HTML copies the rendered document in any mode', async () => {
@@ -1693,7 +1725,7 @@ describe('Settings Modal Window Controls', () => {
 });
 
 describe('Live Editor Preview Extension', () => {
-  test('renders checkboxes, math, mermaid, and tables in editor mode', () => {
+  test('renders checkboxes, math, mermaid, and tables in hybrid mode when cursor is elsewhere', () => {
     const doc = [
       '- [ ] task a',
       '',
@@ -1707,6 +1739,8 @@ describe('Live Editor Preview Extension', () => {
       '| a | b |',
       '|---|---|',
       '| 1 | 2 |',
+      '',
+      'After',
     ].join('\n');
 
     const view = new EditorView({
@@ -1727,6 +1761,170 @@ describe('Live Editor Preview Extension', () => {
     expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
 
     view.destroy();
+  });
+
+  test('clicking a rendered table cell unfolds the Markdown table at that cell and re-renders when cursor leaves', () => {
+    const doc = [
+      'Intro',
+      '',
+      '| Name | Value |',
+      '| :--- | :---: |',
+      '| **Alpha** | `42` |',
+      '',
+      'Outro',
+    ].join('\n');
+
+    const view = new EditorView({
+      doc,
+      parent: document.body,
+      extensions: [
+        EditorView.editable.of(true),
+        createLivePreviewExtension(),
+      ],
+    });
+
+    view.dispatch({ selection: { anchor: 0 } });
+    view.requestMeasure();
+
+    const table = view.dom.querySelector('.cm-live-table');
+    expect(table).not.toBeNull();
+    expect(table?.querySelector('strong')?.textContent).toBe('Alpha');
+    expect(table?.querySelector('code')?.textContent).toBe('42');
+
+    // Click the second cell (`42`) in the body row.
+    const bodyCells = table?.querySelectorAll('tbody td') ?? [];
+    expect(bodyCells.length).toBe(2);
+    bodyCells[1].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    view.requestMeasure();
+
+    // Table unfolds for editing and cursor lands in the clicked cell (`42`).
+    expect(view.dom.querySelector('.cm-live-table')).toBeNull();
+    const cursorPos = view.state.selection.main.anchor;
+    const activeLine = view.state.doc.lineAt(cursorPos);
+    expect(activeLine.text).toBe('| **Alpha** | `42` |');
+    expect(activeLine.text.slice(cursorPos - activeLine.from)).toMatch(/^`42`/);
+
+    // Moving cursor to start or end boundary of the table keeps it editable.
+    const headerLine = view.state.doc.line(3);
+    view.dispatch({ selection: { anchor: headerLine.from } });
+    view.requestMeasure();
+    expect(view.dom.querySelector('.cm-live-table')).toBeNull();
+
+    view.dispatch({ selection: { anchor: activeLine.to } });
+    view.requestMeasure();
+    expect(view.dom.querySelector('.cm-live-table')).toBeNull();
+
+    // Moving cursor back outside re-renders the table.
+    view.dispatch({ selection: { anchor: doc.length } });
+    view.requestMeasure();
+    expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
+
+    view.destroy();
+  });
+
+  test('checkbox toggles inline, and frontmatter / unclosed blocks / trailing math text do not break rendering', () => {
+    const doc = [
+      '---',
+      'title: Note',
+      '---',
+      '',
+      '- [ ] todo item',
+      '',
+      '$$res t[\\mu s] = \\frac{8}{f[MHz]}$$ (8.1)',
+      '',
+      '```mermaid',
+      'graph TD',
+      'A --> B',
+    ].join('\n');
+
+    const view = new EditorView({
+      doc,
+      parent: document.body,
+      extensions: [
+        EditorView.editable.of(true),
+        createLivePreviewExtension(),
+      ],
+    });
+
+    view.dispatch({ selection: { anchor: doc.indexOf('title:') } });
+    view.requestMeasure();
+
+    // YAML frontmatter `---` must not turn into <hr>.
+    expect(view.dom.querySelector('.cm-live-hr')).toBeNull();
+
+    // Unclosed mermaid fence stays editable source instead of swallowing lines.
+    expect(view.dom.querySelector('.cm-live-mermaid')).toBeNull();
+
+    // Task checkbox toggles cleanly without unfolding into `[ ]`.
+    const checkbox = view.dom.querySelector<HTMLInputElement>('.cm-live-checkbox');
+    expect(checkbox).not.toBeNull();
+    if (checkbox !== null) {
+      checkbox.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+      checkbox.checked = true;
+      checkbox.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    expect(view.state.doc.toString()).toContain('- [x] todo item');
+
+    // Inline math widget renders for `$$...$$ (8.1)` without eating trailing lines.
+    expect(view.dom.querySelector('.cm-live-math')).not.toBeNull();
+
+    view.destroy();
+  });
+
+  test('renders standalone, wiki-embed, and inline images in hybrid mode and unfolds on click', () => {
+    setDocumentPath('/Users/alice/Notes/doc.md');
+    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      convertFileSrc: (p: string) => `asset://localhost/${encodeURIComponent(p)}`,
+      invoke: jest.fn(async () => undefined),
+    };
+
+    const doc = [
+      'Intro',
+      '',
+      '![Architecture](assets/flow.png "System Flow"){width=360} [#fig:flow]',
+      '',
+      '![[diagram.webp|240]]',
+      '',
+      'Inline ![icon](assets/icon.png) and unsafe ![bad](javascript:alert(1)) text',
+    ].join('\n');
+
+    const view = new EditorView({
+      doc,
+      parent: document.body,
+      extensions: [
+        EditorView.editable.of(true),
+        createLivePreviewExtension(),
+      ],
+    });
+
+    view.dispatch({ selection: { anchor: 0 } });
+    view.requestMeasure();
+
+    const wraps = Array.from(view.dom.querySelectorAll('.cm-live-image-wrap'));
+    expect(wraps.length).toBe(3);
+
+    const standaloneImg = wraps[0].querySelector('img');
+    expect(standaloneImg?.getAttribute('src')).toContain('asset://localhost/');
+    expect(standaloneImg?.getAttribute('data-sm-asset-path')).toBe('/Users/alice/Notes/assets/flow.png');
+    expect(standaloneImg?.style.width).toBe('360px');
+    expect(wraps[0].querySelector('.cm-live-image-caption')?.textContent).toBe('System Flow');
+
+    const wikiImg = wraps[1].querySelector('img');
+    expect(wikiImg?.getAttribute('data-sm-asset-path')).toBe('/Users/alice/Notes/diagram.webp');
+    expect(wikiImg?.style.width).toBe('240px');
+
+    expect(wraps[2].classList.contains('is-inline')).toBe(true);
+
+    // Clicking the standalone rendered image unfolds it for editing.
+    wraps[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    view.requestMeasure();
+    expect(view.dom.querySelectorAll('.cm-live-image-wrap').length).toBe(2);
+    const activeLine = view.state.doc.lineAt(view.state.selection.main.anchor);
+    expect(activeLine.text).toContain('![Architecture](assets/flow.png');
+
+    view.destroy();
+    setDocumentPath(null);
+    delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   });
 });
 

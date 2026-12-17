@@ -12,7 +12,7 @@ import {
   type ImageExportModalController,
   type ImagePrepareResult,
 } from './imageExportModal';
-import { isEditorLivePreview } from './liveEditorPreview';
+import { isEditorLivePreview, setEditorLivePreview } from './liveEditorPreview';
 import {
   buildAnchors,
   lineToOffset,
@@ -55,7 +55,11 @@ import {
   type PreviewHost,
 } from '../modules/markdown-renderer';
 
-export type MarkdownPreviewMode = 'editor' | 'split' | 'preview';
+export type MarkdownPreviewMode = 'editor' | 'hybrid' | 'preview' | 'split';
+
+function hasPreviewPane(mode: MarkdownPreviewMode): boolean {
+  return mode === 'split' || mode === 'preview';
+}
 
 const previewState: {
   mode: MarkdownPreviewMode;
@@ -98,7 +102,7 @@ function hidePreviewContextMenu(): void {
 
 function selectedPreviewCopySource(doc: Document): PreviewCopySource | null {
   const body = previewState.body;
-  if (body === null || previewState.mode === 'editor') {
+  if (body === null || !hasPreviewPane(previewState.mode)) {
     return null;
   }
   const frame = previewFrame(body);
@@ -527,7 +531,7 @@ function renderPreviewContent(
 onDocumentPathChange(() => {
   previewState.lastContent = '';
   resetPreviewDomCache(previewState.body);
-  if (previewState.mode !== 'editor') {
+  if (hasPreviewPane(previewState.mode)) {
     updateContent(true);
   }
 });
@@ -537,7 +541,7 @@ let diagramHydrateTimer: ReturnType<typeof setTimeout> | null = null;
 
 function updateContent(force = false): void {
   const body = previewState.body;
-  if (body === null || previewState.mode === 'editor') {
+  if (body === null || !hasPreviewPane(previewState.mode)) {
     return;
   }
 
@@ -1301,7 +1305,7 @@ function createTextMatchRange(block: HTMLElement, queryText: string, ratio: numb
  * `[from, to]` is brought into view in both Split Preview and Markdown View modes.
  */
 export function revealSearchMatchInPreview(from: number, _to: number, matchedText: string): void {
-  if (previewState.body === null || previewState.mode === 'editor') {
+  if (previewState.body === null || !hasPreviewPane(previewState.mode)) {
     return;
   }
   const editor = getEditorView();
@@ -1547,7 +1551,7 @@ export function isSlidePreviewActive(): boolean {
 export function setSlidePreviewActive(enabled: boolean): void {
   slidePreviewEnabled = enabled;
   if (enabled) {
-    if (previewState.mode === 'editor') {
+    if (!hasPreviewPane(previewState.mode)) {
       setMarkdownPreviewMode('preview');
     } else {
       syncSlideDeck(previewState.body);
@@ -1655,10 +1659,13 @@ function applyLayout(): void {
   const body = document.body;
   const editor = getEditorContainer();
 
-  body.classList.remove('markedit-mode-split', 'markedit-mode-preview');
+  body.classList.remove('markedit-mode-hybrid', 'markedit-mode-split', 'markedit-mode-preview');
   removeResizer();
 
-  if (previewState.mode === 'editor') {
+  if (!hasPreviewPane(previewState.mode)) {
+    if (previewState.mode === 'hybrid') {
+      body.classList.add('markedit-mode-hybrid');
+    }
     if (editor !== null) {
       editor.style.width = '';
       editor.style.display = '';
@@ -1704,7 +1711,7 @@ function applyLayout(): void {
 }
 
 function handleEditorInputForPreview(): void {
-  if (previewState.mode === 'editor') {
+  if (!hasPreviewPane(previewState.mode)) {
     return;
   }
   noteEditorEdits();
@@ -1712,7 +1719,7 @@ function handleEditorInputForPreview(): void {
 }
 
 function handleWindowFocusForPreview(): void {
-  if (previewState.mode === 'editor') {
+  if (!hasPreviewPane(previewState.mode)) {
     return;
   }
   updateContent(true);
@@ -1742,7 +1749,7 @@ function startLiveSync(): void {
   // events are swallowed by CodeMirror or the IME.
   let lastDoc = getEditorView()?.state.doc ?? null;
   const tick = () => {
-    if (previewState.mode === 'editor') {
+    if (!hasPreviewPane(previewState.mode)) {
       liveSyncRaf = null;
       return;
     }
@@ -1758,7 +1765,7 @@ function startLiveSync(): void {
 
   if (mutationObserver === null) {
     mutationObserver = new MutationObserver(() => {
-      if (previewState.mode !== 'editor') {
+      if (hasPreviewPane(previewState.mode)) {
         noteEditorEdits();
         updateContent();
       }
@@ -1826,7 +1833,7 @@ function setupExternalAssetRefresh(): void {
     if (!previewShowsAsset(path)) {
       return;
     }
-    if (previewState.mode === 'editor') {
+    if (!hasPreviewPane(previewState.mode)) {
       // Hidden preview: let the next switch render it with the new bytes.
       bumpPreviewAssetVersion();
       resetPreviewDomCache(previewState.body);
@@ -1887,7 +1894,7 @@ function setupGlobalListeners(): void {
   document.addEventListener('selectionchange', handleSelectionChange);
 
   window.addEventListener('markedit-editor-reset', () => {
-    if (previewState.mode !== 'editor') {
+    if (hasPreviewPane(previewState.mode)) {
       stopLiveSync();
       startLiveSync();
     }
@@ -1925,8 +1932,9 @@ export function setMarkdownPreviewMode(mode: MarkdownPreviewMode): void {
   }
 
   previewState.mode = mode;
+  setEditorLivePreview(mode === 'hybrid');
 
-  if (mode === 'editor') {
+  if (!hasPreviewPane(mode)) {
     stopLiveSync();
     if (slidePreviewEnabled) {
       setSlidePreviewActive(false);
@@ -1941,7 +1949,7 @@ export function setMarkdownPreviewMode(mode: MarkdownPreviewMode): void {
   publishViewState();
 }
 
-export function toggleMarkdownPreview(preferredMode?: 'split' | 'preview'): void {
+export function toggleMarkdownPreview(preferredMode?: 'hybrid' | 'split' | 'preview'): void {
   const current = previewState.mode;
 
   if (current === 'editor') {
@@ -2016,7 +2024,7 @@ export function togglePreviewSyncScroll(): void {
 /** View → Copy Preview HTML: the rendered HTML of the document, in any view mode. */
 export async function copyPreviewHtml(): Promise<void> {
   const framed = previewState.body !== null && previewFrame(previewState.body) !== null;
-  const html = previewState.mode !== 'editor' && previewState.body !== null && !framed
+  const html = hasPreviewPane(previewState.mode) && previewState.body !== null && !framed
     ? previewState.body.innerHTML
     : await renderMarkdownAsync(getEditorText());
   try {
@@ -2480,7 +2488,7 @@ async function reportViewState(): Promise<void> {
       mode: previewState.mode,
       renderer: getActiveMarkdownRenderer().id,
       syncScroll: previewState.syncScroll,
-      livePreview: isEditorLivePreview(),
+      livePreview: previewState.mode === 'hybrid' || isEditorLivePreview(),
     });
   } catch (error) {
     console.error('Failed to report view state:', error);

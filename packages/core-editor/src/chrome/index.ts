@@ -43,20 +43,12 @@ import {
   exportMarkdownHtml,
   MarkdownPreviewMode,
 } from './markdownPreview';
-import { isEditorLivePreview, setEditorLivePreview } from './liveEditorPreview';
 import { setThemeExtension } from './themeExtensions';
 import { setThemeModeInPair, toggleThemeInPair, type ThemePair } from './themePairs';
 import { applyPreviewThemeStyles, initPreviewThemeStyles, setPreviewThemeStyles } from './previewThemeStyles';
 import { setUserCodeLanguages } from '../modules/markdown-renderer/plugins/syntaxHighlight';
 import { userCodeLanguages } from '../api/methods';
 
-async function saveLivePreview(enabled: boolean): Promise<void> {
-  try {
-    await window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { livePreview: enabled } });
-  } catch (error) {
-    console.error('Failed to save the live preview setting:', error);
-  }
-}
 import type { MarkdownRendererEngine, DiagramPlugin, MathPlugin } from '../modules/markdown-renderer';
 import {
   registerDiagramPlugin,
@@ -346,7 +338,7 @@ export function initChromeUI(): void {
       modal.focus();
     },
     toggleMarkdownPreview(preferredMode) {
-      toggleMarkdownPreview(preferredMode as 'split' | 'preview' | undefined);
+      toggleMarkdownPreview(preferredMode as 'hybrid' | 'split' | 'preview' | undefined);
     },
     setMarkdownPreviewMode(mode) {
       setMarkdownPreviewMode(mode as MarkdownPreviewMode);
@@ -390,8 +382,10 @@ export function initChromeUI(): void {
       togglePreviewSyncScroll();
     },
     setEditorLivePreview(enabled) {
-      if (setEditorLivePreview(enabled)) {
-        publishViewState();
+      if (enabled) {
+        setMarkdownPreviewMode('hybrid');
+      } else if (getMarkdownPreviewMode() === 'hybrid') {
+        setMarkdownPreviewMode('editor');
       }
     },
     setThemeExtension(capability) {
@@ -414,11 +408,7 @@ export function initChromeUI(): void {
       setSupermarkCaptionGuidelines(enabled);
     },
     toggleEditorLivePreview() {
-      const enabled = !isEditorLivePreview();
-      setEditorLivePreview(enabled);
-      publishViewState();
-      // Saved, and applied to the other windows by the settings live sync.
-      void saveLivePreview(enabled);
+      toggleMarkdownPreview('hybrid');
     },
     copyPreviewHtml() {
       void copyPreviewHtml();
