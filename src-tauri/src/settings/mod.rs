@@ -344,7 +344,7 @@ impl UserSettings {
             read_only_mode: false,
             typewriter_mode: self.typewriter_mode,
             focus_mode: self.focus_mode,
-            live_preview: self.live_preview,
+            live_preview: false,
             theme_extension: self.theme_extension.clone(),
             line_wrapping: self.line_wrapping,
             line_height: self.line_height,
@@ -754,7 +754,6 @@ impl SettingsManager {
             .unwrap_or_else(|_| "\"\"".to_string());
         let renderer_json = serde_json::to_string(&settings.markdown_renderer)
             .unwrap_or_else(|_| "\"extended\"".to_string());
-        let live_preview = settings.live_preview;
         let theme_extension_json =
             serde_json::to_string(&settings.theme_extension).unwrap_or_else(|_| "\"\"".to_string());
         let preview_theme_styles_json = serde_json::to_string(&settings.preview_theme_styles)
@@ -803,7 +802,6 @@ impl SettingsManager {
   window.chromeUI?.setDiagramRendering?.({diagram_rendering_json});
   window.chromeUI?.setDiagramServer?.({diagram_server_json});
   window.chromeUI?.setMarkdownRenderer?.({renderer_json});
-  window.chromeUI?.setEditorLivePreview?.({live_preview});
   window.chromeUI?.setThemeExtension?.({theme_extension_json});
   window.chromeUI?.setPreviewThemeStyles?.({preview_theme_styles_json});
   window.chromeUI?.setSupermarkCaptionGuidelines?.({supermark_caption_guidelines});

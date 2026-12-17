@@ -81,9 +81,9 @@ declare global {
     openSettings(initialTab?: 'editor' | 'preview' | 'assistant' | 'general' | 'window'): void;
     openVersionHistory(): void;
     openTemplatesModal(): void;
-    toggleMarkdownPreview(preferredMode?: 'split' | 'preview'): void;
-    setMarkdownPreviewMode(mode: 'editor' | 'split' | 'preview'): void;
-    getMarkdownPreviewMode(): 'editor' | 'split' | 'preview';
+    toggleMarkdownPreview(preferredMode?: 'hybrid' | 'split' | 'preview'): void;
+    setMarkdownPreviewMode(mode: 'editor' | 'hybrid' | 'preview' | 'split'): void;
+    getMarkdownPreviewMode(): 'editor' | 'hybrid' | 'preview' | 'split';
     toggleSlidePreview(): void;
     setMarkdownStandard(standard: string): void;
     getMarkdownStandard(): string;

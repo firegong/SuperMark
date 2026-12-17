@@ -2780,12 +2780,29 @@ li.markedit-preview-task-item > p {
   margin: 6px 0;
   border: none;
   border-top: 1px solid var(--chrome-border);
+  cursor: pointer;
 }
 
 .cm-live-math {
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
+  cursor: text;
+}
+
+.cm-live-math-block {
+  display: flex;
+  justify-content: center;
+  margin: 6px 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  overflow-x: auto;
+  cursor: pointer;
+}
+
+.cm-live-math-block:hover {
+  outline: 1px solid var(--chrome-accent);
+  outline-offset: 1px;
 }
 
 .cm-live-mermaid {
@@ -2795,6 +2812,11 @@ li.markedit-preview-task-item > p {
   border-radius: 6px;
   background: var(--chrome-bg-solid);
   overflow: auto;
+  cursor: pointer;
+}
+
+.cm-live-mermaid:hover {
+  border-color: var(--chrome-accent);
 }
 
 .cm-live-mermaid svg {
@@ -2802,20 +2824,95 @@ li.markedit-preview-task-item > p {
   height: auto;
 }
 
+.cm-live-table-wrap {
+  margin: 6px 0;
+  overflow-x: auto;
+  cursor: text;
+}
+
+.cm-live-table-wrap:hover .cm-live-table {
+  outline: 1px solid var(--chrome-accent);
+  outline-offset: 2px;
+}
+
 .cm-live-table {
-  margin: 4px 0;
+  margin: 2px 0;
   border-collapse: collapse;
   font-size: 0.92em;
+  color: inherit;
 }
 
 .cm-live-table th,
 .cm-live-table td {
-  padding: 3px 8px;
+  padding: 4px 10px;
   border: 1px solid var(--chrome-border);
 }
 
 .cm-live-table th {
   background: var(--chrome-active);
+}
+
+.cm-live-table code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--chrome-active);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+
+.cm-live-table-img {
+  max-width: 240px;
+  max-height: 160px;
+  vertical-align: middle;
+  border-radius: 4px;
+}
+
+.cm-live-image-wrap {
+  display: inline-block;
+  margin: 6px 0;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.cm-live-image-wrap img {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  border-radius: 6px;
+  border: 1px solid var(--chrome-border);
+}
+
+.cm-live-image-wrap:hover img {
+  outline: 1px solid var(--chrome-accent);
+  outline-offset: 2px;
+}
+
+.cm-live-image-wrap.is-inline {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 2px;
+  vertical-align: middle;
+}
+
+.cm-live-image-wrap.is-inline img {
+  max-height: 1.8em;
+  border-radius: 3px;
+}
+
+.cm-live-image-caption {
+  margin-top: 4px;
+  font-size: 0.85em;
+  opacity: 0.78;
+  text-align: center;
+}
+
+.cm-live-image-fallback {
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px dashed var(--chrome-border);
+  border-radius: 4px;
+  font-size: 0.85em;
+  opacity: 0.78;
 }
 
 .cm-live-callout {

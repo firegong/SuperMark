@@ -388,7 +388,6 @@ async fn view_state_changed(
     mode: String,
     renderer: String,
     sync_scroll: bool,
-    live_preview: Option<bool>,
 ) -> Result<(), String> {
     let others_focused = window
         .app_handle()
@@ -402,7 +401,6 @@ async fn view_state_changed(
                 mode,
                 renderer,
                 sync_scroll,
-                live_preview: live_preview.unwrap_or(false),
             },
         );
     }
