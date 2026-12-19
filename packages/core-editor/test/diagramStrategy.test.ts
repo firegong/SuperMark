@@ -253,4 +253,39 @@ describe('diagram rendering strategy (local tools / server)', () => {
     expect(elements[1].classList.contains('is-rendered')).toBe(true);
     expect(invoke).toHaveBeenCalledTimes(2);
   });
+
+  test('format: png requests local PNG rendering and server /png/ URLs (M7.3)', async () => {
+    const pngDataUrl = 'data:image/png;base64,iVBORw0KGgo=';
+    const invoke = jest.fn<Invoke>(async () => pngDataUrl);
+    mockTauri(invoke);
+
+    const html = renderDiagramWithPlugin(
+      'plantuml',
+      '@startuml\nA -> B\n@enduml',
+      new Map([['format', 'png']]),
+    ) ?? '';
+    expect(html).toContain('data-diagram-format="png"');
+    document.body.innerHTML = html;
+    await hydrateDiagrams(document.body);
+
+    expect(invoke).toHaveBeenCalledWith('diagram_render_local', {
+      lang: 'plantuml',
+      source: '@startuml\nA -> B\n@enduml',
+      format: 'png',
+    });
+    const image = document.body.querySelector('img.markedit-diagram-image') as HTMLImageElement;
+    expect(image.getAttribute('src')).toBe(pngDataUrl);
+
+    clearDiagramCache();
+    setDiagramRendering('server');
+    const serverHtml = renderDiagramWithPlugin(
+      'd2',
+      'a -> b',
+      new Map([['format', 'png']]),
+    ) ?? '';
+    document.body.innerHTML = serverHtml;
+    await hydrateDiagrams(document.body);
+    const serverImage = document.body.querySelector('img.markedit-diagram-image') as HTMLImageElement;
+    expect(serverImage.getAttribute('src')).toMatch(/^https:\/\/kroki\.example\/d2\/png\//);
+  });
 });

@@ -15,8 +15,8 @@ use tauri::{
 
 static ZOOM_PERCENT: AtomicI32 = AtomicI32::new(100);
 
-/// Editor view state shown as checkmarks in the View menu (Edit / Hybridview / Preview /
-/// Splitview, Markdown Parser, Sync Preview Scroll). The editor reports it whenever it changes and
+/// Editor view state shown as checkmarks in the View menu (Edit / Hybrid View / Preview /
+/// Split View, Markdown Parser, Sync Preview Scroll). The editor reports it whenever it changes and
 /// when a window gains focus, so the app-wide menu reflects the focused window.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewState {
@@ -363,6 +363,10 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         )
         .item(
             &MenuItemBuilder::with_id("file.new_from_template", "New from Template...")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("file.daily_note", "Open Today's Daily Note")
                 .build(app)?,
         )
         .item(
@@ -762,7 +766,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
                 .build(app)?,
         )
         .item(
-            &CheckMenuItemBuilder::with_id("view.mode.hybrid", "Hybridview")
+            &CheckMenuItemBuilder::with_id("view.mode.hybrid", "Hybrid View")
                 .checked(view_state.mode == "hybrid")
                 .build(app)?,
         )
@@ -773,7 +777,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
                 .build(app)?,
         )
         .item(
-            &CheckMenuItemBuilder::with_id("view.mode.split", "Splitview")
+            &CheckMenuItemBuilder::with_id("view.mode.split", "Split View")
                 .accelerator("CmdOrCtrl+Shift+P")
                 .checked(view_state.mode == "split")
                 .build(app)?,
@@ -794,6 +798,9 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .separator()
         .item(&MenuItemBuilder::with_id("view.toc", "Table of Contents").build(app)?)
         .item(&MenuItemBuilder::with_id("view.stats", "Document Statistics").build(app)?)
+        .item(&MenuItemBuilder::with_id("view.knowledge_graph", "Knowledge Graph...").build(app)?)
+        .item(&MenuItemBuilder::with_id("view.reference_pane", "Toggle Reference Note Pane").build(app)?)
+        .item(&MenuItemBuilder::with_id("view.diagnostics", "Workspace Link & Asset Check...").build(app)?)
         .separator()
         .item(&CheckMenuItemBuilder::with_id("view.line_numbers", "Toggle Line Numbers").checked(crate::settings::SettingsManager::new().load_user_settings().show_line_numbers).build(app)?)
         .item(&CheckMenuItemBuilder::with_id("view.active_line", "Toggle Active Line Indicator").checked(crate::settings::SettingsManager::new().load_user_settings().show_active_line_indicator).build(app)?)
@@ -959,6 +966,7 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         // The preview pane scrolls inside the window, so native print would capture only the
         // visible part. The frontend lays the whole document out before exporting.
         "file.new_from_template" => Some("window.chromeUI?.openTemplatesModal?.();".to_string()),
+        "file.daily_note" => Some("window.chromeUI?.openDailyNote?.();".to_string()),
         "file.exportPdf" => Some("window.chromeUI?.exportPdf?.();".to_string()),
         "file.exportPng" => Some("window.chromeUI?.exportPng?.();".to_string()),
         "file.exportJpg" => Some("window.chromeUI?.exportJpg?.();".to_string()),
@@ -1173,6 +1181,9 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         "view.slide_preview" => Some("window.chromeUI?.toggleSlidePreview?.();".to_string()),
         "view.toc" | "go.header" => Some(WebBridge::format_chrome_call("toggleToc", None)),
         "view.stats" => Some(WebBridge::format_chrome_call("toggleStatistics", None)),
+        "view.knowledge_graph" => Some("window.chromeUI?.openGraphModal?.();".to_string()),
+        "view.reference_pane" => Some("window.chromeUI?.toggleReferencePane?.();".to_string()),
+        "view.diagnostics" => Some("window.chromeUI?.openDiagnosticsModal?.();".to_string()),
         "view.line_numbers" => Some(
             "window.config.showLineNumbers = !window.config.showLineNumbers; window.webModules?.config?.setShowLineNumbers?.({ enabled: window.config.showLineNumbers }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { showLineNumbers: window.config.showLineNumbers } });"
                 .to_string(),
@@ -1379,6 +1390,9 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         let mgr = crate::settings::SettingsManager::new();
         let mut settings = mgr.load_user_settings();
         settings.autosave = !settings.autosave;
+        if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+            watcher.ignore(mgr.settings_file_path());
+        }
         let _ = mgr.save_user_settings(&settings);
         // Update checkmark
         if let Some(item) = app.menu().and_then(|m| m.get("file.autosave")) {

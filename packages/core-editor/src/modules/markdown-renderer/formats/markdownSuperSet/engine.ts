@@ -1,4 +1,5 @@
 import { escapeHtml } from '../../utils';
+import { getCitation, type CitationEntry } from '../../../completion/citationCompletion';
 import { imageExtensions, wikiHref } from './inline';
 import { renderMathWithPlugin } from '../../plugins/registry';
 import { registerBuiltinRendererPlugins } from '../../plugins/builtin';
@@ -473,6 +474,33 @@ function renderMetadata(entries: { key: string; value: string }[]): string {
   return `<div class="markedit-preview-frontmatter"><table>${rows}</table></div>`;
 }
 
+function renderBibliography(context: SuperContext): string {
+  if (context.citationOrder.length === 0) {
+    return '';
+  }
+
+  const items = context.citationOrder
+    .map(key => {
+      const entry = context.citationsMap.get(key) ?? getCitation(key);
+      if (entry === undefined) {
+        return '';
+      }
+      const safeKey = escapeHtml(key);
+      const authors = entry.authors !== '' ? `${escapeHtml(entry.authors)}. ` : '';
+      const year = entry.year !== '' ? `(${escapeHtml(entry.year)}). ` : '';
+      const title = entry.title !== '' ? `${escapeHtml(entry.title)}. ` : '';
+      const venue = entry.venue !== '' ? `<em>${escapeHtml(entry.venue)}</em>.` : '';
+      return `<li id="bib-${safeKey}">${authors}${year}${title}${venue}</li>`;
+    })
+    .filter(Boolean)
+    .join('');
+
+  if (items === '') {
+    return '';
+  }
+  return `<section class="markedit-preview-bibliography msm-bibliography"><hr><h2>References</h2><ol class="msm-bibliography-list">${items}</ol></section>`;
+}
+
 function renderFootnotes(context: SuperContext): string {
   if (context.footnoteOrder.length === 0) {
     return '';
@@ -638,6 +666,11 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
       ...options,
     };
 
+    const citationsMap = new Map<string, CitationEntry>();
+    for (const entry of merged.citations ?? []) {
+      citationsMap.set(entry.key, entry);
+    }
+
     return {
       options: merged,
       crossRefLabels: { ...defaultCrossRefLabels, ...merged.crossRefLabels },
@@ -646,6 +679,8 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
       references: new Map(),
       footnoteDefinitions: new Map(),
       footnoteOrder: [],
+      citationOrder: [],
+      citationsMap,
       headings: [],
       labels: new Map(),
       duplicateLabels: new Set(),
@@ -675,7 +710,8 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
     const header = context.options.enableFrontmatter === false ? '' : renderMetadata(metadata.entries);
     const body = renderBlocks(lines, context);
     const footnotes = renderFootnotes(context);
-    return resolvePlaceholders(header + body + footnotes, context);
+    const bibliography = renderBibliography(context);
+    return resolvePlaceholders(header + body + footnotes + bibliography, context);
   }
 
   renderInline(markdown: string, options?: MarkdownRenderOptions & SuperMarkdownOptions): string {

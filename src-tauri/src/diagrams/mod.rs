@@ -706,15 +706,41 @@ fn extract_svg(output: &[u8]) -> Result<String, LocalRenderError> {
     }
 }
 
-/// Arguments that make each tool read the diagram from stdin and write SVG to stdout.
+/// Arguments that make each tool read the diagram from stdin and write SVG (or PNG) to stdout.
 pub fn tool_arguments(tool: &str) -> Option<Vec<String>> {
+    tool_arguments_for_format(tool, "svg")
+}
+
+/// Command-line flags for the requested output format (`"svg"` or `"png"`).
+pub fn tool_arguments_for_format(tool: &str, format: &str) -> Option<Vec<String>> {
+    let is_png = format.eq_ignore_ascii_case("png");
     match tool {
-        "plantuml" => Some(vec!["-tsvg".into(), "-pipe".into(), "-charset".into(), "UTF-8".into()]),
+        "plantuml" => Some(vec![
+            if is_png { "-tpng".into() } else { "-tsvg".into() },
+            "-pipe".into(),
+            "-charset".into(),
+            "UTF-8".into(),
+        ]),
         "d2" => Some(vec!["-".into(), "-".into()]),
         // Graphviz reads the graph from stdin when no file is given.
-        "graphviz" => Some(vec!["-Tsvg".into()]),
+        "graphviz" => Some(vec![if is_png { "-Tpng".into() } else { "-Tsvg".into() }]),
         _ => None,
     }
+}
+
+fn extract_png_data_url(bytes: &[u8]) -> Result<String, LocalRenderError> {
+    const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+    if bytes.starts_with(PNG_SIGNATURE) {
+        use base64::Engine as _;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+        return Ok(format!("data:image/png;base64,{encoded}"));
+    }
+    Err(LocalRenderError::Failed(
+        String::from_utf8_lossy(bytes)
+            .chars()
+            .take(500)
+            .collect(),
+    ))
 }
 
 /// Maps a fenced-code language to the local tool that renders it.
@@ -986,6 +1012,7 @@ struct RenderCacheKey {
     tool: String,
     command_spec: String,
     java_home: String,
+    output_format: String,
     source: String,
 }
 
@@ -1021,13 +1048,29 @@ pub fn render_local_with_java(
     command_for: impl Fn(&str) -> String,
     java_home: &str,
 ) -> Result<String, LocalRenderError> {
+    render_local_with_java_and_format(lang, source, "svg", command_for, java_home)
+}
+
+/// Renders `source` with the local tool for `lang` in the requested format (`"svg"` or `"png"`).
+pub fn render_local_with_java_and_format(
+    lang: &str,
+    source: &str,
+    format: &str,
+    command_for: impl Fn(&str) -> String,
+    java_home: &str,
+) -> Result<String, LocalRenderError> {
     let tool = tool_for_language(lang)
         .ok_or_else(|| LocalRenderError::NotInstalled(format!("no local renderer for '{lang}'")))?;
+    let wants_png = format.eq_ignore_ascii_case("png");
+    let native_png = wants_png && matches!(tool, "plantuml" | "graphviz");
+    let effective_format = if native_png { "png" } else { "svg" };
+
     let command_spec = command_for(tool);
     let cache_key = RenderCacheKey {
         tool: tool.to_string(),
         command_spec: command_spec.clone(),
         java_home: java_home.trim().to_string(),
+        output_format: effective_format.to_string(),
         source: source.to_string(),
     };
     if let Some(cached) = render_cache_get(&cache_key) {
@@ -1035,24 +1078,28 @@ pub fn render_local_with_java(
     }
 
     let (program, leading_args, env) = resolve_command_with_java(&command_spec, java_home)?;
-    let svg = if tool == "plantuml" {
+    let rendered = if tool == "plantuml" && !native_png {
         if let Some(result) = render_plantuml_via_worker(&program, &leading_args, &env, source) {
             result?
         } else {
             let mut args = leading_args;
-            args.extend(tool_arguments(tool).unwrap_or_default());
+            args.extend(tool_arguments_for_format(tool, effective_format).unwrap_or_default());
             let output = run_process_with_env(&program, &args, source.as_bytes(), &env, RENDER_TIMEOUT)?;
             extract_svg(&output.stdout)?
         }
     } else {
         let mut args = leading_args;
-        args.extend(tool_arguments(tool).unwrap_or_default());
+        args.extend(tool_arguments_for_format(tool, effective_format).unwrap_or_default());
         let output = run_process_with_env(&program, &args, source.as_bytes(), &env, RENDER_TIMEOUT)?;
-        extract_svg(&output.stdout)?
+        if native_png {
+            extract_png_data_url(&output.stdout)?
+        } else {
+            extract_svg(&output.stdout)?
+        }
     };
 
-    render_cache_put(cache_key, &svg);
-    Ok(svg)
+    render_cache_put(cache_key, &rendered);
+    Ok(rendered)
 }
 
 /// Reports whether each local tool can be found and which version it is.
@@ -1325,5 +1372,21 @@ mod tests {
         assert_eq!(svg2_cached, "<svg>ok</svg>");
         let spawns = fs::read_to_string(&counter_file).expect("read spawns").lines().count();
         assert_eq!(spawns, 1, "expected 1 persistent process spawn, got {spawns}");
+    }
+
+    #[test]
+    fn tool_arguments_support_png_for_plantuml_and_graphviz() {
+        assert_eq!(
+            tool_arguments_for_format("plantuml", "png"),
+            Some(vec!["-tpng".into(), "-pipe".into(), "-charset".into(), "UTF-8".into()])
+        );
+        assert_eq!(
+            tool_arguments_for_format("graphviz", "png"),
+            Some(vec!["-Tpng".into()])
+        );
+        let err = extract_png_data_url(b"not-a-png").expect_err("invalid png");
+        assert!(matches!(err, LocalRenderError::Failed(_)));
+        let valid = extract_png_data_url(b"\x89PNG\r\n\x1a\npayload").expect("valid png");
+        assert!(valid.starts_with("data:image/png;base64,"));
     }
 }

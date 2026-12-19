@@ -81,6 +81,13 @@ declare global {
     openSettings(initialTab?: 'editor' | 'preview' | 'assistant' | 'general' | 'window'): void;
     openVersionHistory(): void;
     openTemplatesModal(): void;
+    openGraphModal(initialMode?: 'workspace' | 'local'): void;
+    openDailyNote(dateStr?: string): void;
+    openDailyCalendarModal(): void;
+    openDiagnosticsModal(): void;
+    openReferencePane(filePath?: string): Promise<void>;
+    toggleReferencePane(): void;
+    setFocusModeScope(scope: 'line' | 'sentence' | 'paragraph'): void;
     toggleMarkdownPreview(preferredMode?: 'hybrid' | 'split' | 'preview'): void;
     setMarkdownPreviewMode(mode: 'editor' | 'hybrid' | 'preview' | 'split'): void;
     getMarkdownPreviewMode(): 'editor' | 'hybrid' | 'preview' | 'split';
@@ -99,6 +106,7 @@ declare global {
     /** Preview typography per theme (`preview.themeStyles`). */
     setPreviewThemeStyles(styles: unknown): void;
     setSupermarkCaptionGuidelines(enabled: boolean): void;
+    setCodeExecutionEnabled(enabled: boolean): void;
     toggleEditorLivePreview(): void;
     copyPreviewHtml(): void;
     exportPdf(): void;

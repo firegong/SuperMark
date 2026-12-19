@@ -165,11 +165,25 @@ export function renderDiagramWithPlugin(lang: string, code: string, options?: Ma
  * Placeholder HTML for plugins that render asynchronously in `hydrate`. `previewHtml` (trusted)
  * is shown until the final rendering arrives, e.g. a quick offline approximation.
  */
-export function diagramPlaceholder(pluginId: string, lang: string, code: string, message = 'Rendering diagram…', previewHtml?: string): string {
+export function diagramPlaceholder(
+  pluginId: string,
+  lang: string,
+  code: string,
+  message = 'Rendering diagram…',
+  previewHtml?: string,
+  outputFormat?: string,
+  cacheOptions?: { label?: string; cache?: boolean },
+): string {
   const status = previewHtml === undefined
     ? `<div class="markedit-diagram-status">${escapeHtml(message)}</div>`
     : `<div class="markedit-diagram-output is-preliminary">${previewHtml}</div>`;
-  return `<div class="markedit-diagram is-pending" data-diagram-plugin="${escapeHtml(pluginId)}" data-diagram-lang="${escapeHtml(lang)}">${status}<pre class="markedit-diagram-source"><code>${escapeHtml(code)}</code></pre></div>`;
+  const formatAttr = outputFormat !== undefined && outputFormat.trim().length > 0
+    ? ` data-diagram-format="${escapeHtml(outputFormat.trim().toLowerCase())}"`
+    : '';
+  const labelAttr = cacheOptions?.cache === true && cacheOptions.label !== undefined && cacheOptions.label.trim().length > 0
+    ? ` data-diagram-label="${escapeHtml(cacheOptions.label.trim())}" data-diagram-cache="true"`
+    : '';
+  return `<div class="markedit-diagram is-pending" data-diagram-plugin="${escapeHtml(pluginId)}" data-diagram-lang="${escapeHtml(lang)}"${formatAttr}${labelAttr}>${status}<pre class="markedit-diagram-source"><code>${escapeHtml(code)}</code></pre></div>`;
 }
 
 /** Rendered diagram HTML, e.g. from the result cache, ready to return from `render`. */
@@ -198,7 +212,17 @@ export async function hydrateDiagrams(root: ParentNode): Promise<void> {
     }
 
     try {
-      await plugin.hydrate(element, code, lang, context());
+      const options = new Map<string, string>();
+      if (element.dataset.diagramFormat !== undefined && element.dataset.diagramFormat.length > 0) {
+        options.set('format', element.dataset.diagramFormat);
+      }
+      if (element.dataset.diagramLabel !== undefined && element.dataset.diagramLabel.length > 0) {
+        options.set('label', element.dataset.diagramLabel);
+      }
+      if (element.dataset.diagramCache !== undefined && element.dataset.diagramCache.length > 0) {
+        options.set('cache', element.dataset.diagramCache);
+      }
+      await plugin.hydrate(element, code, lang, context(options.size > 0 ? options : undefined));
     } catch (error) {
       markDiagramFailed(element, `The ${plugin.name} renderer failed: ${String(error)}`);
     }

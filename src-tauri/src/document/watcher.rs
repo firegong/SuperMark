@@ -99,6 +99,32 @@ impl ExternalFileWatcher {
         Ok(())
     }
 
+    /// Watch the user settings file and its parent directory so manual edits on disk
+    /// (including atomic saves and first-time creation) trigger live reloads.
+    pub fn watch_settings_file(&self, path: impl AsRef<Path>) -> Result<(), String> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let target = normalize_path(path);
+        let mut guard = self.watcher.lock().expect("watcher lock");
+        if let Some(watcher) = guard.as_mut() {
+            if let Some(parent) = path.parent() {
+                watcher
+                    .watch(parent, RecursiveMode::NonRecursive)
+                    .map_err(|e| e.to_string())?;
+            }
+            if path.exists() {
+                let _ = watcher.watch(path, RecursiveMode::NonRecursive);
+            }
+            self.watched_paths
+                .lock()
+                .expect("watched_paths lock")
+                .insert(target);
+        }
+        Ok(())
+    }
+
     pub fn unwatch(&self, path: impl AsRef<Path>) -> Result<(), String> {
         let target = normalize_path(path.as_ref());
         let mut guard = self.watcher.lock().expect("watcher lock");
@@ -139,8 +165,31 @@ impl ExternalFileWatcher {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_preview_image, normalize_path};
+    use super::{is_preview_image, normalize_path, ExternalFileWatcher};
     use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn watch_settings_file_registers_normalized_target_and_creates_parent() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("supermark-watch-test-{unique}"));
+        let settings_path = dir.join("settings.json");
+
+        let watcher = ExternalFileWatcher::new(|_| {}).expect("watcher");
+        watcher
+            .watch_settings_file(&settings_path)
+            .expect("watch_settings_file");
+        assert!(dir.is_dir());
+        assert!(watcher.is_watching(&settings_path));
+
+        watcher.ignore(&settings_path);
+        assert!(watcher.is_ignored(&settings_path));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn preview_images_are_recognized_case_insensitively() {

@@ -2,7 +2,7 @@
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
@@ -54,6 +54,73 @@ pub struct WorkspaceTag {
     pub tag: String,
     pub count: usize,
     pub files: Vec<TagFileHit>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphNode {
+    pub id: String,
+    pub label: String,
+    pub relative_path: String,
+    pub kind: String,
+    pub in_degree: usize,
+    pub out_degree: usize,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphEdge {
+    pub source: String,
+    pub target: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceGraph {
+    pub nodes: Vec<GraphNode>,
+    pub edges: Vec<GraphEdge>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TagRenameReport {
+    pub modified_files: usize,
+    pub replacements: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkRefactorReport {
+    pub modified_files: usize,
+    pub updated_links: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticIssue {
+    pub source_path: String,
+    pub relative_path: String,
+    pub line: usize,
+    pub target: String,
+    pub excerpt: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OrphanAsset {
+    pub path: String,
+    pub relative_path: String,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceDiagnostics {
+    pub broken_links: Vec<DiagnosticIssue>,
+    pub missing_images: Vec<DiagnosticIssue>,
+    pub orphan_assets: Vec<OrphanAsset>,
 }
 
 fn is_markdown_file(path: &Path) -> bool {
@@ -164,6 +231,8 @@ struct ParsedLink {
     display: String,
     line: usize,
     excerpt: String,
+    is_image: bool,
+    is_wiki: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -237,12 +306,16 @@ fn parse_note(path: &Path, root: &Path) -> Option<IndexedNote> {
         let cleaned = strip_inline_code_and_urls(raw_line);
 
         for cap in wiki_re.captures_iter(&cleaned) {
+            let full = cap.get(0).map(|m| m.as_str()).unwrap_or("");
+            let is_embed = full.starts_with('!');
             let inner = cap.get(1).map(|m| m.as_str()).unwrap_or("").trim();
             let (target_part, alias_part) = inner.split_once('|').unwrap_or((inner, ""));
             let target_base = target_part.split('#').next().unwrap_or("").trim();
             if target_base.is_empty() {
                 continue;
             }
+            let lower = target_base.to_ascii_lowercase();
+            let is_image = is_embed && is_image_extension(&lower);
             let display = if alias_part.trim().is_empty() {
                 target_part.trim().to_string()
             } else {
@@ -253,15 +326,20 @@ fn parse_note(path: &Path, root: &Path) -> Option<IndexedNote> {
                 display,
                 line: line_num,
                 excerpt: excerpt.clone(),
+                is_image,
+                is_wiki: true,
             });
         }
 
         for cap in md_re.captures_iter(&cleaned) {
+            let full = cap.get(0).map(|m| m.as_str()).unwrap_or("");
+            let is_image = full.starts_with('!');
             let href = cap.get(2).map(|m| m.as_str()).unwrap_or("").trim();
             if href.is_empty()
                 || href.starts_with('#')
                 || href.contains("://")
                 || href.starts_with("mailto:")
+                || href.starts_with("data:")
             {
                 continue;
             }
@@ -279,6 +357,8 @@ fn parse_note(path: &Path, root: &Path) -> Option<IndexedNote> {
                 },
                 line: line_num,
                 excerpt: excerpt.clone(),
+                is_image,
+                is_wiki: false,
             });
         }
 
@@ -319,6 +399,13 @@ fn parse_note(path: &Path, root: &Path) -> Option<IndexedNote> {
         tags,
         searchable_lines,
     })
+}
+
+fn is_image_extension(path_str: &str) -> bool {
+    let lower = path_str.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
 }
 
 fn scan_workspace_notes(root: &Path) -> Vec<IndexedNote> {
@@ -537,6 +624,629 @@ pub fn workspace_tags(folder: &str) -> Result<Vec<WorkspaceTag>, String> {
     Ok(tags)
 }
 
+/// Builds the workspace or local knowledge graph (`M10.2`).
+pub fn workspace_graph(
+    folder: &str,
+    center_path: Option<&str>,
+    depth: Option<usize>,
+    include_tags: bool,
+) -> Result<WorkspaceGraph, String> {
+    let root = PathBuf::from(folder);
+    if !root.is_dir() {
+        return Err("workspace folder is not a directory".to_string());
+    }
+    let notes = scan_workspace_notes(&root);
+    let mut path_by_norm: HashMap<String, usize> = HashMap::new();
+    for (idx, note) in notes.iter().enumerate() {
+        path_by_norm.insert(normalize_path_key(&note.path), idx);
+    }
+
+    let mut edge_set: BTreeSet<(String, String, String)> = BTreeSet::new();
+    let mut in_deg: HashMap<String, usize> = HashMap::new();
+    let mut out_deg: HashMap<String, usize> = HashMap::new();
+
+    for source in &notes {
+        for link in &source.links {
+            if link.is_image {
+                continue;
+            }
+            for target in &notes {
+                if source.path_str == target.path_str {
+                    continue;
+                }
+                if link_matches_target(source, &link.target, target) {
+                    if edge_set.insert((source.path_str.clone(), target.path_str.clone(), "link".to_string())) {
+                        *out_deg.entry(source.path_str.clone()).or_default() += 1;
+                        *in_deg.entry(target.path_str.clone()).or_default() += 1;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    let mut tag_nodes: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    if include_tags {
+        for note in &notes {
+            let mut seen = BTreeSet::new();
+            for (tag, _) in &note.tags {
+                if seen.insert(tag.clone()) {
+                    let tag_id = format!("tag:{tag}");
+                    tag_nodes.entry(tag.clone()).or_default().push(note.path_str.clone());
+                    if edge_set.insert((note.path_str.clone(), tag_id.clone(), "tag".to_string())) {
+                        *out_deg.entry(note.path_str.clone()).or_default() += 1;
+                        *in_deg.entry(tag_id).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut nodes: Vec<GraphNode> = notes
+        .iter()
+        .map(|n| {
+            let mut tags: Vec<String> = n.tags.iter().map(|(t, _)| t.clone()).collect();
+            tags.sort();
+            tags.dedup();
+            GraphNode {
+                id: n.path_str.clone(),
+                label: n
+                    .title
+                    .clone()
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| n.stem.clone()),
+                relative_path: n.relative_path.clone(),
+                kind: "note".to_string(),
+                in_degree: *in_deg.get(&n.path_str).unwrap_or(&0),
+                out_degree: *out_deg.get(&n.path_str).unwrap_or(&0),
+                tags,
+            }
+        })
+        .collect();
+
+    for (tag, _) in &tag_nodes {
+        let id = format!("tag:{tag}");
+        nodes.push(GraphNode {
+            id: id.clone(),
+            label: format!("#{tag}"),
+            relative_path: String::new(),
+            kind: "tag".to_string(),
+            in_degree: *in_deg.get(&id).unwrap_or(&0),
+            out_degree: 0,
+            tags: vec![tag.clone()],
+        });
+    }
+
+    let mut edges: Vec<GraphEdge> = edge_set
+        .into_iter()
+        .map(|(source, target, kind)| GraphEdge { source, target, kind })
+        .collect();
+
+    if let Some(center) = center_path.filter(|s| !s.trim().is_empty()) {
+        let center_norm = normalize_path_key(Path::new(center));
+        if let Some(&center_idx) = path_by_norm.get(&center_norm) {
+            let center_id = notes[center_idx].path_str.clone();
+            let max_depth = depth.unwrap_or(1).clamp(1, 3);
+            let mut adj: HashMap<String, Vec<String>> = HashMap::new();
+            for e in &edges {
+                adj.entry(e.source.clone()).or_default().push(e.target.clone());
+                adj.entry(e.target.clone()).or_default().push(e.source.clone());
+            }
+
+            let mut keep: HashSet<String> = HashSet::new();
+            let mut queue: VecDeque<(String, usize)> = VecDeque::new();
+            keep.insert(center_id.clone());
+            queue.push_back((center_id, 0));
+
+            while let Some((curr, d)) = queue.pop_front() {
+                if d >= max_depth {
+                    continue;
+                }
+                if let Some(neighbors) = adj.get(&curr) {
+                    for next in neighbors {
+                        if keep.insert(next.clone()) {
+                            queue.push_back((next.clone(), d + 1));
+                        }
+                    }
+                }
+            }
+
+            nodes.retain(|n| keep.contains(&n.id));
+            edges.retain(|e| keep.contains(&e.source) && keep.contains(&e.target));
+        }
+    }
+
+    Ok(WorkspaceGraph { nodes, edges })
+}
+
+fn rewrite_markdown_lines<F>(content: &str, mut transform_line: F) -> (String, usize)
+where
+    F: FnMut(&str, bool) -> (String, usize),
+{
+    let has_crlf = content.contains("\r\n");
+    let line_sep = if has_crlf { "\r\n" } else { "\n" };
+    let trailing_newline = content.ends_with('\n');
+    let raw_lines: Vec<&str> = content.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+
+    let mut out_lines: Vec<String> = Vec::with_capacity(raw_lines.len());
+    let mut changes = 0usize;
+    let mut in_frontmatter = raw_lines.first().map(|l| l.trim()) == Some("---");
+    let mut fence: Option<(char, usize)> = None;
+
+    for (idx, line) in raw_lines.iter().enumerate() {
+        if idx > 0 && in_frontmatter {
+            if line.trim() == "---" || line.trim() == "..." {
+                in_frontmatter = false;
+                out_lines.push((*line).to_string());
+                continue;
+            }
+            let (next, count) = transform_line(line, true);
+            changes += count;
+            out_lines.push(next);
+            continue;
+        }
+        if idx == 0 && in_frontmatter {
+            out_lines.push((*line).to_string());
+            continue;
+        }
+
+        let trimmed = line.trim_start();
+        if let Some((fc, fl)) = fence {
+            let count = trimmed.chars().take_while(|&c| c == fc).count();
+            if count >= fl && trimmed[count..].trim().is_empty() {
+                fence = None;
+            }
+            out_lines.push((*line).to_string());
+            continue;
+        } else if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            let fc = trimmed.chars().next().unwrap_or('`');
+            let count = trimmed.chars().take_while(|&c| c == fc).count();
+            if count >= 3 {
+                fence = Some((fc, count));
+                out_lines.push((*line).to_string());
+                continue;
+            }
+        }
+
+        let (next, count) = transform_line(line, false);
+        changes += count;
+        out_lines.push(next);
+    }
+
+    let mut joined = out_lines.join(line_sep);
+    if trailing_newline && !joined.ends_with('\n') {
+        joined.push_str(line_sep);
+    }
+    (joined, changes)
+}
+
+/// Renames a workspace `#tag` (or nested tag prefix `#parent` -> `#newparent`) across `.md` files (`M10.5`).
+pub fn rename_workspace_tag(folder: &str, old_tag: &str, new_tag: &str) -> Result<TagRenameReport, String> {
+    let root = PathBuf::from(folder);
+    if !root.is_dir() {
+        return Err("workspace folder is not a directory".to_string());
+    }
+    let old_clean = normalize_tag(old_tag).ok_or_else(|| "Invalid source tag".to_string())?;
+    let new_clean = normalize_tag(new_tag).ok_or_else(|| "Invalid target tag".to_string())?;
+    if old_clean == new_clean {
+        return Ok(TagRenameReport {
+            modified_files: 0,
+            replacements: 0,
+        });
+    }
+
+    let escaped = regex::escape(&old_clean);
+    let inline_re = Regex::new(&format!(
+        r"(?P<prefix>^|[\s(])#{escaped}(?P<subtag>/[A-Za-z\u{{AC00}}-\u{{D7AF}}0-9_\-/]*)?"
+    ))
+    .map_err(|e| e.to_string())?;
+    let fm_item_re = Regex::new(&format!(
+        r#"^(?P<prefix>\s*(?:-\s*)?["']?)#?{escaped}(?P<subtag>/[^"'\s,\]]*)?(?P<suffix>["']?\s*(?:,|$))"#
+    ))
+    .map_err(|e| e.to_string())?;
+
+    let mut modified_files = 0usize;
+    let mut replacements = 0usize;
+
+    for entry in WalkDir::new(&root)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !should_skip_entry(e.path(), &root))
+        .filter_map(|e| e.ok())
+    {
+        if !entry.file_type().is_file() || !is_markdown_file(entry.path()) {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let (updated, count) = rewrite_markdown_lines(&content, |line, in_fm| {
+            if in_fm {
+                if let Some(rest_idx) = line.find("tags:") {
+                    let head = &line[..rest_idx + 5];
+                    let tail = &line[rest_idx + 5..];
+                    let mut n = 0usize;
+                    let replaced_tail = Regex::new(&format!(
+                        r#"(?P<pre>^|[\s\[,"'])#?{escaped}(?P<sub>/[^"'\s,\]]*)?(?P<post>$|[\s\],"'])"#
+                    ))
+                    .ok()
+                    .map(|re| {
+                        re.replace_all(tail, |caps: &regex::Captures| {
+                            n += 1;
+                            let pre = caps.name("pre").map(|m| m.as_str()).unwrap_or("");
+                            let sub = caps.name("sub").map(|m| m.as_str()).unwrap_or("");
+                            let post = caps.name("post").map(|m| m.as_str()).unwrap_or("");
+                            format!("{pre}{new_clean}{sub}{post}")
+                        })
+                        .into_owned()
+                    })
+                    .unwrap_or_else(|| tail.to_string());
+                    return (format!("{head}{replaced_tail}"), n);
+                }
+                if fm_item_re.is_match(line) {
+                    let mut n = 0usize;
+                    let out = fm_item_re
+                        .replace(line, |caps: &regex::Captures| {
+                            n += 1;
+                            let pre = caps.name("prefix").map(|m| m.as_str()).unwrap_or("");
+                            let sub = caps.name("subtag").map(|m| m.as_str()).unwrap_or("");
+                            let post = caps.name("suffix").map(|m| m.as_str()).unwrap_or("");
+                            format!("{pre}{new_clean}{sub}{post}")
+                        })
+                        .into_owned();
+                    return (out, n);
+                }
+                return (line.to_string(), 0);
+            }
+
+            let trimmed = line.trim_start();
+            if trimmed.starts_with('#') {
+                let after = trimmed.trim_start_matches('#');
+                if after.is_empty() || after.starts_with(' ') || after.starts_with('\t') {
+                    return (line.to_string(), 0);
+                }
+            }
+
+            let mut n = 0usize;
+            let mut out = String::with_capacity(line.len());
+            let mut last = 0usize;
+            for caps in inline_re.captures_iter(line) {
+                let full = caps.get(0).expect("full");
+                let after_char = line[full.end()..].chars().next();
+                let valid_end = after_char.is_none_or(|c| {
+                    !(c.is_ascii_alphanumeric()
+                        || ('\u{AC00}'..='\u{D7AF}').contains(&c)
+                        || matches!(c, '_' | '-' | '/'))
+                });
+                if !valid_end {
+                    continue;
+                }
+                // Skip if preceded by an odd number of backticks on this line.
+                let backticks_before = line[..full.start()].chars().filter(|&c| c == '`').count();
+                if backticks_before % 2 == 1 {
+                    continue;
+                }
+                out.push_str(&line[last..full.start()]);
+                let pre = caps.name("prefix").map(|m| m.as_str()).unwrap_or("");
+                let sub = caps.name("subtag").map(|m| m.as_str()).unwrap_or("");
+                out.push_str(pre);
+                out.push('#');
+                out.push_str(&new_clean);
+                out.push_str(sub);
+                last = full.end();
+                n += 1;
+            }
+            out.push_str(&line[last..]);
+            (out, n)
+        });
+
+        if count > 0 && updated != content {
+            fs::write(entry.path(), updated).map_err(|e| e.to_string())?;
+            modified_files += 1;
+            replacements += count;
+        }
+    }
+
+    Ok(TagRenameReport {
+        modified_files,
+        replacements,
+    })
+}
+
+fn compute_relative_link(from_dir: &Path, target_file: &Path) -> String {
+    let from_comps: Vec<_> = from_dir.components().collect();
+    let to_comps: Vec<_> = target_file.components().collect();
+    let mut common = 0usize;
+    while common < from_comps.len() && common < to_comps.len() && from_comps[common] == to_comps[common] {
+        common += 1;
+    }
+    let mut parts = Vec::new();
+    for _ in common..from_comps.len() {
+        parts.push("..".to_string());
+    }
+    for comp in &to_comps[common..] {
+        parts.push(comp.as_os_str().to_string_lossy().into_owned());
+    }
+    parts.join("/")
+}
+
+/// Updates `[[wikilink]]` and relative `[...](file.md)` links across the workspace when a file is renamed (`M10.5`).
+pub fn update_links_for_rename(folder: &str, old_path: &str, new_path: &str) -> Result<LinkRefactorReport, String> {
+    let root = PathBuf::from(folder);
+    if !root.is_dir() {
+        return Err("workspace folder is not a directory".to_string());
+    }
+    let old_p = PathBuf::from(old_path);
+    let new_p = PathBuf::from(new_path);
+    let old_stem = old_p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+    let new_stem = new_p.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
+    let old_name = old_p.file_name().and_then(|s| s.to_str()).unwrap_or("").to_string();
+    let old_rel = old_p.strip_prefix(&root).unwrap_or(&old_p).to_string_lossy().replace('\\', "/");
+    let old_rel_no_ext = old_rel
+        .strip_suffix(".md")
+        .or_else(|| old_rel.strip_suffix(".markdown"))
+        .unwrap_or(&old_rel)
+        .to_string();
+    let new_rel = new_p.strip_prefix(&root).unwrap_or(&new_p).to_string_lossy().replace('\\', "/");
+    let new_rel_no_ext = new_rel
+        .strip_suffix(".md")
+        .or_else(|| new_rel.strip_suffix(".markdown"))
+        .unwrap_or(&new_rel)
+        .to_string();
+
+    if old_stem.is_empty() || new_stem.is_empty() {
+        return Ok(LinkRefactorReport {
+            modified_files: 0,
+            updated_links: 0,
+        });
+    }
+
+    static WIKI_RE: OnceLock<Regex> = OnceLock::new();
+    static MD_RE: OnceLock<Regex> = OnceLock::new();
+    let wiki_re = WIKI_RE.get_or_init(|| Regex::new(r"(!?\[\[)([^\[\]\n]+)(\]\])").expect("wiki"));
+    let md_re = MD_RE.get_or_init(|| Regex::new(r"(!?\[[^\]]*\]\()([^)\s]+)([^)]*\))").expect("md"));
+
+    let mut modified_files = 0usize;
+    let mut updated_links = 0usize;
+
+    for entry in WalkDir::new(&root)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !should_skip_entry(e.path(), &root))
+        .filter_map(|e| e.ok())
+    {
+        if !entry.file_type().is_file() || !is_markdown_file(entry.path()) {
+            continue;
+        }
+        let Ok(content) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let source_dir = entry.path().parent().unwrap_or(&root);
+        let expected_old_rel = compute_relative_link(source_dir, &old_p);
+        let expected_new_rel = compute_relative_link(source_dir, &new_p);
+
+        let (updated, count) = rewrite_markdown_lines(&content, |line, in_fm| {
+            if in_fm {
+                return (line.to_string(), 0);
+            }
+            let mut n = 0usize;
+            let pass1 = wiki_re
+                .replace_all(line, |caps: &regex::Captures| {
+                    let open = &caps[1];
+                    let inner = &caps[2];
+                    let close = &caps[3];
+                    let (target_part, alias_part) = match inner.split_once('|') {
+                        Some((t, a)) => (t, Some(a)),
+                        None => (inner, None),
+                    };
+                    let (base, anchor) = match target_part.split_once('#') {
+                        Some((b, h)) => (b.trim(), Some(h)),
+                        None => (target_part.trim(), None),
+                    };
+                    let norm_base = normalize_link_target_name(base);
+                    let replacement_base = if norm_base == old_stem.to_ascii_lowercase()
+                        || norm_base == old_name.to_ascii_lowercase()
+                    {
+                        Some(new_stem.as_str())
+                    } else if norm_base == old_rel_no_ext.to_ascii_lowercase()
+                        || norm_base == old_rel.to_ascii_lowercase()
+                    {
+                        Some(new_rel_no_ext.as_str())
+                    } else {
+                        None
+                    };
+                    if let Some(next_base) = replacement_base {
+                        n += 1;
+                        let mut rebuilt = next_base.to_string();
+                        if let Some(h) = anchor {
+                            rebuilt.push('#');
+                            rebuilt.push_str(h);
+                        }
+                        if let Some(a) = alias_part {
+                            rebuilt.push('|');
+                            rebuilt.push_str(a);
+                        }
+                        format!("{open}{rebuilt}{close}")
+                    } else {
+                        caps[0].to_string()
+                    }
+                })
+                .into_owned();
+
+            let pass2 = md_re
+                .replace_all(&pass1, |caps: &regex::Captures| {
+                    let open = &caps[1];
+                    let href = &caps[2];
+                    let tail = &caps[3];
+                    let (base, frag) = match href.split_once('#') {
+                        Some((b, f)) => (b, Some(format!("#{f}"))),
+                        None => (href, None),
+                    };
+                    let norm_href = normalize_link_target_name(base);
+                    let norm_expected = normalize_link_target_name(&expected_old_rel);
+                    let norm_old_rel = normalize_link_target_name(&old_rel);
+                    if norm_href == norm_expected || norm_href == norm_old_rel {
+                        n += 1;
+                        let frag_str = frag.as_deref().unwrap_or("");
+                        let new_href = if norm_href == norm_expected {
+                            &expected_new_rel
+                        } else {
+                            &new_rel
+                        };
+                        format!("{open}{new_href}{frag_str}{tail}")
+                    } else {
+                        caps[0].to_string()
+                    }
+                })
+                .into_owned();
+
+            (pass2, n)
+        });
+
+        if count > 0 && updated != content {
+            fs::write(entry.path(), updated).map_err(|e| e.to_string())?;
+            modified_files += 1;
+            updated_links += count;
+        }
+    }
+
+    Ok(LinkRefactorReport {
+        modified_files,
+        updated_links,
+    })
+}
+
+fn resolve_non_note_target(source_dir: &Path, root: &Path, target: &str) -> Option<PathBuf> {
+    let decoded = target.trim().replace('\\', "/");
+    let candidate = source_dir.join(&decoded);
+    if candidate.is_file() {
+        return Some(candidate);
+    }
+    let root_candidate = root.join(decoded.trim_start_matches('/'));
+    if root_candidate.is_file() {
+        return Some(root_candidate);
+    }
+    None
+}
+
+/// Checks broken links, missing images, and unreferenced assets across `folder` (`M10.5`).
+pub fn workspace_diagnostics(folder: &str) -> Result<WorkspaceDiagnostics, String> {
+    let root = PathBuf::from(folder);
+    if !root.is_dir() {
+        return Err("workspace folder is not a directory".to_string());
+    }
+    let notes = scan_workspace_notes(&root);
+    let mut referenced_assets: HashSet<String> = HashSet::new();
+    let mut all_asset_files: Vec<(PathBuf, String, u64)> = Vec::new();
+    let mut all_files_by_name: HashMap<String, PathBuf> = HashMap::new();
+
+    for entry in WalkDir::new(&root)
+        .into_iter()
+        .filter_entry(|e| e.depth() == 0 || !should_skip_entry(e.path(), &root))
+        .filter_map(|e| e.ok())
+    {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let path = entry.path().to_path_buf();
+        let rel = path
+            .strip_prefix(&root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if let Some(fname) = path.file_name().and_then(|n| n.to_str()) {
+            all_files_by_name.insert(fname.to_ascii_lowercase(), path.clone());
+        }
+        if is_image_extension(&rel) {
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            all_asset_files.push((path, rel, size));
+        }
+    }
+
+    let mut broken_links = Vec::new();
+    let mut missing_images = Vec::new();
+
+    for source in &notes {
+        let source_dir = source.path.parent().unwrap_or(&root);
+        for link in &source.links {
+            if link.is_image {
+                let resolved = resolve_non_note_target(source_dir, &root, &link.target).or_else(|| {
+                    if link.is_wiki {
+                        all_files_by_name.get(&link.target.to_ascii_lowercase()).cloned()
+                    } else {
+                        None
+                    }
+                });
+                if let Some(found) = resolved {
+                    referenced_assets.insert(normalize_path_key(&found));
+                } else {
+                    missing_images.push(DiagnosticIssue {
+                        source_path: source.path_str.clone(),
+                        relative_path: source.relative_path.clone(),
+                        line: link.line,
+                        target: link.target.clone(),
+                        excerpt: link.excerpt.clone(),
+                    });
+                }
+                continue;
+            }
+
+            let matched_note = notes
+                .iter()
+                .any(|target| link_matches_target(source, &link.target, target));
+            if matched_note {
+                continue;
+            }
+            if let Some(found_file) = resolve_non_note_target(source_dir, &root, &link.target) {
+                referenced_assets.insert(normalize_path_key(&found_file));
+                continue;
+            }
+
+            broken_links.push(DiagnosticIssue {
+                source_path: source.path_str.clone(),
+                relative_path: source.relative_path.clone(),
+                line: link.line,
+                target: link.target.clone(),
+                excerpt: link.excerpt.clone(),
+            });
+        }
+    }
+
+    let mut orphan_assets = Vec::new();
+    for (path, rel, size_bytes) in all_asset_files {
+        let key = normalize_path_key(&path);
+        if !referenced_assets.contains(&key) {
+            orphan_assets.push(OrphanAsset {
+                path: path.to_string_lossy().into_owned(),
+                relative_path: rel,
+                size_bytes,
+            });
+        }
+    }
+
+    Ok(WorkspaceDiagnostics {
+        broken_links,
+        missing_images,
+        orphan_assets,
+    })
+}
+
+/// Safely deletes unreferenced orphan assets that reside within `folder`.
+pub fn delete_orphan_assets(folder: &str, paths: &[String]) -> Result<usize, String> {
+    let root = fs::canonicalize(folder).map_err(|e| e.to_string())?;
+    let mut deleted = 0usize;
+    for raw in paths {
+        let Ok(canon) = fs::canonicalize(raw) else {
+            continue;
+        };
+        if !canon.starts_with(&root) || !canon.is_file() {
+            continue;
+        }
+        if fs::remove_file(&canon).is_ok() {
+            deleted += 1;
+        }
+    }
+    Ok(deleted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -584,5 +1294,68 @@ mod tests {
         assert!(!tags.iter().any(|t| t.tag == "ffffff"));
         assert!(!tags.iter().any(|t| t.tag == "frag"));
         assert!(!tags.iter().any(|t| t.tag == "fake"));
+    }
+
+    #[test]
+    fn builds_graph_renames_tags_updates_links_and_reports_diagnostics() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let root = tmp.path();
+        fs::create_dir_all(root.join("notes")).expect("mkdir notes");
+        fs::create_dir_all(root.join("assets")).expect("mkdir assets");
+
+        let used_img = root.join("assets").join("used.png");
+        let orphan_img = root.join("assets").join("orphan.png");
+        fs::write(&used_img, b"png").expect("used img");
+        fs::write(&orphan_img, b"png").expect("orphan img");
+
+        let note_a = root.join("notes").join("alpha.md");
+        fs::write(
+            &note_a,
+            "---\ntags: [work/api, other]\n---\n\n# Alpha\n\nSee [[beta]] and ![pic](../assets/used.png) #work/api #work/api/v2.\n",
+        )
+        .expect("write alpha");
+
+        let note_b = root.join("beta.md");
+        fs::write(
+            &note_b,
+            "# Beta\n\nBack to [Alpha](notes/alpha.md) and [[alpha#Section|A]] and [[missing-note]] and ![bad](assets/missing.png).\n",
+        )
+        .expect("write beta");
+
+        let ws = root.to_string_lossy().into_owned();
+        let graph = workspace_graph(&ws, None, None, true).expect("graph");
+        assert!(graph.nodes.iter().any(|n| n.kind == "note" && n.label == "alpha"));
+        assert!(graph.nodes.iter().any(|n| n.kind == "tag" && n.label == "#work/api"));
+        assert!(graph.edges.iter().any(|e| e.kind == "link"));
+
+        let local = workspace_graph(&ws, Some(&note_a.to_string_lossy()), Some(1), false).expect("local");
+        assert_eq!(local.nodes.len(), 2);
+
+        let diag = workspace_diagnostics(&ws).expect("diag");
+        assert_eq!(diag.broken_links.len(), 1);
+        assert_eq!(diag.broken_links[0].target, "missing-note");
+        assert_eq!(diag.missing_images.len(), 1);
+        assert_eq!(diag.missing_images[0].target, "assets/missing.png");
+        assert_eq!(diag.orphan_assets.len(), 1);
+        assert_eq!(diag.orphan_assets[0].relative_path, "assets/orphan.png");
+
+        let renamed_tags = rename_workspace_tag(&ws, "work/api", "eng/backend").expect("rename tag");
+        assert_eq!(renamed_tags.modified_files, 1);
+        let alpha_after_tag = fs::read_to_string(&note_a).expect("read alpha");
+        assert!(alpha_after_tag.contains("eng/backend"));
+        assert!(alpha_after_tag.contains("#eng/backend/v2"));
+
+        let note_a_new = root.join("notes").join("alpha-renamed.md");
+        fs::rename(&note_a, &note_a_new).expect("rename file");
+        let refactored = update_links_for_rename(
+            &ws,
+            &note_a.to_string_lossy(),
+            &note_a_new.to_string_lossy(),
+        )
+        .expect("refactor links");
+        assert_eq!(refactored.modified_files, 1);
+        let beta_after = fs::read_to_string(&note_b).expect("read beta");
+        assert!(beta_after.contains("(notes/alpha-renamed.md)"));
+        assert!(beta_after.contains("[[alpha-renamed#Section|A]]"));
     }
 }

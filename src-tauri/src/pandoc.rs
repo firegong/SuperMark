@@ -144,6 +144,7 @@ pub fn build_pandoc_export_args(
     output_path: &Path,
     format: &str,
     resource_dirs: &[PathBuf],
+    bibliography_files: &[PathBuf],
 ) -> Vec<String> {
     let mut args = vec![
         input_path.to_string_lossy().into_owned(),
@@ -165,6 +166,14 @@ pub fn build_pandoc_export_args(
 
     if target_format == "html5" {
         args.push("--embed-resources".to_string());
+    }
+
+    if !bibliography_files.is_empty() {
+        args.push("--citeproc".to_string());
+        for bib in bibliography_files {
+            args.push("--bibliography".to_string());
+            args.push(bib.to_string_lossy().into_owned());
+        }
     }
 
     if !resource_dirs.is_empty() {
@@ -235,12 +244,26 @@ pub fn run_pandoc_export_with_binary(
         }
     }
 
+    let bibliography_files: Vec<PathBuf> = if crate::citations::markdown_has_citations(staged_markdown) {
+        let doc_parent_str = source_path
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| Path::new(s).parent())
+            .map(|p| p.to_string_lossy().into_owned());
+        crate::citations::workspace_citations(doc_parent_str.as_deref(), source_path)
+            .bibliography_files
+            .into_iter()
+            .map(PathBuf::from)
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     let out_path = Path::new(output_path);
     if let Some(parent) = out_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
 
-    let args = build_pandoc_export_args(&input_md, out_path, format, &resource_dirs);
+    let args = build_pandoc_export_args(&input_md, out_path, format, &resource_dirs, &bibliography_files);
 
     let mut cmd = Command::new(pandoc_bin);
     cmd.args(&args)
@@ -301,17 +324,23 @@ mod tests {
     fn builds_pandoc_args_for_docx_epub_hwpx_and_html() {
         let input = Path::new("/tmp/doc/document.md");
         let dirs = vec![PathBuf::from("/tmp/doc"), PathBuf::from("/workspace")];
+        let bibs = vec![PathBuf::from("/tmp/doc/refs.bib")];
 
-        let docx = build_pandoc_export_args(input, Path::new("/tmp/out.docx"), "docx", &dirs);
+        let docx = build_pandoc_export_args(input, Path::new("/tmp/out.docx"), "docx", &dirs, &[]);
         assert!(docx.contains(&"--standalone".to_string()));
         assert!(docx.contains(&"docx".to_string()));
         assert!(!docx.contains(&"--embed-resources".to_string()));
+        assert!(!docx.contains(&"--citeproc".to_string()));
 
-        let html = build_pandoc_export_args(input, Path::new("/tmp/out.html"), "html", &dirs);
+        let cited_docx = build_pandoc_export_args(input, Path::new("/tmp/out.docx"), "docx", &dirs, &bibs);
+        assert!(cited_docx.contains(&"--citeproc".to_string()));
+        assert!(cited_docx.contains(&"--bibliography".to_string()));
+
+        let html = build_pandoc_export_args(input, Path::new("/tmp/out.html"), "html", &dirs, &[]);
         assert!(html.contains(&"html5".to_string()));
         assert!(html.contains(&"--embed-resources".to_string()));
 
-        let hwpx = build_pandoc_export_args(input, Path::new("/tmp/out.hwpx"), "hwpx", &dirs);
+        let hwpx = build_pandoc_export_args(input, Path::new("/tmp/out.hwpx"), "hwpx", &dirs, &[]);
         assert!(hwpx.contains(&"hwpx".to_string()));
     }
 

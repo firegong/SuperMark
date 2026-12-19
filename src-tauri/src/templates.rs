@@ -114,6 +114,120 @@ pub fn list_templates(workspace_folder: Option<&str>) -> Vec<DocumentTemplate> {
     templates
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DailyNoteResult {
+    pub path: String,
+    pub created: bool,
+}
+
+fn sanitize_daily_folder(folder: &str) -> PathBuf {
+    let mut clean = PathBuf::new();
+    for comp in Path::new(folder).components() {
+        if let std::path::Component::Normal(part) = comp {
+            clean.push(part);
+        }
+    }
+    if clean.as_os_str().is_empty() {
+        PathBuf::from("daily")
+    } else {
+        clean
+    }
+}
+
+fn validate_date_str(date_str: &str) -> Result<String, String> {
+    let trimmed = date_str.trim();
+    let bytes = trimmed.as_bytes();
+    let valid = bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes[..4].iter().all(u8::is_ascii_digit)
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[8..10].iter().all(u8::is_ascii_digit);
+    if !valid {
+        return Err(format!("Invalid daily note date: {date_str}"));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn expand_daily_template(template: &str, date_str: &str) -> String {
+    let datetime = format!("{date_str} 09:00");
+    template
+        .replace("{{date}}", date_str)
+        .replace("{{datetime}}", &datetime)
+        .replace("{{time}}", "09:00")
+        .replace("{{title}}", date_str)
+        .replace("{{filename}}", &format!("{date_str}.md"))
+        .replace("{{cursor}}", "")
+}
+
+/// Ensures `<workspace>/<notes_folder>/<YYYY-MM-DD>.md` exists, seeding from `template_name` (`M10.3`).
+pub fn ensure_daily_note(
+    workspace_folder: &str,
+    date_str: &str,
+    notes_folder: &str,
+    template_name: Option<&str>,
+) -> Result<DailyNoteResult, String> {
+    let root = Path::new(workspace_folder);
+    if !root.is_dir() {
+        return Err("Open a workspace folder first to use Daily Notes.".to_string());
+    }
+    let clean_date = validate_date_str(date_str)?;
+    let rel_dir = sanitize_daily_folder(notes_folder);
+    let target_dir = root.join(rel_dir);
+    fs::create_dir_all(&target_dir).map_err(|e| format!("Failed to create daily notes folder: {e}"))?;
+
+    let target_file = target_dir.join(format!("{clean_date}.md"));
+    if target_file.is_file() {
+        return Ok(DailyNoteResult {
+            path: target_file.to_string_lossy().into_owned(),
+            created: false,
+        });
+    }
+
+    let desired = template_name.unwrap_or("Daily Note").trim();
+    let templates = list_templates(Some(workspace_folder));
+    let raw_tpl = templates
+        .iter()
+        .find(|t| t.name.eq_ignore_ascii_case(desired))
+        .or_else(|| templates.iter().find(|t| t.name.eq_ignore_ascii_case("Daily Note")))
+        .map(|t| t.content.as_str())
+        .unwrap_or("# {{date}}\n\n## Notes\n\n");
+
+    let content = expand_daily_template(raw_tpl, &clean_date);
+    fs::write(&target_file, content).map_err(|e| format!("Failed to write daily note: {e}"))?;
+
+    Ok(DailyNoteResult {
+        path: target_file.to_string_lossy().into_owned(),
+        created: true,
+    })
+}
+
+/// Lists existing `YYYY-MM-DD` dates in `<workspace>/<notes_folder>` for the mini-calendar (`M10.3`).
+pub fn list_daily_note_dates(workspace_folder: &str, notes_folder: &str) -> Vec<String> {
+    let dir = Path::new(workspace_folder).join(sanitize_daily_folder(notes_folder));
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut dates = Vec::new();
+    for entry in entries.filter_map(|e| e.ok()) {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            continue;
+        }
+        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+            if validate_date_str(stem).is_ok() {
+                dates.push(stem.to_string());
+            }
+        }
+    }
+    dates.sort();
+    dates
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,5 +242,23 @@ mod tests {
         let list = list_templates(Some(&tmp.path().to_string_lossy()));
         assert!(list.iter().any(|t| t.name == "RFC" && t.source == "Workspace"));
         assert!(list.iter().any(|t| t.name == "Meeting Notes" && t.source == "Built-in"));
+    }
+
+    #[test]
+    fn creates_and_lists_daily_notes() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ws = tmp.path().to_string_lossy().into_owned();
+
+        let created = ensure_daily_note(&ws, "2026-12-19", "journal", Some("Daily Note")).expect("create");
+        assert!(created.created);
+        assert!(Path::new(&created.path).is_file());
+        let text = fs::read_to_string(&created.path).expect("read");
+        assert!(text.contains("2026-12-19"));
+
+        let reopened = ensure_daily_note(&ws, "2026-12-19", "journal", None).expect("reopen");
+        assert!(!reopened.created);
+
+        let dates = list_daily_note_dates(&ws, "journal");
+        assert_eq!(dates, vec!["2026-12-19"]);
     }
 }

@@ -53,6 +53,7 @@ export interface UserSettings {
   invisiblesBehavior: 'never' | 'selection' | 'trailing' | 'always';
   typewriterMode: boolean;
   focusMode: boolean;
+  focusModeScope?: 'line' | 'sentence' | 'paragraph';
   livePreview: boolean;
   lineWrapping: boolean;
   lineHeight: number;
@@ -61,6 +62,8 @@ export interface UserSettings {
   suggestWhileTyping: boolean;
   autoCharacterPairs: boolean;
   imagePasteFolder: string;
+  dailyNotesFolder?: string;
+  dailyNotesTemplate?: string;
   autoArrows: boolean;
   arrowReplacements: string;
   smartQuotesEnabled: boolean;
@@ -87,6 +90,10 @@ export interface UserSettings {
   previewThemeStyles: PreviewThemeStyles;
   /** Apply SuperMark Caption Guidelines across diagrams, tables, code blocks, and figures. */
   supermarkCaptionGuidelines: boolean;
+  /** Opt-in execution of `{lang run}` chunks when document frontmatter sets `execute: true`. */
+  enableCodeExecution: boolean;
+  /** Timeout in seconds before stopping an executable code chunk. */
+  codeExecutionTimeoutSeconds: number;
 }
 
 interface SettingsModalController {
@@ -136,6 +143,7 @@ export function normalizeUserSettings(
     invisiblesBehavior: 'selection',
     typewriterMode: false,
     focusMode: false,
+    focusModeScope: 'line',
     livePreview: false,
     lineWrapping: true,
     lineHeight: 1.5,
@@ -144,6 +152,8 @@ export function normalizeUserSettings(
     suggestWhileTyping: false,
     autoCharacterPairs: true,
     imagePasteFolder: 'assets',
+    dailyNotesFolder: 'daily',
+    dailyNotesTemplate: 'Daily Note',
     autoArrows: true,
     arrowReplacements: '{"->":"→","=>":"⇒"}',
     smartQuotesEnabled: true,
@@ -166,6 +176,8 @@ export function normalizeUserSettings(
     d2Command: 'd2',
     previewThemeStyles: {},
     supermarkCaptionGuidelines: true,
+    enableCodeExecution: false,
+    codeExecutionTimeoutSeconds: 5,
   };
 
   const rawFontFamily = pickValue<string>(
@@ -193,6 +205,11 @@ export function normalizeUserSettings(
     ),
     typewriterMode: Boolean(pickValue(raw, ['typewriterMode', 'editor.typewriterMode'], base.typewriterMode)),
     focusMode: Boolean(pickValue(raw, ['focusMode', 'editor.focusMode'], base.focusMode)),
+    focusModeScope: oneOf(
+      pickValue(raw, ['focusModeScope', 'editor.focusModeScope'], base.focusModeScope ?? 'line'),
+      ['line', 'sentence', 'paragraph'] as const,
+      base.focusModeScope ?? 'line',
+    ),
     livePreview: Boolean(pickValue(raw, ['livePreview', 'editor.livePreview'], base.livePreview)),
     lineWrapping: Boolean(pickValue(raw, ['lineWrapping', 'editor.lineWrapping'], base.lineWrapping)),
     lineHeight: numberIn(pickValue(raw, ['lineHeight', 'editor.lineHeight'], base.lineHeight), 1, 3, base.lineHeight),
@@ -206,6 +223,12 @@ export function normalizeUserSettings(
     ),
     imagePasteFolder: String(
       pickValue(raw, ['imagePasteFolder', 'editor.imagePasteFolder'], base.imagePasteFolder),
+    ),
+    dailyNotesFolder: String(
+      pickValue(raw, ['dailyNotesFolder', 'editor.dailyNotesFolder'], base.dailyNotesFolder ?? 'daily'),
+    ),
+    dailyNotesTemplate: String(
+      pickValue(raw, ['dailyNotesTemplate', 'editor.dailyNotesTemplate'], base.dailyNotesTemplate ?? 'Daily Note'),
     ),
     autoArrows: Boolean(
       pickValue(raw, ['autoArrows', 'editor.autoArrows'], base.autoArrows),
@@ -262,6 +285,23 @@ export function normalizeUserSettings(
         ['supermarkCaptionGuidelines', 'preview.supermarkCaptionGuidelines'],
         base.supermarkCaptionGuidelines,
       ),
+    ),
+    enableCodeExecution: Boolean(
+      pickValue(
+        raw,
+        ['enableCodeExecution', 'preview.enableCodeExecution'],
+        base.enableCodeExecution,
+      ),
+    ),
+    codeExecutionTimeoutSeconds: numberIn(
+      pickValue(
+        raw,
+        ['codeExecutionTimeoutSeconds', 'preview.codeExecutionTimeoutSeconds'],
+        base.codeExecutionTimeoutSeconds,
+      ),
+      1,
+      60,
+      base.codeExecutionTimeoutSeconds,
     ),
   };
 }
@@ -908,8 +948,11 @@ export function createSettingsModal(
       case 'focusMode':
         configModule?.setFocusMode?.({ enabled: Boolean(value) });
         break;
+      case 'focusModeScope':
+        window.chromeUI?.setFocusModeScope(oneOf(value, ['line', 'sentence', 'paragraph'], 'line'));
+        break;
       case 'livePreview':
-        // Hybridview is controlled from View → Hybridview rather than Settings.
+        // Hybrid View is controlled from View → Hybrid View rather than Settings.
         break;
       case 'lineWrapping':
         configModule?.setLineWrapping?.({ enabled: Boolean(value) });
@@ -935,6 +978,9 @@ export function createSettingsModal(
         window.config.imagePasteFolder = folder;
         break;
       }
+      case 'dailyNotesFolder':
+      case 'dailyNotesTemplate':
+        break;
       case 'smartQuotesEnabled':
         configModule?.setSmartQuotesEnabled?.({ enabled: Boolean(value) });
         break;
@@ -1018,6 +1064,11 @@ export function createSettingsModal(
           window.chromeUI.setSupermarkCaptionGuidelines(Boolean(value));
         }
         break;
+      case 'enableCodeExecution':
+        window.chromeUI?.setCodeExecutionEnabled(Boolean(value));
+        break;
+      case 'codeExecutionTimeoutSeconds':
+        break;
       case 'diagramServer':
         if (window.chromeUI === undefined) {
           setDiagramServer(String(value));
@@ -1059,6 +1110,7 @@ export function createSettingsModal(
     applyLocalChange('invisiblesBehavior', next.invisiblesBehavior);
     applyLocalChange('typewriterMode', next.typewriterMode);
     applyLocalChange('focusMode', next.focusMode);
+    applyLocalChange('focusModeScope', next.focusModeScope ?? 'line');
     applyLocalChange('livePreview', next.livePreview);
     applyLocalChange('lineWrapping', next.lineWrapping);
     applyLocalChange('lineHeight', next.lineHeight);
@@ -1079,6 +1131,8 @@ export function createSettingsModal(
     applyLocalChange('d2Command', next.d2Command);
     applyLocalChange('previewThemeStyles', next.previewThemeStyles);
     applyLocalChange('supermarkCaptionGuidelines', next.supermarkCaptionGuidelines);
+    applyLocalChange('enableCodeExecution', next.enableCodeExecution);
+    applyLocalChange('codeExecutionTimeoutSeconds', next.codeExecutionTimeoutSeconds);
     document.documentElement.dataset.appearance = next.appearance;
   }
 
@@ -1200,6 +1254,18 @@ export function createSettingsModal(
     editSection.appendChild(createToggle('Focus Mode', settings.focusMode, value => {
       void updateSetting('focusMode', value);
     }));
+    editSection.appendChild(createSelect(
+      'Focus Mode Scope',
+      [
+        { value: 'line', label: 'Line' },
+        { value: 'sentence', label: 'Sentence' },
+        { value: 'paragraph', label: 'Paragraph' },
+      ],
+      settings.focusModeScope ?? 'line',
+      value => {
+        void updateSetting('focusModeScope', value);
+      },
+    ));
     const lineHeightField = createSelect('Line Height', lineHeightOptions, settings.lineHeight, value => {
       void updateSetting('lineHeight', value);
     });
@@ -1619,6 +1685,12 @@ export function createSettingsModal(
     section.appendChild(createSelect('Default Line Endings', lineBreakOptions, settings.defaultLineBreak, value => {
       void updateSetting('defaultLineBreak', value);
     }));
+    section.appendChild(createTextField('Daily Notes Folder', settings.dailyNotesFolder ?? 'daily', 'daily', value => {
+      void updateSetting('dailyNotesFolder', value);
+    }));
+    section.appendChild(createTextField('Daily Notes Template', settings.dailyNotesTemplate ?? 'Daily Note', 'Daily Note', value => {
+      void updateSetting('dailyNotesTemplate', value);
+    }));
     const rendererOptions = listMarkdownRenderers().map(engine => ({ value: engine.id, label: engine.name }));
     section.appendChild(createSelect('Markdown Parser', rendererOptions, settings.markdownRenderer, value => {
       void updateSetting('markdownRenderer', value);
@@ -1963,6 +2035,15 @@ export function createSettingsModal(
     }));
     createElement('div', 'markedit-settings-hint', guidelinesSection,
       'Applies SuperMark Caption Guideline conventions for diagrams, tables, code blocks, and figures.');
+
+    guidelinesSection.appendChild(createToggle('Execute Code Chunks', settings.enableCodeExecution, value => {
+      void updateSetting('enableCodeExecution', value);
+    }));
+    guidelinesSection.appendChild(createNumberStepper('Code Execution Timeout (s)', settings.codeExecutionTimeoutSeconds, 1, 60, value => {
+      void updateSetting('codeExecutionTimeoutSeconds', value);
+    }));
+    createElement('div', 'markedit-settings-hint', guidelinesSection,
+      'Allows running {python run}, {js run}, and {sh run} chunks only in documents with execute: true in frontmatter. Only enable for trusted documents.');
 
     const options = previewStyleThemeOptions();
     const current = options.find(option => option.value === previewStyleThemeKey);

@@ -296,6 +296,9 @@ function updateFocusModeStyle(enabled: boolean) {
       .cm-line:not(.cm-selectedLineRange), .cm-gutterElement:not(.cm-activeLineGutter) {
         opacity: 0.25;
       }
+      .cm-focus-sentence-dim {
+        opacity: 0.25;
+      }
     `, false);
 
     // The state is not initially correct without a focus refresh

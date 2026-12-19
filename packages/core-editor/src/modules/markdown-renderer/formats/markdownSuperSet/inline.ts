@@ -1,3 +1,4 @@
+import { getCitation, formatShortCitationAuthor } from '../../../completion/citationCompletion';
 import { escapeHtml } from '../../utils';
 import { filterHtmlTag, htmlTagPattern, isSafeUrl, scopedDocumentStyle } from '../../core/htmlSanitizer';
 import { parseAttributes, safeClassNames, sanitizeSize } from './attributes';
@@ -822,7 +823,29 @@ function scanBracket(text: string, index: number, state: InlineState): { html: s
   // Citation [@key], [see @key, p. 3; @other]
   const citation = /^\[([^[\]\n]*?@[A-Za-z0-9_][^[\]\n]*)\]/.exec(rest);
   if (citation !== null && !['(', '['].includes(text[index + citation[0].length] ?? '')) {
-    return { html: `<span class="msm-citation">[${parseInline(citation[1], context, state.inLink)}]</span>`, end: index + citation[0].length };
+    const rawCitation = citation[1];
+    const keyMatches = Array.from(rawCitation.matchAll(/@([A-Za-z0-9_][A-Za-z0-9_.:-]*)/g));
+    const resolvedParts: string[] = [];
+    for (const m of keyMatches) {
+      const key = m[1];
+      const entry = context.citationsMap.get(key) ?? getCitation(key);
+      if (entry !== undefined) {
+        if (!context.citationOrder.includes(key)) {
+          context.citationOrder.push(key);
+        }
+        const shortAuthor = escapeHtml(formatShortCitationAuthor(entry.authors));
+        const year = entry.year !== '' ? `, ${escapeHtml(entry.year)}` : '';
+        const titleAttr = escapeHtml(`${entry.authors}${entry.year !== '' ? ` (${entry.year})` : ''}. ${entry.title}`.trim());
+        resolvedParts.push(`<a href="#bib-${escapeHtml(key)}" title="${titleAttr}">${shortAuthor}${year}</a>`);
+      }
+    }
+    if (resolvedParts.length > 0) {
+      return {
+        html: `<span class="msm-citation is-resolved">(${resolvedParts.join('; ')})</span>`,
+        end: index + citation[0].length,
+      };
+    }
+    return { html: `<span class="msm-citation">[${parseInline(rawCitation, context, state.inLink)}]</span>`, end: index + citation[0].length };
   }
 
   const close = findClosingBracket(text, index);

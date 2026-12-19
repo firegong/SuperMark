@@ -7,6 +7,8 @@ import { displayKeyCombo, effectiveKeybindings } from './keybindings';
 import { FolderNode, getCurrentFolderPath, getCurrentFolderTree, isSidebarVisible, setActiveTab, toggleSidebar } from './sidebar';
 import { closeTab, createNewTab, getActiveTab, reopenLastClosedTab, stepAdjacentTab, togglePinTab } from './documentTabs';
 import { getSupermarkCaptionGuidelines, isPreviewSyncScroll, setSupermarkCaptionGuidelines } from './markdownPreview';
+import { stepDailyNote } from './dailyNotes';
+import { closeReferencePane } from './referencePane';
 import { createElement } from './utils';
 
 export type PaletteMode = 'file' | 'command' | 'heading' | 'line';
@@ -393,9 +395,9 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
     {
       id: 'toggleSplitPreview',
       category: 'View',
-      label: 'Toggle Splitview',
+      label: 'Toggle Split View',
       keybindingActionId: 'toggleSplitPreview',
-      keywords: ['split', 'splitview', 'render', 'markdown'],
+      keywords: ['split', 'split view', 'splitview', 'render', 'markdown'],
       run: () => ui()?.toggleMarkdownPreview('split'),
     },
     {
@@ -409,9 +411,89 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
     {
       id: 'toggleLivePreview',
       category: 'View',
-      label: 'Toggle Hybridview',
-      keywords: ['hybrid', 'hybridview', 'wysiwyg', 'inline', 'live preview'],
+      label: 'Toggle Hybrid View',
+      keywords: ['hybrid', 'hybrid view', 'hybridview', 'wysiwyg', 'inline', 'live preview'],
       run: () => ui()?.toggleMarkdownPreview('hybrid'),
+    },
+    {
+      id: 'openKnowledgeGraph',
+      category: 'PKM',
+      label: 'Open Knowledge Graph (Workspace)',
+      keybindingActionId: 'openGraph',
+      keywords: ['graph', 'network', 'backlinks', 'pkm'],
+      run: () => ui()?.openGraphModal('workspace'),
+    },
+    {
+      id: 'openLocalGraph',
+      category: 'PKM',
+      label: 'Open Local Note Graph',
+      keywords: ['graph', 'local', 'neighbors'],
+      run: () => ui()?.openGraphModal('local'),
+    },
+    {
+      id: 'openDailyNote',
+      category: 'PKM',
+      label: "Open Today's Daily Note",
+      keybindingActionId: 'openDailyNote',
+      keywords: ['daily', 'journal', 'today'],
+      run: () => ui()?.openDailyNote(),
+    },
+    {
+      id: 'openDailyCalendar',
+      category: 'PKM',
+      label: 'Open Daily Notes Calendar',
+      keywords: ['daily', 'calendar', 'journal'],
+      run: () => ui()?.openDailyCalendarModal(),
+    },
+    {
+      id: 'prevDailyNote',
+      category: 'PKM',
+      label: 'Open Previous Daily Note',
+      keywords: ['daily', 'yesterday', 'journal'],
+      run: () => stepDailyNote(-1),
+    },
+    {
+      id: 'nextDailyNote',
+      category: 'PKM',
+      label: 'Open Next Daily Note',
+      keywords: ['daily', 'tomorrow', 'journal'],
+      run: () => stepDailyNote(1),
+    },
+    {
+      id: 'checkWorkspaceLinks',
+      category: 'PKM',
+      label: 'Check Broken Links & Orphan Assets',
+      keywords: ['broken', 'links', 'missing', 'images', 'orphan', 'diagnostics'],
+      run: () => ui()?.openDiagnosticsModal(),
+    },
+    {
+      id: 'toggleReferencePane',
+      category: 'View',
+      label: 'Toggle Side-by-Side Reference Note',
+      keybindingActionId: 'toggleReferencePane',
+      keywords: ['split', 'reference', 'compare', 'pane'],
+      run: () => ui()?.toggleReferencePane(),
+    },
+    {
+      id: 'closeReferencePane',
+      category: 'View',
+      label: 'Close Reference Note Pane',
+      keywords: ['close', 'reference', 'pane'],
+      run: () => closeReferencePane(),
+    },
+    {
+      id: 'cycleFocusModeScope',
+      category: 'View',
+      label: 'Cycle Focus Mode Scope (Line / Sentence / Paragraph)',
+      keywords: ['focus', 'sentence', 'paragraph', 'dim'],
+      run: () => {
+        const cfg = window.config as { focusModeScope?: 'line' | 'sentence' | 'paragraph' };
+        const order = ['line', 'sentence', 'paragraph'] as const;
+        const curr = order.indexOf(cfg.focusModeScope ?? 'line');
+        const next = order[(curr + 1) % order.length];
+        ui()?.setFocusModeScope(next);
+        void window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { focusModeScope: next } });
+      },
     },
     {
       id: 'editorOnlyMode',

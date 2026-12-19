@@ -33,14 +33,18 @@ function loadVendorScript(url: string, description: string): Promise<void> {
 }
 
 /** Renders PlantUML / D2 / Graphviz with the locally installed tool. */
-export async function renderWithLocalTool(lang: string, code: string): Promise<string> {
+export async function renderWithLocalTool(lang: string, code: string, format?: 'svg' | 'png'): Promise<string> {
   const host = tauri();
   if (host === undefined) {
     throw new RendererUnavailableError('local tools are only available in the desktop app');
   }
 
   try {
-    return String(await host.invoke('diagram_render_local', { lang, source: code }));
+    return String(await host.invoke('diagram_render_local', {
+      lang,
+      source: code,
+      ...(format === 'png' ? { format: 'png' } : {}),
+    }));
   } catch (error) {
     const message = String(error);
     if (message.startsWith('not-installed:')) {

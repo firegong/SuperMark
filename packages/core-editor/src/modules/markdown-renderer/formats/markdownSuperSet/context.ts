@@ -1,4 +1,5 @@
 import type { MarkdownBlockPlugin, MarkdownRenderOptions } from '../../types';
+import type { CitationEntry } from '../../../completion/citationCompletion';
 
 /** Source line with its absolute (0-based) line number in the editor document. */
 export interface SourceLine {
@@ -36,6 +37,8 @@ export interface SuperMarkdownOptions extends MarkdownRenderOptions {
   enableSupermarkCaptionGuidelines?: boolean;
   /** Internal recursion guard for nested `![[note]]` embeds. */
   embedStack?: string[];
+  /** Optional bibliography entries for resolving `[@citekey]` academic citations. */
+  citations?: CitationEntry[];
 }
 
 export interface HeadingInfo {
@@ -60,6 +63,8 @@ export interface SuperContext {
   references: Map<string, { href: string; title: string }>;
   footnoteDefinitions: Map<string, SourceLine[]>;
   footnoteOrder: string[];
+  citationOrder: string[];
+  citationsMap: Map<string, CitationEntry>;
   headings: HeadingInfo[];
   labels: Map<string, LabelInfo>;
   duplicateLabels: Set<string>;

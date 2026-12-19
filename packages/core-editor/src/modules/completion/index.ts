@@ -143,6 +143,107 @@ export const referenceLinkCompletion = {
   },
 };
 
+const WORD_SCAN_WINDOW_CHARS = 120_000;
+const WORD_TOKEN_RE = /[\p{L}\p{N}][\p{L}\p{N}_-]{2,}/gu;
+
+/**
+ * Collects distinct word candidates from a window around the cursor, ordered by frequency
+ * and closeness so large documents stay responsive during typing.
+ */
+export function collectDocumentWordSuggestions(
+  docText: string,
+  cursorPos: number,
+  prefix: string,
+  maxResults = 25,
+): string[] {
+  if (prefix.length === 0) {
+    return [];
+  }
+
+  const lowerPrefix = prefix.toLowerCase();
+  const halfWindow = WORD_SCAN_WINDOW_CHARS / 2;
+  const start = Math.max(0, cursorPos - halfWindow);
+  const end = Math.min(docText.length, cursorPos + halfWindow);
+  const slice = docText.slice(start, end);
+
+  const counts = new Map<string, number>();
+  for (const match of slice.matchAll(WORD_TOKEN_RE)) {
+    const word = match[0];
+    if (word.length <= prefix.length || word === prefix) {
+      continue;
+    }
+    if (!word.toLowerCase().startsWith(lowerPrefix)) {
+      continue;
+    }
+    counts.set(word, (counts.get(word) ?? 0) + 1);
+  }
+
+  return Array.from(counts.entries())
+    .sort((a, b) => {
+      if (b[1] !== a[1]) {
+        return b[1] - a[1];
+      }
+      if (a[0].length !== b[0].length) {
+        return a[0].length - b[0].length;
+      }
+      return a[0].localeCompare(b[0]);
+    })
+    .slice(0, maxResults)
+    .map(([word]) => word);
+}
+
+/**
+ * In-document word completion source (M7.5), gated on `window.config.suggestWhileTyping`
+ * for automatic popups while still working on explicit trigger (e.g., Ctrl+Space).
+ */
+export const wordCompletion = {
+  autocomplete: (context: CompletionContext): CompletionResult | null => {
+    const autoEnabled = Boolean((window as unknown as { config?: { suggestWhileTyping?: boolean } }).config?.suggestWhileTyping);
+    if (!autoEnabled && !context.explicit) {
+      return null;
+    }
+
+    if (linkNodeName(context.state, context.pos) !== undefined) {
+      return null;
+    }
+
+    // Let slash commands and @citation completions own their specialized contexts.
+    if (
+      context.matchBefore(/(?:^|\s)\/[a-zA-Z0-9_-]*$/) !== null ||
+      context.matchBefore(/(?:^|[^\w@])@[A-Za-z0-9_.:-]*$/) !== null
+    ) {
+      return null;
+    }
+
+    const match = context.matchBefore(/[\p{L}\p{N}_-]+/u);
+    if (match === null) {
+      return null;
+    }
+    if (!context.explicit && match.text.length < 2) {
+      return null;
+    }
+
+    const suggestions = collectDocumentWordSuggestions(
+      context.state.doc.toString(),
+      context.pos,
+      match.text,
+    );
+    if (suggestions.length === 0) {
+      return null;
+    }
+
+    return {
+      from: match.from,
+      options: suggestions.map(word => ({
+        type: 'text',
+        label: word,
+        boost: -1,
+      })),
+      validFor: /^[\p{L}\p{N}_-]*$/u,
+    };
+  },
+};
+
 /**
  * The start of a multi-stage completion process:
  *
