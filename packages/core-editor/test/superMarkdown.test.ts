@@ -161,7 +161,18 @@ describe('SuperMarkdown: code and chunks (§4, §13–15)', () => {
   });
 
   test('run chunk without runner shows a notice', () => {
-    expect(render('---\nexecute: true\n---\n```{python run}\nprint(1)\n```')).toContain('msm-notice');
+    const html = render('---\nexecute: true\n---\n```{python run}\n#| label: sim_1\nprint(1)\n```');
+    expect(html).toContain('msm-notice');
+    expect(html).toContain('data-chunk-lang="python"');
+    expect(html).toContain('data-chunk-label="sim_1"');
+    expect(html).toContain('data-chunk-cache="true"');
+  });
+
+  test('diagram format=png and cache options propagate to placeholders (M7.2, M7.3)', () => {
+    const html = render('```{plantuml render label=fig:arch}\n#| format: png\n#| cache: true\nA -> B\n```');
+    expect(html).toContain('data-diagram-format="png"');
+    expect(html).toContain('data-diagram-label="fig:arch"');
+    expect(html).toContain('data-diagram-cache="true"');
   });
 
   test('raw blocks', () => {

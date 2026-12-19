@@ -1,6 +1,6 @@
 import { transformBytes } from './compression';
 import { diagramPlaceholder, renderedDiagram, type DiagramPlugin, type DiagramRenderContext } from './registry';
-import { cachedDiagramHtml, renderDiagramSources } from './strategy';
+import { cachedDiagramHtml, diagramFormat, renderDiagramSources } from './strategy';
 import { renderGraphvizLocally, renderWithLocalTool } from './local';
 
 /**
@@ -27,14 +27,19 @@ export async function encodeKrokiSource(text: string): Promise<string> {
   return toBase64Url(bytes);
 }
 
-export async function krokiImageUrl(server: string, type: string, source: string): Promise<string> {
-  const key = `${server}\u0000${type}\u0000${source}`;
+export async function krokiImageUrl(
+  server: string,
+  type: string,
+  source: string,
+  format: 'svg' | 'png' = 'svg',
+): Promise<string> {
+  const key = `${server}\u0000${format}\u0000${type}\u0000${source}`;
   const cached = urlCache.get(key);
   if (cached !== undefined) {
     return cached;
   }
 
-  const url = `${server}/${encodeURIComponent(type)}/svg/${await encodeKrokiSource(source)}`;
+  const url = `${server}/${encodeURIComponent(type)}/${format}/${await encodeKrokiSource(source)}`;
   if (urlCache.size > 200) {
     urlCache.clear();
   }
@@ -42,7 +47,7 @@ export async function krokiImageUrl(server: string, type: string, source: string
   return url;
 }
 
-type LocalRenderer = (lang: string, code: string) => Promise<string>;
+type LocalRenderer = (lang: string, code: string, format?: 'svg' | 'png') => Promise<string>;
 
 function createDiagramPlugin(id: string, name: string, languages: string[], local: LocalRenderer = renderWithLocalTool): DiagramPlugin {
   return {
@@ -53,11 +58,12 @@ function createDiagramPlugin(id: string, name: string, languages: string[], loca
       return renderCachedOrPlaceholder(id, name, lang, code, context);
     },
     async hydrate(element, code, lang, context) {
+      const requestedFormat = diagramFormat(context.options);
       await renderDiagramSources(element, {
         name,
         lang,
         code,
-        local: async () => local(lang, code),
+        local: async () => local(lang, code, requestedFormat),
         serverType: id,
       }, context);
     },
@@ -70,7 +76,19 @@ export function renderCachedOrPlaceholder(id: string, name: string, lang: string
   if (cached !== null) {
     return renderedDiagram(cached);
   }
-  return diagramPlaceholder(id, lang, code, `Rendering ${name} diagram…`, previewHtml);
+  const requestedFormat = diagramFormat(context.options);
+  const label = context.options.get('label');
+  const cacheOpt = context.options.get('cache')?.trim().toLowerCase();
+  const cache = cacheOpt === 'true' || cacheOpt === 'yes' || cacheOpt === '1';
+  return diagramPlaceholder(
+    id,
+    lang,
+    code,
+    `Rendering ${name} diagram…`,
+    previewHtml,
+    requestedFormat === 'png' ? 'png' : undefined,
+    cache && label !== undefined ? { label, cache: true } : undefined,
+  );
 }
 
 /** PlantUML: local `plantuml` (or plantuml.jar) first, then the diagram server. */

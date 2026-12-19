@@ -671,6 +671,8 @@ describe('Settings Modal', () => {
     d2Command: 'd2',
     previewThemeStyles: {},
     supermarkCaptionGuidelines: true,
+    enableCodeExecution: false,
+    codeExecutionTimeoutSeconds: 5,
     keybindings: '{}',
   };
 
@@ -1661,6 +1663,8 @@ describe('Settings Modal Window Controls', () => {
     d2Command: 'd2',
     previewThemeStyles: {},
     supermarkCaptionGuidelines: true,
+    enableCodeExecution: false,
+    codeExecutionTimeoutSeconds: 5,
     keybindings: '{}',
   };
 

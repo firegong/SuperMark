@@ -62,6 +62,8 @@ pub struct EditorConfig {
     pub read_only_mode: bool,
     pub typewriter_mode: bool,
     pub focus_mode: bool,
+    #[serde(default = "default_focus_mode_scope")]
+    pub focus_mode_scope: String,
     /// Render tables, math, diagrams and other elements inside the editor (off: plain source).
     #[serde(default)]
     pub live_preview: bool,
@@ -91,6 +93,22 @@ fn default_image_paste_folder() -> String {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_focus_mode_scope() -> String {
+    "line".to_string()
+}
+
+fn default_daily_notes_folder() -> String {
+    "daily".to_string()
+}
+
+fn default_daily_notes_template() -> String {
+    "Daily Note".to_string()
+}
+
+fn default_code_execution_timeout_secs() -> u32 {
+    5
 }
 
 impl Default for EditorConfig {
@@ -126,6 +144,9 @@ pub struct UserSettings {
     pub typewriter_mode: bool,
     #[serde(rename = "editor.focusMode")]
     pub focus_mode: bool,
+    #[serde(rename = "editor.focusModeScope")]
+    #[serde(default = "default_focus_mode_scope")]
+    pub focus_mode_scope: String,
     /// Render tables, math, diagrams and other elements inside the editor. Off by default:
     /// the editor shows Markdown source; the preview renders it.
     #[serde(rename = "editor.livePreview")]
@@ -166,6 +187,12 @@ pub struct UserSettings {
     /// Folder (relative to the document or using VS Code tokens like `${documentBaseName}`) where pasted images are saved.
     #[serde(rename = "editor.imagePasteFolder")]
     pub image_paste_folder: String,
+    #[serde(rename = "editor.dailyNotesFolder")]
+    #[serde(default = "default_daily_notes_folder")]
+    pub daily_notes_folder: String,
+    #[serde(rename = "editor.dailyNotesTemplate")]
+    #[serde(default = "default_daily_notes_template")]
+    pub daily_notes_template: String,
 
     #[serde(rename = "general.appearance")]
     pub appearance: String,
@@ -224,6 +251,15 @@ pub struct UserSettings {
     /// figures) in SuperMark Format without introducing incompatible core syntax.
     #[serde(rename = "preview.supermarkCaptionGuidelines")]
     pub supermark_caption_guidelines: bool,
+    /// Opt-in execution of `{lang run}` chunks when document frontmatter sets `execute: true`.
+    #[serde(rename = "preview.enableCodeExecution")]
+    pub enable_code_execution: bool,
+    /// Maximum runtime in seconds before killing an executable chunk.
+    #[serde(
+        rename = "preview.codeExecutionTimeoutSeconds",
+        default = "default_code_execution_timeout_secs"
+    )]
+    pub code_execution_timeout_seconds: u32,
 
     /// Version of the settings file format, for one-time migrations (see `migrate_settings`).
     #[serde(rename = "meta.settingsRevision")]
@@ -282,6 +318,7 @@ impl Default for UserSettings {
             invisibles_behavior: "selection".to_string(),
             typewriter_mode: false,
             focus_mode: false,
+            focus_mode_scope: default_focus_mode_scope(),
             live_preview: false,
             line_wrapping: true,
             line_height: 1.5,
@@ -297,6 +334,8 @@ impl Default for UserSettings {
             smart_quotes_enabled: true,
             selection_toolbar: true,
             image_paste_folder: default_image_paste_folder(),
+            daily_notes_folder: default_daily_notes_folder(),
+            daily_notes_template: default_daily_notes_template(),
             appearance: "system".to_string(),
             new_filename_extension: "md".to_string(),
             default_text_encoding: "UTF-8".to_string(),
@@ -314,6 +353,8 @@ impl Default for UserSettings {
             d2_command: "d2".to_string(),
             preview_theme_styles: json!({}),
             supermark_caption_guidelines: true,
+            enable_code_execution: false,
+            code_execution_timeout_seconds: default_code_execution_timeout_secs(),
             settings_revision: SETTINGS_REVISION,
         }
     }
@@ -344,6 +385,7 @@ impl UserSettings {
             read_only_mode: false,
             typewriter_mode: self.typewriter_mode,
             focus_mode: self.focus_mode,
+            focus_mode_scope: self.focus_mode_scope.clone(),
             live_preview: false,
             theme_extension: self.theme_extension.clone(),
             line_wrapping: self.line_wrapping,
@@ -381,6 +423,7 @@ impl UserSettings {
             );
             obj.insert("typewriterMode".to_string(), json!(self.typewriter_mode));
             obj.insert("focusMode".to_string(), json!(self.focus_mode));
+            obj.insert("focusModeScope".to_string(), json!(self.focus_mode_scope));
             obj.insert("livePreview".to_string(), json!(self.live_preview));
             obj.insert("lineWrapping".to_string(), json!(self.line_wrapping));
             obj.insert("lineHeight".to_string(), json!(self.line_height));
@@ -417,6 +460,14 @@ impl UserSettings {
             obj.insert(
                 "imagePasteFolder".to_string(),
                 json!(self.image_paste_folder),
+            );
+            obj.insert(
+                "dailyNotesFolder".to_string(),
+                json!(self.daily_notes_folder),
+            );
+            obj.insert(
+                "dailyNotesTemplate".to_string(),
+                json!(self.daily_notes_template),
             );
             obj.insert("appearance".to_string(), json!(self.appearance));
             obj.insert(
@@ -456,6 +507,14 @@ impl UserSettings {
                 "supermarkCaptionGuidelines".to_string(),
                 json!(self.supermark_caption_guidelines),
             );
+            obj.insert(
+                "enableCodeExecution".to_string(),
+                json!(self.enable_code_execution),
+            );
+            obj.insert(
+                "codeExecutionTimeoutSeconds".to_string(),
+                json!(self.code_execution_timeout_seconds),
+            );
         }
         val
     }
@@ -475,6 +534,7 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         "editor.invisiblesBehavior" | "invisiblesBehavior" => Some("editor.invisiblesBehavior"),
         "editor.typewriterMode" | "typewriterMode" => Some("editor.typewriterMode"),
         "editor.focusMode" | "focusMode" => Some("editor.focusMode"),
+        "editor.focusModeScope" | "focusModeScope" => Some("editor.focusModeScope"),
         "editor.livePreview" | "livePreview" => Some("editor.livePreview"),
         "editor.lineWrapping" | "lineWrapping" => Some("editor.lineWrapping"),
         "editor.lineHeight" | "lineHeight" => Some("editor.lineHeight"),
@@ -499,6 +559,8 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
             Some("assistant.selectionToolbar")
         }
         "editor.imagePasteFolder" | "imagePasteFolder" => Some("editor.imagePasteFolder"),
+        "editor.dailyNotesFolder" | "dailyNotesFolder" => Some("editor.dailyNotesFolder"),
+        "editor.dailyNotesTemplate" | "dailyNotesTemplate" => Some("editor.dailyNotesTemplate"),
         "general.appearance" | "appearance" => Some("general.appearance"),
         "general.newFilenameExtension" | "newFilenameExtension" => {
             Some("general.newFilenameExtension")
@@ -524,6 +586,12 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         "preview.themeStyles" | "previewThemeStyles" => Some("preview.themeStyles"),
         "preview.supermarkCaptionGuidelines" | "supermarkCaptionGuidelines" => {
             Some("preview.supermarkCaptionGuidelines")
+        }
+        "preview.enableCodeExecution" | "enableCodeExecution" => {
+            Some("preview.enableCodeExecution")
+        }
+        "preview.codeExecutionTimeoutSeconds" | "codeExecutionTimeoutSeconds" => {
+            Some("preview.codeExecutionTimeoutSeconds")
         }
         "meta.settingsRevision" => Some("meta.settingsRevision"),
         _ => None,
@@ -608,10 +676,14 @@ impl SettingsManager {
     }
 
     pub fn load_user_settings(&self) -> UserSettings {
+        self.try_load_valid_user_settings().unwrap_or_default()
+    }
+
+    /// Parses `settings.json` only when the file exists and contains valid JSON.
+    /// Used by the file watcher so a half-written editor save never resets active settings.
+    pub fn try_load_valid_user_settings(&self) -> Option<UserSettings> {
         let path = self.settings_file_path();
-        let Ok(raw) = fs::read_to_string(&path) else {
-            return UserSettings::default();
-        };
+        let raw = fs::read_to_string(&path).ok()?;
 
         if let Ok(val) = serde_json::from_str::<Value>(&raw) {
             if let Some(obj) = val.as_object() {
@@ -625,7 +697,7 @@ impl SettingsManager {
                     }
                     if let Ok(mut settings) = serde_json::from_value::<UserSettings>(base_val) {
                         migrate_settings(&mut settings, obj);
-                        return settings;
+                        return Some(settings);
                     }
                 }
             }
@@ -657,10 +729,10 @@ impl SettingsManager {
             s.suggest_while_typing = legacy.suggest_while_typing;
             s.auto_character_pairs = legacy.auto_character_pairs;
             s.smart_quotes_enabled = legacy.smart_quotes_enabled;
-            return s;
+            return Some(s);
         }
 
-        UserSettings::default()
+        None
     }
 
     pub fn save_user_settings(&self, settings: &UserSettings) -> Result<(), String> {
@@ -759,6 +831,7 @@ impl SettingsManager {
         let preview_theme_styles_json = serde_json::to_string(&settings.preview_theme_styles)
             .unwrap_or_else(|_| "{}".to_string());
         let supermark_caption_guidelines = settings.supermark_caption_guidelines;
+        let enable_code_execution = settings.enable_code_execution;
         let reduce_trans_str = if settings.reduce_transparency {
             "true"
         } else {
@@ -805,6 +878,7 @@ impl SettingsManager {
   window.chromeUI?.setThemeExtension?.({theme_extension_json});
   window.chromeUI?.setPreviewThemeStyles?.({preview_theme_styles_json});
   window.chromeUI?.setSupermarkCaptionGuidelines?.({supermark_caption_guidelines});
+  window.chromeUI?.setCodeExecutionEnabled?.({enable_code_execution});
 }})();"#
         )
     }
@@ -1084,5 +1158,26 @@ mod tests {
             .update_user_settings(&json!({ "appearance": "light" }))
             .expect("switch to light");
         assert_eq!(switched.effective_theme(), "rose-pine-dawn");
+    }
+
+    #[test]
+    fn try_load_valid_user_settings_ignores_invalid_partial_json() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = SettingsManager::with_dir(tmp.path());
+
+        assert!(mgr.try_load_valid_user_settings().is_none());
+
+        fs::write(mgr.settings_file_path(), r#"{ "editor.fontSize": "#).unwrap();
+        assert!(mgr.try_load_valid_user_settings().is_none());
+
+        fs::write(
+            mgr.settings_file_path(),
+            r#"{ "editor.fontSize": 19, "editor.tabSize": 4 }"#,
+        )
+        .unwrap();
+        let valid = mgr
+            .try_load_valid_user_settings()
+            .expect("valid settings JSON should parse");
+        assert_eq!(valid.font_size, 19.0);
     }
 }

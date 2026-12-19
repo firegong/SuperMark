@@ -127,7 +127,11 @@ async fn run<R: Runtime>(app: &AppHandle<R>, interactive: bool) -> Result<(), St
     match choice_for(&answer) {
         UpdateChoice::Later => return Ok(()),
         UpdateChoice::Skip => {
-            let _ = SettingsManager::new()
+            let mgr = SettingsManager::new();
+            if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+                watcher.ignore(mgr.settings_file_path());
+            }
+            let _ = mgr
                 .update_user_settings(&json!({ "general.skippedUpdateVersion": update.version }));
             return Ok(());
         }

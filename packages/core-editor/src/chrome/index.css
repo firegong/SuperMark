@@ -2159,6 +2159,17 @@ body > .markedit-preview-resizer {
   margin-right: 0;
 }
 
+/* PERF-001 Phase 3: skip layout/paint for off-screen blocks on large documents while keeping anchor scrolling and Find working. */
+.markedit-preview-body.is-virtualized > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
+}
+
+.markedit-pdf-export .markedit-preview-body.is-virtualized > * {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+}
+
 .markedit-preview-body h1,
 .markedit-preview-body h2,
 .markedit-preview-body h3,
@@ -2825,9 +2836,83 @@ li.markedit-preview-task-item > p {
 }
 
 .cm-live-table-wrap {
+  position: relative;
   margin: 6px 0;
   overflow-x: auto;
   cursor: text;
+}
+
+.cm-live-table-actions {
+  position: sticky;
+  left: 0;
+  display: inline-flex;
+  gap: 4px;
+  margin-bottom: 4px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.cm-live-table-wrap:hover .cm-live-table-actions,
+.cm-live-table-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cm-live-table-btn {
+  padding: 2px 7px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 4px;
+  background: var(--chrome-bg-solid);
+  color: var(--chrome-fg);
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.cm-live-table-btn:hover {
+  border-color: var(--chrome-accent);
+  color: var(--chrome-accent);
+}
+
+.cm-live-embed {
+  margin: 6px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--chrome-border);
+  border-left: 3px solid var(--chrome-accent);
+  border-radius: 6px;
+  background: var(--chrome-bg-solid);
+  cursor: pointer;
+}
+
+.cm-live-embed:hover {
+  border-color: var(--chrome-accent);
+}
+
+.cm-live-quote {
+  opacity: 0.92;
+}
+
+.cm-live-quote-bars {
+  display: inline-flex;
+  gap: 4px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+.cm-live-quote-bar {
+  display: inline-block;
+  width: 3px;
+  height: 1.15em;
+  border-radius: 2px;
+  background: var(--chrome-accent);
+  opacity: 0.65;
+}
+
+.cm-live-link-text {
+  color: var(--chrome-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .cm-live-table-wrap:hover .cm-live-table {
@@ -3781,6 +3866,10 @@ li.markedit-preview-task-item > p {
   text-decoration: underline dotted;
 }
 
+.markedit-editor-print-view {
+  display: none;
+}
+
 @media print {
   html,
   body,
@@ -3794,6 +3883,56 @@ li.markedit-preview-task-item > p {
   body * {
     visibility: hidden;
   }
+  body.markedit-editor-printing #markedit-workspace-column,
+  body.markedit-editor-printing .markedit-titlebar,
+  body.markedit-editor-printing .markedit-tab-bar,
+  body.markedit-editor-printing .markedit-status-bar,
+  body:not(.markedit-mode-split):not(.markedit-mode-preview):not(.markedit-exporting-pdf) .markedit-sidebar,
+  body:not(.markedit-mode-split):not(.markedit-mode-preview):not(.markedit-exporting-pdf) .markedit-titlebar,
+  body:not(.markedit-mode-split):not(.markedit-mode-preview):not(.markedit-exporting-pdf) .markedit-tab-bar {
+    display: none !important;
+  }
+  body.markedit-editor-printing .markedit-editor-print-view {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    color: var(--chrome-text, #1f2328);
+    background: transparent !important;
+  }
+  body.markedit-editor-printing .markedit-editor-print-view,
+  body.markedit-editor-printing .markedit-editor-print-view * {
+    visibility: visible !important;
+  }
+  .markedit-editor-print-code {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font: inherit;
+  }
+  .markedit-editor-print-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    break-inside: avoid;
+  }
+  .markedit-editor-print-ln {
+    min-width: 3em;
+    text-align: right;
+    color: #6e7781;
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .markedit-editor-print-text {
+    white-space: pre-wrap;
+    word-break: break-word;
+    flex: 1;
+    min-width: 0;
+  }
+  body:not(.markedit-mode-split):not(.markedit-mode-preview):not(.markedit-exporting-pdf):not(.markedit-editor-printing) #editor,
+  body:not(.markedit-mode-split):not(.markedit-mode-preview):not(.markedit-exporting-pdf):not(.markedit-editor-printing) #editor *,
   .markedit-markdown-preview-pane,
   .markedit-markdown-preview-pane *,
   .markedit-pdf-export,
@@ -3801,6 +3940,15 @@ li.markedit-preview-task-item > p {
     visibility: visible !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+  body:not(.markedit-mode-split):not(.markedit-mode-preview):not(.markedit-exporting-pdf):not(.markedit-editor-printing) #editor,
+  body:not(.markedit-mode-split):not(.markedit-mode-preview):not(.markedit-exporting-pdf):not(.markedit-editor-printing) .cm-editor,
+  body:not(.markedit-mode-split):not(.markedit-mode-preview):not(.markedit-exporting-pdf):not(.markedit-editor-printing) .cm-scroller {
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
   .markedit-markdown-preview-pane {
     position: static !important;
@@ -3817,6 +3965,8 @@ li.markedit-preview-task-item > p {
   }
   .markedit-preview-body > * {
     max-width: none !important;
+    content-visibility: visible !important;
+    contain-intrinsic-size: none !important;
   }
   .markedit-pdf-export h1,
   .markedit-pdf-export h2,
@@ -4602,4 +4752,340 @@ li.markedit-preview-task-item > p {
   color: var(--preview-fg, var(--chrome-text));
   box-shadow: var(--chrome-shadow);
   box-sizing: border-box;
+}
+
+/* Phase 10: Knowledge Graph, Daily Calendar, Diagnostics, Nested Tags, Reference Pane & Citations */
+
+.markedit-graph-dialog {
+  width: min(920px, 92vw);
+  height: min(640px, 88vh);
+  display: flex;
+  flex-direction: column;
+}
+
+.markedit-graph-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--chrome-border);
+}
+
+.markedit-graph-search {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+
+.markedit-graph-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--chrome-text);
+  cursor: pointer;
+}
+
+.markedit-graph-stats {
+  font-size: 12px;
+  color: var(--chrome-text-secondary);
+  margin-left: auto;
+}
+
+.markedit-graph-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 260px;
+  overflow: hidden;
+  background: var(--chrome-bg-solid);
+}
+
+.markedit-graph-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.markedit-graph-empty {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--chrome-text-secondary);
+  pointer-events: none;
+}
+
+.markedit-graph-tooltip {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--chrome-border);
+  background: var(--chrome-bg-solid);
+  color: var(--chrome-text);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.markedit-daily-dialog {
+  width: min(380px, 92vw);
+}
+
+.markedit-daily-quickbar,
+.markedit-daily-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+}
+
+.markedit-daily-month-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.markedit-daily-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  padding: 8px 16px 16px;
+}
+
+.markedit-daily-weekday {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chrome-text-secondary);
+  padding: 4px 0;
+}
+
+.markedit-daily-day {
+  position: relative;
+  padding: 6px 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chrome-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.markedit-daily-day:hover {
+  background: var(--chrome-hover);
+  border-color: var(--chrome-border);
+}
+
+.markedit-daily-day.is-today {
+  border-color: var(--chrome-accent);
+  font-weight: 700;
+}
+
+.markedit-daily-day.has-note::after {
+  content: '';
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: var(--chrome-accent);
+}
+
+.markedit-links-toolbar {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.markedit-links-toolbar .markedit-chrome-button {
+  flex: 1 1 0;
+  font-size: 11px;
+  padding: 4px 6px;
+}
+
+.markedit-links-tag-tree {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.markedit-links-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.markedit-links-tag-toggle,
+.markedit-links-tag-rename {
+  border: none;
+  background: transparent;
+  color: var(--chrome-text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.markedit-links-tag-rename {
+  margin-left: auto;
+  opacity: 0;
+}
+
+.markedit-links-tag-row:hover .markedit-links-tag-rename {
+  opacity: 1;
+}
+
+.markedit-links-tag-toggle:hover,
+.markedit-links-tag-rename:hover {
+  background: var(--chrome-hover);
+  color: var(--chrome-text);
+}
+
+.markedit-links-tag-spacer {
+  display: inline-block;
+  width: 14px;
+}
+
+.markedit-diag-dialog {
+  width: min(640px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.markedit-diag-summary {
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--chrome-text-secondary);
+  border-bottom: 1px solid var(--chrome-border);
+}
+
+.markedit-diag-body {
+  padding: 12px 16px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.markedit-diag-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.markedit-diag-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.markedit-diag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.markedit-diag-row,
+.markedit-diag-orphan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  background: var(--chrome-bg-solid);
+  color: var(--chrome-text);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.markedit-diag-row:hover {
+  border-color: var(--chrome-accent);
+}
+
+.markedit-diag-target {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markedit-diag-loc {
+  color: var(--chrome-text-secondary);
+  font-size: 11px;
+}
+
+.markedit-diag-empty {
+  font-size: 12px;
+  color: var(--chrome-text-secondary);
+}
+
+.markedit-reference-pane {
+  width: 44%;
+  min-width: 240px;
+  max-width: 65%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--chrome-border);
+  background: var(--preview-bg, var(--chrome-bg-solid));
+  color: var(--preview-fg, var(--chrome-text));
+  overflow: hidden;
+}
+
+.markedit-reference-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--chrome-border);
+  background: var(--chrome-bg-solid);
+}
+
+.markedit-reference-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.markedit-reference-body {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 12px 16px;
+}
+
+.markedit-reference-source {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.markedit-reference-empty {
+  padding: 24px 8px;
+  font-size: 13px;
+  color: var(--chrome-text-secondary);
+}
+
+.markedit-preview-body .msm-citation.is-resolved a {
+  color: var(--chrome-accent);
+  text-decoration: none;
+}
+
+.markedit-preview-body .msm-citation.is-resolved a:hover {
+  text-decoration: underline;
+}
+
+.markedit-preview-body .msm-bibliography {
+  margin-top: 24px;
+  font-size: 0.92em;
 }

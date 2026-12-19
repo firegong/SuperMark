@@ -173,6 +173,13 @@ const ICONS = {
     <svg width="15" height="15" viewBox="0 0 16 16" fill="#999999">
       <path d="M3.5 1A1.5 1.5 0 0 0 2 2.5v11A1.5 1.5 0 0 0 3.5 15h9a1.5 1.5 0 0 0 1.5-1.5v-8L9.5 1h-6zm5 1.5L12 6H8.5V2.5z"/>
     </svg>`,
+  calendar: `
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2" y="3" width="12" height="11" rx="1.5"/>
+      <line x1="2" y1="6.5" x2="14" y2="6.5"/>
+      <line x1="5" y1="1.5" x2="5" y2="4"/>
+      <line x1="11" y1="1.5" x2="11" y2="4"/>
+    </svg>`,
 };
 
 // -----------------------------------------------------------------------------
@@ -343,6 +350,14 @@ function registerDefaultTabs(): void {
         },
       });
       if (currentFolderTree !== null) {
+        actions.push({
+          id: 'daily-note',
+          title: 'Daily Notes Calendar (Ctrl+Alt+D for Today)',
+          iconSvg: ICONS.calendar,
+          onClick: () => {
+            window.chromeUI?.openDailyCalendarModal();
+          },
+        });
         actions.push({
           id: 'new-file',
           title: 'New File',
@@ -1089,6 +1104,17 @@ export function startRenameTreeItem(targetPath: string): void {
     if (typeof api?.moveFile === 'function') {
       const ok = await api.moveFile({ options: { from: targetPath, to: newPath, overwrite: false } });
       if (ok) {
+        if (currentFolderPath !== null && /\.(?:md|markdown|mdown|mkd)$/i.test(targetPath)) {
+          try {
+            await invoke()?.('update_links_for_rename', {
+              folder: currentFolderPath,
+              oldPath: targetPath,
+              newPath,
+            });
+          } catch {
+            // Keep rename successful even if link refactor fails
+          }
+        }
         if (expandedPaths.delete(targetPath)) {
           expandedPaths.add(newPath);
         }
@@ -1164,6 +1190,13 @@ export function showFileTreeContextMenu(
         enabled: target.supported,
         run: async () => {
           await inv?.('open_document', { path: target.path });
+        },
+      },
+      {
+        label: 'Open as Reference Note',
+        enabled: target.supported,
+        run: () => {
+          void window.chromeUI?.openReferencePane(target.path);
         },
       },
       {

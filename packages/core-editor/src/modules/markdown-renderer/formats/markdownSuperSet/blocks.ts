@@ -373,8 +373,15 @@ function renderCodeBlock(
   const lang = codeInfo.lang.toLowerCase();
   const inlineCaption = codeInfo.attributes.values.get('caption')
     ?? (isSupermarkCaptionGuidelinesEnabled(context) ? codeInfo.attributes.values.get('title') : undefined);
+  const inlineFormat = codeInfo.attributes.values.get('format');
+  if (inlineFormat !== undefined && !options.has('format')) {
+    options.set('format', inlineFormat);
+  }
   const caption = inlineCaption ?? externalCaption?.caption;
-  const label = codeInfo.attributes.values.get('label') ?? codeInfo.attributes.id ?? externalCaption?.label ?? undefined;
+  const label = codeInfo.attributes.values.get('label') ?? codeInfo.attributes.id ?? externalCaption?.label ?? options.get('label') ?? undefined;
+  if (label !== undefined && !options.has('label')) {
+    options.set('label', label);
+  }
 
   // Diagrams (§14)
   if (isDiagramLanguage(lang)) {
@@ -433,9 +440,15 @@ function renderCodeBlock(
     }
     if (output) {
       const result = context.options.codeRunner?.(lang, code, options) ?? null;
-      html += result === null
-        ? notice(`Running "${lang}" chunks is not available in the preview.`)
-        : `<pre class="msm-output"><code>${escapeHtml(result)}</code></pre>`;
+      if (result !== null) {
+        html += `<pre class="msm-output"><code>${escapeHtml(result)}</code></pre>`;
+      } else {
+        const useCache = optionFlag(options, 'cache', true);
+        const labelAttr = label !== undefined && label.trim().length > 0
+          ? ` data-chunk-label="${escapeHtml(label.trim())}"`
+          : '';
+        html += `<div class="msm-chunk-output is-pending" data-chunk-lang="${escapeHtml(lang)}" data-chunk-cache="${useCache ? 'true' : 'false'}"${labelAttr}><div class="msm-notice msm-chunk-status">Pending execution of "${escapeHtml(lang)}" chunk…</div><pre class="msm-chunk-source" hidden>${escapeHtml(code)}</pre></div>`;
+      }
     }
     return `<div ${blockAttributes(line, 'msm-chunk')}${idAttr}>${html}</div>`;
   }

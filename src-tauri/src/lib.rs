@@ -1,5 +1,7 @@
 pub mod bridge;
+pub mod citations;
 pub mod clipboard_image;
+pub mod code_exec;
 pub mod diagnostics;
 pub mod diagrams;
 pub mod document;
@@ -410,12 +412,18 @@ async fn view_state_changed(
 /// Renders a PlantUML / D2 / Graphviz diagram with the locally installed tool (see `diagrams`).
 /// Errors start with `not-installed:` (try another renderer) or `failed:` (diagram error).
 #[tauri::command]
-async fn diagram_render_local(lang: String, source: String) -> Result<String, String> {
+async fn diagram_render_local(
+    lang: String,
+    source: String,
+    format: Option<String>,
+) -> Result<String, String> {
     let settings = SettingsManager::new().load_user_settings();
+    let requested_format = format.unwrap_or_else(|| "svg".to_string());
     tauri::async_runtime::spawn_blocking(move || {
-        diagrams::render_local_with_java(
+        diagrams::render_local_with_java_and_format(
             &lang,
             &source,
+            &requested_format,
             |tool| match tool {
                 "plantuml" => settings.plantuml_command.clone(),
                 "d2" => settings.d2_command.clone(),
@@ -429,6 +437,85 @@ async fn diagram_render_local(lang: String, source: String) -> Result<String, St
     })
     .await
     .map_err(|err| format!("failed: {err}"))?
+}
+
+/// Executes an allowlisted SuperMark Format code chunk (`{lang run}`) when explicitly enabled in
+/// Settings → Preview (`enableCodeExecution`), optionally reusing `.cache/<label>.json`.
+#[tauri::command]
+async fn execute_code_chunk(
+    lang: String,
+    code: String,
+    label: Option<String>,
+    use_cache: Option<bool>,
+    document_path: Option<String>,
+) -> Result<String, String> {
+    let settings = SettingsManager::new().load_user_settings();
+    if !settings.enable_code_execution {
+        return Err("disabled: Code chunk execution is disabled in Settings → Preview.".to_string());
+    }
+
+    let doc_dir = document_path
+        .as_deref()
+        .map(std::path::PathBuf::from)
+        .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+    let working_dir = doc_dir.clone().unwrap_or_else(std::env::temp_dir);
+    let cache_enabled = use_cache.unwrap_or(true);
+    let timeout_secs = u64::from(settings.code_execution_timeout_seconds);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        if cache_enabled {
+            if let (Some(dir), Some(lbl)) = (doc_dir.as_deref(), label.as_deref()) {
+                if let Some(cached) = code_exec::read_chunk_cache(dir, lbl, "chunk", &lang, &code) {
+                    return Ok(cached);
+                }
+            }
+        }
+
+        let output = code_exec::execute_chunk_process(&lang, &code, &working_dir, timeout_secs)?;
+        if cache_enabled {
+            if let (Some(dir), Some(lbl)) = (doc_dir.as_deref(), label.as_deref()) {
+                let _ = code_exec::write_chunk_cache(dir, lbl, "chunk", &lang, &code, &output);
+            }
+        }
+        Ok(output)
+    })
+    .await
+    .map_err(|err| format!("Execution task failed: {err}"))?
+}
+
+#[tauri::command]
+async fn doc_cache_read(
+    document_path: String,
+    label: String,
+    kind: String,
+    key: String,
+    content: String,
+) -> Result<Option<String>, String> {
+    let Some(doc_dir) = std::path::PathBuf::from(document_path)
+        .parent()
+        .map(std::path::Path::to_path_buf)
+    else {
+        return Ok(None);
+    };
+    Ok(code_exec::read_chunk_cache(&doc_dir, &label, &kind, &key, &content))
+}
+
+#[tauri::command]
+async fn doc_cache_write(
+    document_path: String,
+    label: String,
+    kind: String,
+    key: String,
+    content: String,
+    output: String,
+) -> Result<(), String> {
+    let Some(doc_dir) = std::path::PathBuf::from(document_path)
+        .parent()
+        .map(std::path::Path::to_path_buf)
+    else {
+        return Ok(());
+    };
+    code_exec::write_chunk_cache(&doc_dir, &label, &kind, &key, &content, &output)
 }
 
 /// Reports which local diagram tools are installed (Settings → Check Local Tools).
@@ -624,6 +711,9 @@ async fn settings_update(
     patch: Value,
 ) -> Result<Value, String> {
     let mgr = SettingsManager::new();
+    if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+        watcher.ignore(mgr.settings_file_path());
+    }
     let updated = mgr.update_user_settings(&patch)?;
     menu::sync_theme_mode_menu(&app, updated.appearance == "dark");
     let sync_js = mgr.build_live_sync_js(&updated);
@@ -636,6 +726,9 @@ async fn settings_update(
 #[tauri::command]
 async fn settings_reset(app: AppHandle) -> Result<Value, String> {
     let mgr = SettingsManager::new();
+    if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+        watcher.ignore(mgr.settings_file_path());
+    }
     let defaults = mgr.reset_user_settings()?;
     menu::sync_theme_mode_menu(&app, defaults.appearance == "dark");
     let sync_js = mgr.build_live_sync_js(&defaults);
@@ -1431,6 +1524,102 @@ async fn workspace_tags(folder: String) -> Result<Vec<knowledge::WorkspaceTag>, 
 }
 
 #[tauri::command]
+async fn workspace_graph(
+    folder: String,
+    center_path: Option<String>,
+    depth: Option<usize>,
+    include_tags: Option<bool>,
+) -> Result<knowledge::WorkspaceGraph, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        knowledge::workspace_graph(&folder, center_path.as_deref(), depth, include_tags.unwrap_or(true))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn rename_workspace_tag(
+    folder: String,
+    old_tag: String,
+    new_tag: String,
+) -> Result<knowledge::TagRenameReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        knowledge::rename_workspace_tag(&folder, &old_tag, &new_tag)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn update_links_for_rename(
+    folder: String,
+    old_path: String,
+    new_path: String,
+) -> Result<knowledge::LinkRefactorReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        knowledge::update_links_for_rename(&folder, &old_path, &new_path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn workspace_diagnostics(folder: String) -> Result<knowledge::WorkspaceDiagnostics, String> {
+    tauri::async_runtime::spawn_blocking(move || knowledge::workspace_diagnostics(&folder))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn delete_orphan_assets(folder: String, paths: Vec<String>) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || knowledge::delete_orphan_assets(&folder, &paths))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn workspace_citations(
+    folder: Option<String>,
+    current_doc_path: Option<String>,
+) -> Result<citations::CitationsIndex, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        citations::workspace_citations(folder.as_deref(), current_doc_path.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ensure_daily_note(
+    workspace_folder: String,
+    date_str: String,
+    notes_folder: Option<String>,
+    template_name: Option<String>,
+) -> Result<templates::DailyNoteResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = SettingsManager::new().load_user_settings();
+        let folder = notes_folder.unwrap_or(settings.daily_notes_folder);
+        let tpl = template_name.or(Some(settings.daily_notes_template));
+        templates::ensure_daily_note(&workspace_folder, &date_str, &folder, tpl.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn list_daily_note_dates(
+    workspace_folder: String,
+    notes_folder: Option<String>,
+) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = notes_folder.unwrap_or_else(|| SettingsManager::new().load_user_settings().daily_notes_folder);
+        templates::list_daily_note_dates(&workspace_folder, &folder)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn pandoc_status() -> Result<pandoc::PandocStatus, String> {
     tauri::async_runtime::spawn_blocking(pandoc::pandoc_status)
         .await
@@ -1951,6 +2140,20 @@ pub fn run() {
                     }
                 }
 
+                // Live-reload manual edits to settings.json across all open windows.
+                let settings_mgr = crate::settings::SettingsManager::new();
+                let settings_norm = crate::document::watcher::normalize_path(&settings_mgr.settings_file_path());
+                if crate::document::watcher::normalize_path(&path) == settings_norm {
+                    if let Some(reloaded) = settings_mgr.try_load_valid_user_settings() {
+                        menu::sync_theme_mode_menu(&app, reloaded.appearance == "dark");
+                        let sync_js = settings_mgr.build_live_sync_js(&reloaded);
+                        for (_, webview) in app.webview_windows() {
+                            let _ = webview.eval(&sync_js);
+                        }
+                    }
+                    return;
+                }
+
                 // Find the window whose document is this file (compare normalized paths).
                 let norm = crate::document::watcher::normalize_path(&path);
                 let target_label = app
@@ -2022,6 +2225,7 @@ pub fn run() {
                     ));
                 }
             }) {
+                let _ = watcher.watch_settings_file(crate::settings::SettingsManager::new().settings_file_path());
                 app.manage(watcher);
             }
 
@@ -2261,6 +2465,9 @@ pub fn run() {
             save_document_content,
             save_idle_backup,
             diagram_render_local,
+            execute_code_chunk,
+            doc_cache_read,
+            doc_cache_write,
             view_state_changed,
             document_content,
             document_meta,
@@ -2289,6 +2496,14 @@ pub fn run() {
             replace_in_files,
             workspace_backlinks,
             workspace_tags,
+            workspace_graph,
+            rename_workspace_tag,
+            update_links_for_rename,
+            workspace_diagnostics,
+            delete_orphan_assets,
+            workspace_citations,
+            ensure_daily_note,
+            list_daily_note_dates,
             pandoc_status,
             pandoc_export,
             list_templates,

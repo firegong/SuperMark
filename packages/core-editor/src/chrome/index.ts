@@ -19,6 +19,11 @@ import { createExtensionsModal, ExtensionsManagerTab } from './extensionsModal';
 import { createSettingsModal, SettingsTab } from './settingsModal';
 import { createVersionHistoryModal } from './versionHistoryModal';
 import { createTemplateModal } from './templateModal';
+import { createGraphModal } from './graphModal';
+import { createDailyCalendarModal, openDailyNote } from './dailyNotes';
+import { createDiagnosticsModal } from './diagnosticsModal';
+import { openReferencePane, toggleReferencePane } from './referencePane';
+import { selectedLinesDecoration } from '../styling/nodes/selection';
 import { exportDocumentWithPandoc, type PandocExportFormat } from './pandocExport';
 import { resolveKeybinding } from './keybindings';
 import { toggleSidebar, setActiveTab, isSidebarVisible } from './sidebar';
@@ -33,6 +38,7 @@ import {
   registerMarkdownRenderer,
   setMarkdownRenderer,
   setSupermarkCaptionGuidelines,
+  setCodeExecutionEnabled,
   refreshMarkdownPreview,
   publishViewState,
   togglePreviewSyncScroll,
@@ -337,6 +343,62 @@ export function initChromeUI(): void {
       root.appendChild(activePanel);
       modal.focus();
     },
+    openGraphModal(initialMode) {
+      closeActive();
+
+      const modal = createGraphModal(() => {
+        activePanel = null;
+        activeCloseHandler = null;
+      }, initialMode);
+
+      activePanel = modal.element;
+      activeCloseHandler = modal.close;
+      root.appendChild(activePanel);
+      modal.focus();
+    },
+    openDailyNote(dateStr) {
+      void openDailyNote(dateStr);
+    },
+    openDailyCalendarModal() {
+      closeActive();
+
+      const modal = createDailyCalendarModal(() => {
+        activePanel = null;
+        activeCloseHandler = null;
+      });
+
+      activePanel = modal.element;
+      activeCloseHandler = modal.close;
+      root.appendChild(activePanel);
+      modal.focus();
+    },
+    openDiagnosticsModal() {
+      closeActive();
+
+      const modal = createDiagnosticsModal(() => {
+        activePanel = null;
+        activeCloseHandler = null;
+      });
+
+      activePanel = modal.element;
+      activeCloseHandler = modal.close;
+      root.appendChild(activePanel);
+      modal.focus();
+    },
+    openReferencePane(filePath) {
+      return openReferencePane(filePath);
+    },
+    toggleReferencePane() {
+      toggleReferencePane();
+    },
+    setFocusModeScope(scope) {
+      (window.config as { focusModeScope?: string }).focusModeScope = scope;
+      const editor = window.editor as typeof window.editor | undefined;
+      const dynamics = (window as unknown as { dynamics?: { selectedLines?: { reconfigure: (ext: unknown) => unknown } } }).dynamics;
+      if (editor !== undefined && typeof editor.dispatch === 'function' && dynamics?.selectedLines !== undefined && window.config.focusMode) {
+        editor.dispatch({ effects: dynamics.selectedLines.reconfigure(selectedLinesDecoration) as never });
+      }
+    },
     toggleMarkdownPreview(preferredMode) {
       toggleMarkdownPreview(preferredMode as 'hybrid' | 'split' | 'preview' | undefined);
     },
@@ -407,6 +469,9 @@ export function initChromeUI(): void {
     setSupermarkCaptionGuidelines(enabled) {
       setSupermarkCaptionGuidelines(enabled);
     },
+    setCodeExecutionEnabled(enabled) {
+      setCodeExecutionEnabled(enabled);
+    },
     toggleEditorLivePreview() {
       toggleMarkdownPreview('hybrid');
     },
@@ -455,6 +520,11 @@ export function initChromeUI(): void {
     ?? savedSettings?.['preview.supermarkCaptionGuidelines'];
   if (typeof savedCaptionGuidelines === 'boolean') {
     setSupermarkCaptionGuidelines(savedCaptionGuidelines);
+  }
+  const savedCodeExecution = savedSettings?.enableCodeExecution
+    ?? savedSettings?.['preview.enableCodeExecution'];
+  if (typeof savedCodeExecution === 'boolean') {
+    setCodeExecutionEnabled(savedCodeExecution);
   }
   const reducedTransparency = savedSettings?.reduceTransparency ?? savedSettings?.['window.reduceTransparency'];
   if (reducedTransparency !== undefined) {
@@ -507,6 +577,9 @@ export function initChromeUI(): void {
     searchInFiles: () => { if (!isSidebarVisible()) toggleSidebar(true); setActiveTab('search', true); },
     openFiles: () => { if (!isSidebarVisible()) toggleSidebar(true); setActiveTab('files', true); },
     toggleSidebar: () => toggleSidebar(),
+    openDailyNote: () => { void openDailyNote(); },
+    openGraph: () => chromeUI.openGraphModal(),
+    toggleReferencePane: () => toggleReferencePane(),
     newTab: () => createNewTab(),
     closeTab: () => {
       const active = getActiveTab();

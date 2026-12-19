@@ -60,10 +60,18 @@ function canReuseNode(prev: Node, nextSig: NodeSignature): boolean {
   return true;
 }
 
+/** Number of top-level blocks above which preview enables CSS viewport virtualization. */
+export const VIRTUALIZATION_BLOCK_THRESHOLD = 200;
+
+function syncVirtualizationState(body: HTMLElement): void {
+  body.classList.toggle('is-virtualized', body.childElementCount >= VIRTUALIZATION_BLOCK_THRESHOLD);
+}
+
 /** Drops cached block signatures on `body` so the next render replaces everything cleanly. */
 export function resetPreviewDomCache(body: HTMLElement | null): void {
   if (body !== null) {
     body.replaceChildren();
+    body.classList.remove('is-virtualized');
   }
 }
 
@@ -77,6 +85,7 @@ export function patchPreviewHtml(body: HTMLElement, html: string): void {
     for (let node = body.firstChild; node !== null; node = node.nextSibling) {
       nodeSignatures.set(node, computeSignature(node));
     }
+    syncVirtualizationState(body);
     return;
   }
 
@@ -85,6 +94,7 @@ export function patchPreviewHtml(body: HTMLElement, html: string): void {
   const nextNodes = Array.from(template.content.childNodes);
   if (nextNodes.length === 0) {
     body.replaceChildren();
+    body.classList.remove('is-virtualized');
     return;
   }
 
@@ -124,6 +134,7 @@ export function patchPreviewHtml(body: HTMLElement, html: string): void {
     nodeSignatures.set(inserted, nextSigs[i]);
     body.insertBefore(inserted, anchor);
   }
+  syncVirtualizationState(body);
 }
 
 /**

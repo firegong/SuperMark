@@ -46,7 +46,8 @@ import { pasteImageHandler } from './modules/input/pasteImage';
 import { pasteTableHandler } from './modules/input/pasteTable';
 import { customizedCommandsKeymap, emojiDeletionKeymap } from './modules/commands';
 import { tableKeymap } from './modules/commands/tableCommands';
-import { autocompleteExtensions, standardLinkCompletion, referenceLinkCompletion } from './modules/completion';
+import { autocompleteExtensions, standardLinkCompletion, referenceLinkCompletion, wordCompletion } from './modules/completion';
+import { citationCompletion } from './modules/completion/citationCompletion';
 import { slashCommandCompletion } from './modules/completion/slashCommands';
 import { tocKeymap } from './modules/toc';
 import { userExtensions, userMarkdownConfigs, userCodeLanguages, userHTMLLanguage } from './api/methods';
@@ -165,6 +166,7 @@ export function extensions(options: { lineBreak?: string }) {
 
     // Enable autocomplete from language data
     autocompleteExtensions,
+    EditorState.languageData.of(() => [wordCompletion]),
 
     // Styling
     classHighlighters,
@@ -218,6 +220,7 @@ export function markdownConfigurations() {
     markdownLanguage.data.of(standardLinkCompletion),
     markdownLanguage.data.of(referenceLinkCompletion),
     markdownLanguage.data.of(slashCommandCompletion),
+    markdownLanguage.data.of(citationCompletion),
   ];
 }
 

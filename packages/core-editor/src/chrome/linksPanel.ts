@@ -43,12 +43,57 @@ interface WorkspaceTag {
   files: TagFileHit[];
 }
 
+interface TagTreeNode {
+  segment: string;
+  fullPath: string;
+  directTag?: WorkspaceTag;
+  totalFiles: number;
+  children: TagTreeNode[];
+}
+
 function invoke(): InvokeFn | undefined {
   return (window as unknown as { __TAURI_INTERNALS__?: { invoke?: InvokeFn } }).__TAURI_INTERNALS__?.invoke;
 }
 
 function currentFolderPath(): string | null {
   return (window as unknown as { __markeditCurrentFolderPath?: string | null }).__markeditCurrentFolderPath ?? null;
+}
+
+export function buildNestedTagTree(tags: WorkspaceTag[]): TagTreeNode[] {
+  const roots: TagTreeNode[] = [];
+
+  const insert = (list: TagTreeNode[], parts: string[], idx: number, entry: WorkspaceTag): void => {
+    const segment = parts[idx];
+    const fullPath = parts.slice(0, idx + 1).join('/');
+    let node = list.find(item => item.segment === segment);
+    if (node === undefined) {
+      node = { segment, fullPath, totalFiles: 0, children: [] };
+      list.push(node);
+    }
+    if (idx === parts.length - 1) {
+      node.directTag = entry;
+      node.totalFiles += entry.count;
+    } else {
+      insert(node.children, parts, idx + 1, entry);
+      node.totalFiles += entry.count;
+    }
+  };
+
+  for (const entry of tags) {
+    const parts = entry.tag.split('/').filter(Boolean);
+    if (parts.length > 0) {
+      insert(roots, parts, 0, entry);
+    }
+  }
+
+  const sortNodes = (nodes: TagTreeNode[]) => {
+    nodes.sort((a, b) => b.totalFiles - a.totalFiles || a.segment.localeCompare(b.segment));
+    for (const node of nodes) {
+      sortNodes(node.children);
+    }
+  };
+  sortNodes(roots);
+  return roots;
 }
 
 async function openFileAtLine(path: string, line: number): Promise<void> {
@@ -78,6 +123,17 @@ export function renderLinks(container: HTMLElement): void {
   container.innerHTML = '';
 
   const root = createElement('div', 'markedit-links-panel', container);
+  const toolbar = createElement('div', 'markedit-links-toolbar', root);
+  const graphBtn = createElement('button', 'markedit-chrome-button', toolbar, 'Graph View') as HTMLButtonElement;
+  graphBtn.type = 'button';
+  graphBtn.title = 'Open Interactive Knowledge Graph';
+  graphBtn.addEventListener('click', () => window.chromeUI?.openGraphModal());
+
+  const diagBtn = createElement('button', 'markedit-chrome-button', toolbar, 'Check Links') as HTMLButtonElement;
+  diagBtn.type = 'button';
+  diagBtn.title = 'Check Broken Links & Orphan Assets';
+  diagBtn.addEventListener('click', () => window.chromeUI?.openDiagnosticsModal());
+
   const filterInput = createElement('input', 'markedit-chrome-input markedit-links-filter') as HTMLInputElement;
   filterInput.type = 'search';
   filterInput.placeholder = 'Filter tags or links…';
@@ -85,8 +141,35 @@ export function renderLinks(container: HTMLElement): void {
 
   const content = createElement('div', 'markedit-links-content', root);
   let selectedTag: string | null = null;
+  const collapsedTagPaths = new Set<string>();
   let cachedTags: WorkspaceTag[] = [];
   let cachedBacklinks: BacklinksReport | null = null;
+
+  const renameTagInteractive = async (oldTag: string) => {
+    const folder = currentFolderPath();
+    const inv = invoke();
+    if (folder === null || inv === undefined) {
+      return;
+    }
+    const nextTag = await window.chromeUI?.showTextBox({
+      title: 'Rename Tag Across Workspace',
+      defaultValue: oldTag,
+      placeholder: 'new/tag-name',
+    });
+    const cleaned = nextTag?.trim().replace(/^#+/, '');
+    if (cleaned === undefined || cleaned === '' || cleaned === oldTag) {
+      return;
+    }
+    try {
+      await inv('rename_workspace_tag', { folder, oldTag, newTag: cleaned });
+      if (selectedTag === oldTag) {
+        selectedTag = cleaned;
+      }
+      await refresh();
+    } catch (error) {
+      console.error('[MarkEdit] Failed to rename tag:', error);
+    }
+  };
 
   const renderBody = () => {
     content.innerHTML = '';
@@ -148,7 +231,7 @@ export function renderLinks(container: HTMLElement): void {
       }
     }
 
-    // 3. Workspace #tags index
+    // 3. Nested Workspace #tags tree
     const tagsSection = createElement('div', 'markedit-links-section', content);
     const matchingTags = cachedTags.filter(entry => query.length === 0 || entry.tag.toLowerCase().includes(query));
     createElement('div', 'markedit-links-section-title', tagsSection, `Workspace #tags (${matchingTags.length})`);
@@ -158,33 +241,77 @@ export function renderLinks(container: HTMLElement): void {
       return;
     }
 
-    const chips = createElement('div', 'markedit-links-tag-chips', tagsSection);
-    for (const entry of matchingTags) {
-      const chip = createElement('button', 'markedit-links-tag-chip', chips) as HTMLButtonElement;
-      chip.type = 'button';
-      if (selectedTag === entry.tag) {
-        chip.classList.add('is-active');
+    const treeWrap = createElement('div', 'markedit-links-tag-tree', tagsSection);
+    const treeNodes = buildNestedTagTree(matchingTags);
+
+    const renderTagNodes = (nodes: TagTreeNode[], depth: number) => {
+      for (const node of nodes) {
+        const hasChildren = node.children.length > 0;
+        const collapsed = collapsedTagPaths.has(node.fullPath) && query === '';
+        const row = createElement('div', 'markedit-links-tag-row', treeWrap);
+        row.style.paddingLeft = `${depth * 14 + 4}px`;
+
+        if (hasChildren) {
+          const toggle = createElement('button', 'markedit-links-tag-toggle', row, collapsed ? '▸' : '▾') as HTMLButtonElement;
+          toggle.type = 'button';
+          toggle.addEventListener('click', event => {
+            event.stopPropagation();
+            if (collapsedTagPaths.has(node.fullPath)) collapsedTagPaths.delete(node.fullPath);
+            else collapsedTagPaths.add(node.fullPath);
+            renderBody();
+          });
+        } else {
+          createElement('span', 'markedit-links-tag-spacer', row, '');
+        }
+
+        const labelBtn = createElement('button', 'markedit-links-tag-chip', row) as HTMLButtonElement;
+        labelBtn.type = 'button';
+        if (selectedTag === node.fullPath) {
+          labelBtn.classList.add('is-active');
+        }
+        labelBtn.textContent = `#${node.segment} (${node.totalFiles})`;
+        labelBtn.title = `#${node.fullPath}`;
+        labelBtn.addEventListener('click', () => {
+          selectedTag = selectedTag === node.fullPath ? null : node.fullPath;
+          renderBody();
+        });
+
+        const renameBtn = createElement('button', 'markedit-links-tag-rename', row, '✎') as HTMLButtonElement;
+        renameBtn.type = 'button';
+        renameBtn.title = `Rename #${node.fullPath}`;
+        renameBtn.addEventListener('click', event => {
+          event.stopPropagation();
+          void renameTagInteractive(node.fullPath);
+        });
+
+        if (hasChildren && !collapsed) {
+          renderTagNodes(node.children, depth + 1);
+        }
       }
-      chip.textContent = `#${entry.tag} (${entry.count})`;
-      chip.addEventListener('click', () => {
-        selectedTag = selectedTag === entry.tag ? null : entry.tag;
-        renderBody();
-      });
-    }
+    };
+
+    renderTagNodes(treeNodes, 0);
 
     if (selectedTag !== null) {
-      const activeEntry = matchingTags.find(entry => entry.tag === selectedTag);
-      if (activeEntry !== undefined) {
+      const prefix = `${selectedTag}/`;
+      const matchingEntries = matchingTags.filter(e => e.tag === selectedTag || e.tag.startsWith(prefix));
+      if (matchingEntries.length > 0) {
         const filesList = createElement('div', 'markedit-links-list', tagsSection);
-        for (const hit of activeEntry.files) {
-          const item = createElement('div', 'markedit-links-item', filesList);
-          const top = createElement('div', 'markedit-links-item-head', item);
-          createElement('span', 'markedit-links-item-name', top, hit.name);
-          createElement('span', 'markedit-links-item-line', top, `L${hit.line}`);
-          createElement('div', 'markedit-links-item-excerpt', item, hit.relativePath);
-          item.addEventListener('click', () => {
-            void openFileAtLine(hit.path, hit.line);
-          });
+        const seenHits = new Set<string>();
+        for (const entry of matchingEntries) {
+          for (const hit of entry.files) {
+            const key = `${hit.path}:${hit.line}`;
+            if (seenHits.has(key)) continue;
+            seenHits.add(key);
+            const item = createElement('div', 'markedit-links-item', filesList);
+            const top = createElement('div', 'markedit-links-item-head', item);
+            createElement('span', 'markedit-links-item-name', top, hit.name);
+            createElement('span', 'markedit-links-item-line', top, `L${hit.line}`);
+            createElement('div', 'markedit-links-item-excerpt', item, hit.relativePath);
+            item.addEventListener('click', () => {
+              void openFileAtLine(hit.path, hit.line);
+            });
+          }
         }
       }
     }

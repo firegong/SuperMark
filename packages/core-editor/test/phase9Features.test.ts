@@ -99,7 +99,8 @@ describe('Phase 9 features: Note embeds (M7.4), Backlinks/Tags (M9.1), Pandoc (M
     await new Promise(resolve => setTimeout(resolve, 10));
 
     expect(container.textContent).toContain('Workspace #tags (1)');
-    expect(container.textContent).toContain('#project/alpha (1)');
+    expect(container.textContent).toContain('#project (1)');
+    expect(container.textContent).toContain('#alpha (1)');
     const chip = container.querySelector('.markedit-links-tag-chip') as HTMLButtonElement;
     chip.click();
     expect(container.textContent).toContain('plan.md');

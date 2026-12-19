@@ -54,6 +54,10 @@ import {
   type MarkdownSyntaxStandard,
   type PreviewHost,
 } from '../modules/markdown-renderer';
+import {
+  clearChunkOutputCache,
+  setCachedChunkOutput,
+} from '../modules/markdown-renderer/formats/markdownSuperSet/preview';
 
 export type MarkdownPreviewMode = 'editor' | 'hybrid' | 'preview' | 'split';
 
@@ -1519,8 +1523,73 @@ function attachFrameScrollSync(frameDocument: Document): void {
   }
 }
 
+async function hydrateExecutableChunks(root: ParentNode): Promise<void> {
+  const pending = Array.from(root.querySelectorAll<HTMLElement>('.msm-chunk-output.is-pending:not([data-hydrating])'));
+  if (pending.length === 0) {
+    return;
+  }
+
+  const invoke = (window as unknown as { __TAURI_INTERNALS__?: { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } }).__TAURI_INTERNALS__?.invoke;
+  const docPath = getDocumentPath();
+
+  await Promise.all(pending.map(async element => {
+    element.dataset.hydrating = 'true';
+    const lang = element.dataset.chunkLang ?? '';
+    const label = element.dataset.chunkLabel;
+    const useCache = element.dataset.chunkCache !== 'false';
+    const code = element.querySelector('.msm-chunk-source')?.textContent ?? '';
+    const status = element.querySelector('.msm-chunk-status');
+
+    if (!codeExecutionEnabled) {
+      if (status !== null) {
+        status.textContent = 'Code execution is disabled. Enable "Execute Code Chunks" in Settings → Preview.';
+      }
+      return;
+    }
+
+    if (invoke === undefined) {
+      if (status !== null) {
+        status.textContent = `Running "${lang}" chunks requires the desktop app.`;
+      }
+      return;
+    }
+
+    try {
+      const result = String(await invoke('execute_code_chunk', {
+        lang,
+        code,
+        label: label ?? null,
+        useCache,
+        documentPath: docPath,
+      }));
+      if (useCache) {
+        setCachedChunkOutput(lang, code, result, label, docPath);
+      }
+      const pre = document.createElement('pre');
+      pre.className = 'msm-output';
+      const codeEl = document.createElement('code');
+      codeEl.textContent = result;
+      pre.appendChild(codeEl);
+      element.replaceChildren(pre);
+      element.classList.remove('is-pending');
+      element.classList.add('is-executed');
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (status !== null) {
+        status.textContent = msg.replace(/^disabled:\s*/, '');
+        status.classList.add('is-error');
+      }
+      element.classList.remove('is-pending');
+      element.classList.add('is-error');
+    }
+  }));
+}
+
 async function hydrateAndRealign(body: HTMLElement): Promise<void> {
-  await hydrateDiagrams(body);
+  await Promise.all([
+    hydrateDiagrams(body),
+    hydrateExecutableChunks(body),
+  ]);
   realignAfterRender();
   syncSlideDeck(body);
 }
@@ -1853,8 +1922,72 @@ function setupExternalAssetRefresh(): void {
   };
 }
 
+export function prepareEditorPrintView(): boolean {
+  if (hasPreviewPane(previewState.mode) || document.body.classList.contains('markedit-exporting-pdf')) {
+    return false;
+  }
+
+  cleanupEditorPrintView();
+
+  const editor = getEditorView();
+  const text = editor?.state.doc.toString() ?? '';
+  const container = document.createElement('div');
+  container.className = 'markedit-editor-print-view';
+  container.setAttribute('aria-hidden', 'true');
+
+  const cfg = window.config as {
+    fontFace?: { family?: string };
+    fontSize?: number;
+    lineHeight?: number;
+    showLineNumbers?: boolean;
+  } | undefined;
+  if (cfg?.fontFace?.family !== undefined && cfg.fontFace.family.length > 0) {
+    container.style.fontFamily = cfg.fontFace.family;
+  }
+  if (typeof cfg?.fontSize === 'number') {
+    container.style.fontSize = `${cfg.fontSize}px`;
+  }
+  if (typeof cfg?.lineHeight === 'number') {
+    container.style.lineHeight = String(cfg.lineHeight);
+  }
+
+  if (cfg?.showLineNumbers === true) {
+    const lines = text.split(/\r\n|\r|\n/);
+    lines.forEach((line, index) => {
+      const row = document.createElement('div');
+      row.className = 'markedit-editor-print-line';
+      const num = document.createElement('span');
+      num.className = 'markedit-editor-print-ln';
+      num.textContent = String(index + 1);
+      const body = document.createElement('span');
+      body.className = 'markedit-editor-print-text';
+      body.textContent = line.length > 0 ? line : '\u00a0';
+      row.append(num, body);
+      container.appendChild(row);
+    });
+  } else {
+    const pre = document.createElement('pre');
+    pre.className = 'markedit-editor-print-code';
+    pre.textContent = text;
+    container.appendChild(pre);
+  }
+
+  document.body.appendChild(container);
+  document.documentElement.classList.add('markedit-editor-printing');
+  document.body.classList.add('markedit-editor-printing');
+  return true;
+}
+
+export function cleanupEditorPrintView(): void {
+  document.documentElement.classList.remove('markedit-editor-printing');
+  document.body.classList.remove('markedit-editor-printing');
+  document.querySelectorAll('.markedit-editor-print-view').forEach(node => node.remove());
+}
+
 function setupGlobalListeners(): void {
   setupExternalAssetRefresh();
+  window.addEventListener('beforeprint', prepareEditorPrintView);
+  window.addEventListener('afterprint', cleanupEditorPrintView);
 
   // Which pane the user works in decides the direction of scroll sync.
   for (const name of inputEvents) {
@@ -1998,6 +2131,19 @@ export function getSupermarkCaptionGuidelines(): boolean {
 export function setSupermarkCaptionGuidelines(enabled: boolean): void {
   const changed = superMarkdownEngine.isSupermarkCaptionGuidelinesEnabled() !== enabled;
   superMarkdownEngine.setSupermarkCaptionGuidelines(enabled);
+  if (changed) {
+    updateContent(true);
+  }
+}
+
+let codeExecutionEnabled = false;
+
+export function setCodeExecutionEnabled(enabled: boolean): void {
+  const changed = codeExecutionEnabled !== enabled;
+  codeExecutionEnabled = enabled;
+  if (!enabled) {
+    clearChunkOutputCache();
+  }
   if (changed) {
     updateContent(true);
   }

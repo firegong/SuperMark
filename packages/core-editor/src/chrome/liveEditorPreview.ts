@@ -2,7 +2,16 @@ import { EditorView, Decoration, DecorationSet, WidgetType } from '@codemirror/v
 import { Compartment, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { isMarkdownFilePath } from '../common/documentKind';
 import { getDocumentPath, resolvePreviewImages } from '../common/documentPath';
-import { getMarkdownSyntaxStandard, renderMath, renderMermaid } from '../modules/markdown-renderer';
+import {
+  diagramPlaceholder,
+  getMarkdownSyntaxStandard,
+  hydrateDiagrams,
+  listDiagramPlugins,
+  renderMath,
+  renderMermaid,
+  superMarkdownEngine,
+} from '../modules/markdown-renderer';
+import { includeOptions } from '../modules/markdown-renderer/preview/includeLoader';
 
 /**
  * Inclusive range overlap check so placing the cursor at the very start or end of a
@@ -217,6 +226,10 @@ function attachClickToEdit(
     if (event.button !== 0 || event.shiftKey) {
       return;
     }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('.cm-live-table-actions') !== null) {
+      return;
+    }
     const maxPos = view.state.doc.length;
     const anchor = Math.max(0, Math.min(getTargetPos(event, view), maxPos));
     event.preventDefault();
@@ -337,16 +350,19 @@ class MathWidget extends WidgetType {
   }
 }
 
-class MermaidWidget extends WidgetType {
+const diagramHtmlCache = new Map<string, string>();
+
+class DiagramWidget extends WidgetType {
   constructor(
+    private readonly lang: string,
     private readonly source: string,
     private readonly editPos: number,
   ) {
     super();
   }
 
-  override eq(other: MermaidWidget): boolean {
-    return this.source === other.source && this.editPos === other.editPos;
+  override eq(other: DiagramWidget): boolean {
+    return this.lang === other.lang && this.source === other.source && this.editPos === other.editPos;
   }
 
   override ignoreEvent(event: Event): boolean {
@@ -356,10 +372,109 @@ class MermaidWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const wrapper = document.createElement('div');
     wrapper.className = 'cm-live-mermaid';
-    wrapper.innerHTML = renderMermaid(this.source);
+    const normLang = this.lang.toLowerCase();
+    const cacheKey = `${normLang}:${this.source}`;
+
+    if (normLang === 'mermaid') {
+      wrapper.innerHTML = renderMermaid(this.source);
+    } else if (diagramHtmlCache.has(cacheKey)) {
+      wrapper.innerHTML = diagramHtmlCache.get(cacheKey) ?? '';
+    } else {
+      const pluginId = listDiagramPlugins().find(p => p.languages.includes(normLang))?.id ?? normLang;
+      wrapper.innerHTML = diagramPlaceholder(pluginId, normLang, this.source);
+      void (async () => {
+        await hydrateDiagrams(wrapper);
+        if (wrapper.querySelector('svg, img') !== null) {
+          diagramHtmlCache.set(cacheKey, wrapper.innerHTML);
+        }
+      })();
+    }
+
     attachClickToEdit(wrapper, view, () => this.editPos);
     return wrapper;
   }
+}
+
+class NoteEmbedWidget extends WidgetType {
+  constructor(
+    private readonly target: string,
+    private readonly editPos: number,
+  ) {
+    super();
+  }
+
+  override eq(other: NoteEmbedWidget): boolean {
+    return this.target === other.target && this.editPos === other.editPos;
+  }
+
+  override ignoreEvent(event: Event): boolean {
+    return isPrimaryClickEvent(event);
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'cm-live-embed';
+    const syntax = `![[${this.target}]]`;
+    const incOpts = includeOptions(syntax, () => {
+      reconfigureLivePreviewForDocument();
+    });
+    const rendered = superMarkdownEngine.render(syntax, incOpts);
+    wrapper.innerHTML = rendered;
+    resolvePreviewImages(wrapper);
+    attachClickToEdit(wrapper, view, () => this.editPos);
+    return wrapper;
+  }
+}
+
+class QuoteBarWidget extends WidgetType {
+  constructor(private readonly depth: number) {
+    super();
+  }
+
+  override eq(other: QuoteBarWidget): boolean {
+    return this.depth === other.depth;
+  }
+
+  toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'cm-live-quote-bars';
+    const count = Math.max(1, Math.min(this.depth, 5));
+    for (let i = 0; i < count; i += 1) {
+      const bar = document.createElement('span');
+      bar.className = 'cm-live-quote-bar';
+      span.appendChild(bar);
+    }
+    return span;
+  }
+}
+
+function appendCellToLine(lineText: string, value: string): string {
+  const trimmedEnd = lineText.trimEnd();
+  if (trimmedEnd.endsWith('|')) {
+    return `${trimmedEnd} ${value} |`;
+  }
+  return `${trimmedEnd} | ${value}`;
+}
+
+function cycleSeparatorAlignment(separatorText: string, colIdx: number): string {
+  const cells = parseInlineCells(separatorText);
+  if (cells.length === 0) {
+    return separatorText;
+  }
+  const idx = Math.max(0, Math.min(colIdx, cells.length - 1));
+  const current = cells[idx];
+  const left = current.startsWith(':');
+  const right = current.endsWith(':');
+  let next = ':---:';
+  if (left && right) {
+    next = '---:';
+  } else if (right) {
+    next = ':---';
+  } else if (left) {
+    next = ':---:';
+  }
+  const updated = cells.map((c, i) => (i === idx ? next : c));
+  return `| ${updated.join(' | ')} |`;
 }
 
 class TableWidget extends WidgetType {
@@ -382,14 +497,108 @@ class TableWidget extends WidgetType {
   }
 
   override ignoreEvent(event: Event): boolean {
-    return isPrimaryClickEvent(event);
+    if (event.type === 'click') {
+      return true;
+    }
+    if (event.type === 'mousedown') {
+      const mouse = event as MouseEvent;
+      return mouse.button === 0 && !mouse.shiftKey;
+    }
+    return false;
   }
 
   toDOM(view: EditorView): HTMLElement {
     const wrapper = document.createElement('div');
     wrapper.className = 'cm-live-table-wrap';
-    wrapper.innerHTML = renderTableHtml(this.header, this.separator, this.rows);
-    resolvePreviewImages(wrapper);
+
+    const actions = document.createElement('div');
+    actions.className = 'cm-live-table-actions';
+
+    let activeColIdx = 0;
+
+    const addAction = (label: string, title: string, onClick: () => void) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cm-live-table-btn';
+      btn.textContent = label;
+      btn.title = title;
+      btn.addEventListener('mousedown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      btn.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClick();
+      });
+      actions.appendChild(btn);
+    };
+
+    const getTableLines = () => {
+      const headerLine = view.state.doc.lineAt(Math.min(this.lineFroms[0] ?? 0, view.state.doc.length));
+      const sepLine = view.state.doc.line(Math.min(headerLine.number + 1, view.state.doc.lines));
+      const lastLineNum = Math.min(headerLine.number + 1 + this.rows.length, view.state.doc.lines);
+      const lastLine = view.state.doc.line(lastLineNum);
+      return { headerLine, sepLine, lastLine };
+    };
+
+    addAction('+ Row', 'Add table row', () => {
+      const { lastLine } = getTableLines();
+      const colCount = Math.max(1, parseInlineCells(this.header).length);
+      const blankRow = `| ${Array.from({ length: colCount }, () => ' ').join(' | ')} |`;
+      const newLineTextStart = lastLine.to + 1;
+      view.focus();
+      view.dispatch({
+        changes: { from: lastLine.to, to: lastLine.to, insert: `\n${blankRow}` },
+        selection: { anchor: newLineTextStart + 2 },
+        scrollIntoView: true,
+      });
+    });
+
+    addAction('+ Col', 'Add table column', () => {
+      const { headerLine, sepLine } = getTableLines();
+      const changes: Array<{ from: number; to: number; insert: string }> = [
+        { from: headerLine.from, to: headerLine.to, insert: appendCellToLine(headerLine.text, 'Col') },
+        { from: sepLine.from, to: sepLine.to, insert: appendCellToLine(sepLine.text, '---') },
+      ];
+      for (let i = 0; i < this.rows.length; i += 1) {
+        const lineNum = sepLine.number + 1 + i;
+        if (lineNum <= view.state.doc.lines) {
+          const rLine = view.state.doc.line(lineNum);
+          changes.push({ from: rLine.from, to: rLine.to, insert: appendCellToLine(rLine.text, '') });
+        }
+      }
+      view.dispatch({ changes });
+    });
+
+    addAction('Align', 'Cycle column alignment', () => {
+      const { sepLine } = getTableLines();
+      const nextSep = cycleSeparatorAlignment(sepLine.text, activeColIdx);
+      view.dispatch({
+        changes: { from: sepLine.from, to: sepLine.to, insert: nextSep },
+      });
+    });
+
+    addAction('Edit', 'Edit Markdown source', () => {
+      const { headerLine } = getTableLines();
+      const anchor = cellEditPosition(headerLine.text, headerLine.from, 0);
+      view.focus();
+      view.dispatch({ selection: { anchor }, scrollIntoView: true });
+    });
+
+    const tableHolder = document.createElement('div');
+    tableHolder.innerHTML = renderTableHtml(this.header, this.separator, this.rows);
+    resolvePreviewImages(tableHolder);
+
+    tableHolder.addEventListener('mouseover', event => {
+      const cell = (event.target as HTMLElement | null)?.closest('th, td') as HTMLTableCellElement | null;
+      if (cell !== null) {
+        activeColIdx = Math.max(0, cell.cellIndex);
+      }
+    });
+
+    wrapper.appendChild(actions);
+    wrapper.appendChild(tableHolder);
 
     attachClickToEdit(wrapper, view, event => {
       const target = event.target as HTMLElement | null;
@@ -761,6 +970,141 @@ function findInlineMathSpans(text: string): Array<{ start: number; end: number; 
   return spans;
 }
 
+const DIAGRAM_LANGUAGES = new Set(['mermaid', 'plantuml', 'puml', 'd2', 'graphviz', 'dot']);
+
+function addInlineSyntaxDecorations(
+  lineText: string,
+  lineFrom: number,
+  allowGfm: boolean,
+  allowExtended: boolean,
+  lineOccupied: Array<[number, number]>,
+  decorations: Array<{ from: number; to: number; value: Decoration }>,
+): void {
+  const pushHidden = (from: number, to: number): boolean => {
+    if (from >= to || overlapsAny(lineOccupied, from, to)) {
+      return false;
+    }
+    lineOccupied.push([from, to]);
+    decorations.push(Decoration.replace({}).range(from, to));
+    return true;
+  };
+
+  // 1. ATX Heading prefix `# ` and optional closing ` ###`
+  const headingMatch = /^(\s{0,3})(#{1,6})([ \t]+)(.*)$/.exec(lineText);
+  if (headingMatch !== null) {
+    const hashStart = lineFrom + headingMatch[1].length;
+    const prefixEnd = hashStart + headingMatch[2].length + headingMatch[3].length;
+    pushHidden(hashStart, prefixEnd);
+  }
+
+  // 2. Inline code backticks `` `code` `` (scan first so formatting inside code stays hidden from regexes)
+  const codeRanges: Array<[number, number]> = [];
+  for (let i = 0; i < lineText.length; i += 1) {
+    if (lineText[i] === '\\' && i + 1 < lineText.length) {
+      i += 1;
+      continue;
+    }
+    if (lineText[i] === '`') {
+      let tickLen = 1;
+      while (lineText[i + tickLen] === '`') {
+        tickLen += 1;
+      }
+      const closeIdx = lineText.indexOf('`'.repeat(tickLen), i + tickLen);
+      if (closeIdx !== -1 && closeIdx > i + tickLen) {
+        const spanFrom = lineFrom + i;
+        const spanTo = lineFrom + closeIdx + tickLen;
+        codeRanges.push([spanFrom, spanTo]);
+        pushHidden(spanFrom, spanFrom + tickLen);
+        pushHidden(spanTo - tickLen, spanTo);
+        i = closeIdx + tickLen - 1;
+      } else {
+        i += tickLen - 1;
+      }
+    }
+  }
+
+  const inCode = (from: number, to: number) => overlapsAny(codeRanges, from, to);
+
+  // 3. Wikilinks [[target|alias]] / [[target]]
+  if (allowExtended) {
+    const wikiRe = /(?<!!)\[\[([^[\]\n]+)\]\]/g;
+    let m: RegExpExecArray | null;
+    while ((m = wikiRe.exec(lineText)) !== null) {
+      const start = lineFrom + m.index;
+      const end = start + m[0].length;
+      if (inCode(start, end) || overlapsAny(lineOccupied, start, end)) {
+        continue;
+      }
+      const inner = m[1];
+      const pipeIdx = inner.indexOf('|');
+      const labelStart = pipeIdx !== -1 ? start + 2 + pipeIdx + 1 : start + 2;
+      const labelEnd = end - 2;
+      if (labelStart < labelEnd) {
+        pushHidden(start, labelStart);
+        pushHidden(labelEnd, end);
+        decorations.push(Decoration.mark({ class: 'cm-live-link-text' }).range(labelStart, labelEnd));
+      }
+    }
+  }
+
+  // 4. Standard links [label](url) (skip images, footnotes, citations, cross-refs)
+  const linkRe = /(?<!!)\[([^[\]\n]+)\]\(([^)\n]+)\)/g;
+  let lm: RegExpExecArray | null;
+  while ((lm = linkRe.exec(lineText)) !== null) {
+    const start = lineFrom + lm.index;
+    const end = start + lm[0].length;
+    if (inCode(start, end) || overlapsAny(lineOccupied, start, end)) {
+      continue;
+    }
+    const labelEnd = start + 1 + lm[1].length;
+    pushHidden(start, start + 1);
+    pushHidden(labelEnd, end);
+    decorations.push(Decoration.mark({ class: 'cm-live-link-text' }).range(start + 1, labelEnd));
+  }
+
+  // 5. Bold (**text** or __text__)
+  const boldRe = /(\*\*|__)([^\s*_](?:[^*\n]*?[^\s*_])?)\1/g;
+  let bm: RegExpExecArray | null;
+  while ((bm = boldRe.exec(lineText)) !== null) {
+    const start = lineFrom + bm.index;
+    const end = start + bm[0].length;
+    if (inCode(start, end) || overlapsAny(lineOccupied, start, end)) {
+      continue;
+    }
+    pushHidden(start, start + 2);
+    pushHidden(end - 2, end);
+  }
+
+  // 6. Strikethrough (~~text~~)
+  if (allowGfm) {
+    const strikeRe = /~~([^~\n]+)~~/g;
+    let sm: RegExpExecArray | null;
+    while ((sm = strikeRe.exec(lineText)) !== null) {
+      const start = lineFrom + sm.index;
+      const end = start + sm[0].length;
+      if (inCode(start, end) || overlapsAny(lineOccupied, start, end)) {
+        continue;
+      }
+      pushHidden(start, start + 2);
+      pushHidden(end - 2, end);
+    }
+  }
+
+  // 7. Italic (*text* or _text_)
+  const italicRe = /(^|[^*\w])([*_])([^\s*_](?:[^*_\n]*?[^\s*_])?)\2(?![*\w])/g;
+  let im: RegExpExecArray | null;
+  while ((im = italicRe.exec(lineText)) !== null) {
+    const prefixLen = im[1].length;
+    const start = lineFrom + im.index + prefixLen;
+    const end = start + 1 + im[3].length + 1;
+    if (inCode(start, end) || overlapsAny(lineOccupied, start, end)) {
+      continue;
+    }
+    pushHidden(start, start + 1);
+    pushHidden(end - 1, end);
+  }
+}
+
 function buildDecorations(state: EditorState): DecorationSet {
   const decorations: Array<{ from: number; to: number; value: Decoration }> = [];
   const doc = state.doc;
@@ -774,11 +1118,13 @@ function buildDecorations(state: EditorState): DecorationSet {
     const line = doc.line(lineNumber);
     const trimmed = line.text.trim();
 
-    // Mermaid fenced block must be detected before generic fence toggling and before
-    // active-line short-circuit so multi-line blocks always stay balanced.
-    const mermaidMatch = !inCodeBlock && supportsExtended ? /^(```|~~~)\s*mermaid\s*$/.exec(trimmed) : null;
-    if (mermaidMatch !== null) {
-      const fence = mermaidMatch[1];
+    // Fenced diagram block (Mermaid, PlantUML, D2, Graphviz) detected before generic fence toggling
+    const diagramMatch = !inCodeBlock && supportsExtended
+      ? /^(```|~~~)\s*([A-Za-z0-9_-]+)\s*(?:render\b.*)?$/.exec(trimmed)
+      : null;
+    if (diagramMatch !== null && DIAGRAM_LANGUAGES.has(diagramMatch[2].toLowerCase())) {
+      const fence = diagramMatch[1];
+      const lang = diagramMatch[2].toLowerCase();
       const parts: string[] = [];
       let current = lineNumber + 1;
       let endLine = line;
@@ -803,7 +1149,9 @@ function buildDecorations(state: EditorState): DecorationSet {
       const source = parts.join('\n').trim();
       const editPos = lineNumber + 1 <= doc.lines ? doc.line(lineNumber + 1).from : line.from;
       if (source.length > 0 && !isRangeActive(state, line.from, endLine.to)) {
-        decorations.push(Decoration.replace({ widget: new MermaidWidget(source, editPos), block: true }).range(line.from, endLine.to));
+        decorations.push(
+          Decoration.replace({ widget: new DiagramWidget(lang, source, editPos), block: true }).range(line.from, endLine.to),
+        );
       }
       lineNumber = current;
       continue;
@@ -954,6 +1302,24 @@ function buildDecorations(state: EditorState): DecorationSet {
       }
     }
 
+    // Standalone note embed `![[note]]` / `![[note#heading]]`
+    const noteEmbedMatch = supportsExtended ? /^\s*!\[\[([^[\]\n]+)\]\]\s*$/.exec(line.text) : null;
+    if (noteEmbedMatch !== null) {
+      const rawTarget = noteEmbedMatch[1].trim();
+      const filePart = rawTarget.split('|')[0].split('#')[0].trim();
+      if (!WIKI_IMAGE_EXT.test(filePart)) {
+        if (!isRangeActive(state, line.from, line.to)) {
+          decorations.push(
+            Decoration.replace({
+              widget: new NoteEmbedWidget(rawTarget, line.from + line.text.indexOf('![[') + 3),
+              block: true,
+            }).range(line.from, line.to),
+          );
+        }
+        continue;
+      }
+    }
+
     if (isLineActive(state, line)) {
       continue;
     }
@@ -983,7 +1349,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       decorations.push(Decoration.replace({ widget: new CheckboxWidget(checked, line.from) }).range(from, to));
     }
 
-    // Callout badge
+    // Callout badge or blockquote visual bar
     const calloutMatch = /^(\s*>\s*)\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/.exec(line.text);
     if (calloutMatch !== null && supportsExtended) {
       const type = calloutMatch[2].toLowerCase();
@@ -996,6 +1362,18 @@ function buildDecorations(state: EditorState): DecorationSet {
       if (!overlapsAny(lineOccupied, from, to)) {
         lineOccupied.push([from, to]);
         decorations.push(Decoration.replace({ widget: new CalloutBadgeWidget(type) }).range(from, to));
+      }
+    } else {
+      const quoteMatch = /^(\s*>+(?:\s*>)*)(\s?)/.exec(line.text);
+      if (quoteMatch !== null) {
+        const depth = (quoteMatch[1].match(/>/g) ?? []).length;
+        const from = line.from;
+        const to = Math.min(line.from + quoteMatch[0].length, line.to);
+        decorations.push(Decoration.line({ class: 'cm-live-quote' }).range(line.from, line.from));
+        if (from < to && !overlapsAny(lineOccupied, from, to)) {
+          lineOccupied.push([from, to]);
+          decorations.push(Decoration.replace({ widget: new QuoteBarWidget(depth) }).range(from, to));
+        }
       }
     }
 
@@ -1031,6 +1409,16 @@ function buildDecorations(state: EditorState): DecorationSet {
         }
       }
     }
+
+    // Hide Markdown syntax markers (`# `, `**`, `*`, `~~`, `` ` ``, links) on inactive lines
+    addInlineSyntaxDecorations(
+      line.text,
+      line.from,
+      supportsGfm,
+      supportsExtended,
+      lineOccupied,
+      decorations,
+    );
   }
 
   return Decoration.set(decorations, true);
@@ -1054,8 +1442,8 @@ export function createLivePreviewExtension(): Extension {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Hybridview enables live preview inside the editor while Edit, Preview, and Splitview keep
-// plain Markdown source in the editor pane. Controlled from View → Hybridview.
+// Hybrid View enables live preview inside the editor while Edit, Preview, and Split View keep
+// plain Markdown source in the editor pane. Controlled from View → Hybrid View.
 // ---------------------------------------------------------------------------------------------
 
 const livePreviewCompartment = new Compartment();

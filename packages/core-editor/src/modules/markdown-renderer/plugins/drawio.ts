@@ -1,6 +1,7 @@
 import { escapeHtml } from '../utils';
 import { transformBytes } from './compression';
 import { diagramError, diagramPlaceholder, markDiagramFailed, markDiagramRendered, type DiagramPlugin } from './registry';
+import { diagramFormat, svgToDataUrl, svgToPngDataUrl } from './strategy';
 
 /**
  * Offline renderer for draw.io / diagrams.net diagrams.
@@ -355,28 +356,49 @@ export const drawioPlugin: DiagramPlugin = {
   id: 'drawio',
   name: 'draw.io',
   languages: ['drawio', 'diagramsnet', 'mxgraph'],
-  render(code, lang) {
+  render(code, lang, context) {
+    const requestedFormat = diagramFormat(context.options);
     const svg = renderDrawioToSvg(code);
     if (svg !== null) {
+      if (requestedFormat === 'png') {
+        return diagramPlaceholder('drawio', lang, code, 'Rendering draw.io PNG…', undefined, 'png');
+      }
       return `<div class="markedit-diagram is-rendered"><div class="markedit-diagram-output">${svg}</div></div>`;
     }
 
     if (compressedDiagramPayload(code) !== null) {
-      return diagramPlaceholder('drawio', lang, code, 'Decompressing draw.io diagram…');
+      return diagramPlaceholder(
+        'drawio',
+        lang,
+        code,
+        'Decompressing draw.io diagram…',
+        undefined,
+        requestedFormat === 'png' ? 'png' : undefined,
+      );
     }
 
     return diagramError('draw.io: no <mxGraphModel> or <diagram> found. Paste the diagram XML (File → Export as → XML).', code);
   },
-  async hydrate(element, code) {
-    const payload = compressedDiagramPayload(code);
-    if (payload === null) {
-      markDiagramFailed(element, 'draw.io: the diagram could not be read.');
-      return;
+  async hydrate(element, code, _lang, context) {
+    const requestedFormat = diagramFormat(context.options);
+    let svg = renderDrawioToSvg(code);
+    if (svg === null) {
+      const payload = compressedDiagramPayload(code);
+      if (payload === null) {
+        markDiagramFailed(element, 'draw.io: the diagram could not be read.');
+        return;
+      }
+
+      svg = renderDrawioToSvg(await inflateDrawioPayload(payload));
+      if (svg === null) {
+        markDiagramFailed(element, 'draw.io: the compressed diagram does not contain a model.');
+        return;
+      }
     }
 
-    const svg = renderDrawioToSvg(await inflateDrawioPayload(payload));
-    if (svg === null) {
-      markDiagramFailed(element, 'draw.io: the compressed diagram does not contain a model.');
+    if (requestedFormat === 'png') {
+      const src = (await svgToPngDataUrl(svg)) ?? svgToDataUrl(svg);
+      markDiagramRendered(element, `<img class="markedit-diagram-image" alt="draw.io diagram" src="${escapeHtml(src)}">`);
       return;
     }
     markDiagramRendered(element, svg);

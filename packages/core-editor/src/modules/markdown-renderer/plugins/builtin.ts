@@ -5,7 +5,7 @@ import { latexMathPlugin } from './mathPlugin';
 import { drawioPlugin } from './drawio';
 import { d2Plugin, graphvizPlugin, plantumlPlugin, renderCachedOrPlaceholder } from './kroki';
 import { registerDiagramPlugin, registerMathPlugin, type DiagramPlugin } from './registry';
-import { renderDiagramSources } from './strategy';
+import { diagramFormat, renderDiagramSources } from './strategy';
 import { renderWithMermaidJs } from './local';
 
 /** Diagram types the offline Mermaid renderer draws itself. */
@@ -25,9 +25,10 @@ export const mermaidDiagramPlugin: DiagramPlugin = {
   name: 'Mermaid',
   languages: ['mermaid', 'mmd'],
   render(code, lang, context) {
+    const requestedFormat = diagramFormat(context.options);
     const quick = offlineMermaidTypes.test(mermaidType(code)) ? renderMermaidToSvg(code) : undefined;
     // Server-only mode without a server: the built-in renderer is all there is.
-    if (context.rendering === 'server' && context.server === null && quick !== undefined) {
+    if (context.rendering === 'server' && context.server === null && quick !== undefined && requestedFormat !== 'png') {
       return quick;
     }
     return renderCachedOrPlaceholder('mermaid', 'Mermaid', lang, code, context, quick);
