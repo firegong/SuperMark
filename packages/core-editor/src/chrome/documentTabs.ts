@@ -430,15 +430,12 @@ export async function openDocumentInTab(payload: TabOpenPayload): Promise<Docume
   return newTab;
 }
 
-export function createNewTab(options?: {
+function buildUntitledTab(options?: {
   content?: string;
   title?: string;
   cursorOffset?: number;
   dirty?: boolean;
 }): DocumentTab {
-  ensureInitialTabFromEditor();
-  captureActiveTabSnapshot();
-
   const meta = getStatusBarDocumentMeta();
   const lineBreak = defaultLineBreak();
   const initialContent = options?.content ?? '';
@@ -448,7 +445,7 @@ export function createNewTab(options?: {
     editorState = editorState.update({ selection: { anchor: pos } }).state;
   }
 
-  const tab: DocumentTab = {
+  return {
     id: makeTabId(),
     title: options?.title ?? 'Untitled',
     filePath: null,
@@ -463,7 +460,18 @@ export function createNewTab(options?: {
     lineBreak,
     lastAccessedAt: Date.now(),
   };
+}
 
+export function createNewTab(options?: {
+  content?: string;
+  title?: string;
+  cursorOffset?: number;
+  dirty?: boolean;
+}): DocumentTab {
+  ensureInitialTabFromEditor();
+  captureActiveTabSnapshot();
+
+  const tab = buildUntitledTab(options);
   tabs.push(tab);
   sortTabsWithPinnedFirst();
   activeTabId = tab.id;
@@ -529,8 +537,14 @@ export async function closeTab(tabId: string, options: { force?: boolean } = {})
   tabs.splice(index, 1);
 
   if (tabs.length === 0) {
-    activeTabId = null;
-    createNewTab();
+    // Build a clean Untitled tab directly without calling ensureInitialTabFromEditor(),
+    // which would otherwise re-capture the just-closed editor text into a duplicate tab.
+    const freshTab = buildUntitledTab();
+    tabs = [freshTab];
+    activeTabId = freshTab.id;
+    await applyTabToEditor(freshTab);
+    renderDocumentTabs();
+    syncTabsToHost();
     return true;
   }
 

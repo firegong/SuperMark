@@ -1,20 +1,19 @@
 import { describe, expect, test, afterEach } from '@jest/globals';
 import { buildPreviewPresetCss, previewPresetVariables, previewThemePreset, previewThemePresets } from '../src/chrome/previewThemePresets';
 import { applyPreviewThemeStyles, setPreviewThemeStyles } from '../src/chrome/previewThemeStyles';
+import { beginExtensionScript, endExtensionScript, registerTheme, resetThemeContributions, setThemeExtension } from '../src/chrome/themeExtensions';
 
-const builtInThemeIds = [
-  'supermark-light', 'supermark-dark', 'github-light', 'github-dark', 'xcode-light', 'xcode-dark', 'dracula', 'cobalt',
-  'winter-is-coming-light', 'winter-is-coming-dark', 'minimal-light', 'minimal-dark',
-  'synthwave84', 'night-owl', 'rose-pine-dawn', 'rose-pine', 'solarized-light', 'solarized-dark',
-];
+const builtInThemeIds = ['supermark-light', 'supermark-dark'];
 
 describe('Preview theme presets', () => {
   afterEach(() => {
     setPreviewThemeStyles({});
+    setThemeExtension('');
+    resetThemeContributions();
     document.head.innerHTML = '';
   });
 
-  test('every built-in theme has a preset with valid colors', () => {
+  test('SuperMark light and dark presets have valid colors', () => {
     expect(Object.keys(previewThemePresets).sort()).toEqual([...builtInThemeIds].sort());
     for (const id of builtInThemeIds) {
       const preset = previewThemePreset(id);
@@ -27,13 +26,9 @@ describe('Preview theme presets', () => {
   });
 
   test('every table header has a background that stands out from the page', () => {
-    // The editor background of each theme (styling/themes), which the preview uses.
     const pageBackgrounds: Record<string, string> = {
-      'supermark-light': '#ffffff', 'supermark-dark': '#0d1117',
-      'github-light': '#ffffff', 'github-dark': '#0d1117', 'xcode-light': '#ffffff', 'xcode-dark': '#1f1f24',
-      dracula: '#282a36', cobalt: '#193549', 'winter-is-coming-light': '#ffffff', 'winter-is-coming-dark': '#282822',
-      'minimal-light': '#ffffff', 'minimal-dark': '#1e1e1e', synthwave84: '#262335', 'night-owl': '#011627',
-      'rose-pine-dawn': '#faf4ed', 'rose-pine': '#191724', 'solarized-light': '#fdf6e3', 'solarized-dark': '#002b36',
+      'supermark-light': '#ffffff',
+      'supermark-dark': '#0d1117',
     };
     const luminance = (hex: string) => {
       const channel = (offset: number) => {
@@ -52,47 +47,55 @@ describe('Preview theme presets', () => {
     }
   });
 
-  test('SuperMark themes are copies of the GitHub theme', () => {
-    expect(previewThemePresets['supermark-light']).toEqual(previewThemePresets['github-light']);
-    expect(previewThemePresets['supermark-dark']).toEqual(previewThemePresets['github-dark']);
-  });
-
-  test('themes keep their own character', () => {
-    const variables = (id: string) => previewPresetVariables(previewThemePreset(id) ?? previewThemePresets['github-light']);
-    expect(variables('dracula')['--pv-h1']).toBe('#bd93f9');
-    expect(variables('github-light')['--pv-heading-rule']).toBe('1px solid #d0d7de');
-    expect(variables('dracula')['--pv-heading-rule']).toBe('none');
-    expect(variables('minimal-light')['--pv-font-body']).toContain('serif');
-    expect(buildPreviewPresetCss(previewThemePreset('rose-pine'), '.pane')).toContain('border-left: none');
-    expect(buildPreviewPresetCss(previewThemePreset('github-dark'), '.pane')).not.toContain('border-left: none');
-    // GitHub tables: as wide as their content, body-size text, 6px 13px cells, tabular digits.
-    expect(variables('github-light')).toMatchObject({
+  test('SuperMark presets keep expected layout and CSS rules', () => {
+    const variables = (id: string) => previewPresetVariables(previewThemePreset(id) ?? previewThemePresets['supermark-light']);
+    expect(variables('supermark-light')['--pv-heading-rule']).toBe('1px solid #d0d7de');
+    expect(buildPreviewPresetCss(previewThemePreset('supermark-dark'), '.pane')).not.toContain('border-left: none');
+    expect(variables('supermark-light')).toMatchObject({
       '--pv-table-display': 'block',
       '--pv-table-width': 'max-content',
       '--pv-table-font-size': '1em',
       '--pv-table-cell-padding': '6px 13px',
       '--pv-table-numbers': 'tabular-nums',
     });
-    expect(variables('github-dark')['--pv-table-width']).toBe('max-content');
-    expect(variables('dracula')['--pv-table-width']).toBeUndefined();
+    expect(variables('supermark-dark')['--pv-table-width']).toBe('max-content');
     expect(previewThemePreset('toString')).toBeUndefined();
     expect(buildPreviewPresetCss(undefined, '.pane')).toBe('');
   });
 
-  test('the active theme preset is applied along with the user styles', () => {
-    const config: { theme?: string; themeExtension?: string } = { theme: 'dracula', themeExtension: '' };
+  test('the active theme preset and declarative dual-mode extension preview overrides apply cleanly', () => {
+    const config: { theme?: string; themeExtension?: string } = { theme: 'supermark-light', themeExtension: '' };
     (window as unknown as { config: typeof config }).config = config;
-    setPreviewThemeStyles({ dracula: { h1: { color: '#123456' } } });
+    setPreviewThemeStyles({ 'supermark-light': { h1: { color: '#123456' } } });
 
     const preset = document.getElementById('markedit-preview-theme-preset');
     const user = document.getElementById('markedit-preview-theme-styles');
-    expect(preset?.textContent).toContain('--pv-h1: #bd93f9;');
+    expect(preset?.textContent).toContain('--pv-h1: #1f2328;');
     expect(user?.textContent).toContain('color: #123456');
 
-    // A theme extension brings its own colors: no preset.
+    // Legacy markedit-theming extension brings its own CSS: no preset.
     config.themeExtension = 'markedit-theme-one-dark.js';
     applyPreviewThemeStyles();
     expect(document.getElementById('markedit-preview-theme-preset')).toBeNull();
-    config.themeExtension = '';
+
+    // SuperMark declarative theme extension merges Light/Dark preview colors cleanly.
+    resetThemeContributions();
+    beginExtensionScript();
+    registerTheme({
+      label: 'Sample Dual Theme',
+      light: { colors: { background: '#faf8f2', text: '#111111' }, preview: { h1: '#2b4acb' } },
+      dark: { colors: { background: '#111622', text: '#eeeeee' }, preview: { h1: '#74c0fc' } },
+    });
+    endExtensionScript('supermark-theme-sample.js');
+    config.themeExtension = 'supermark-theme-sample.js';
+    setThemeExtension('supermark-theme-sample.js');
+
+    config.theme = 'supermark-light';
+    applyPreviewThemeStyles();
+    expect(document.getElementById('markedit-preview-theme-preset')?.textContent).toContain('--pv-h1: #2b4acb;');
+
+    config.theme = 'supermark-dark';
+    applyPreviewThemeStyles();
+    expect(document.getElementById('markedit-preview-theme-preset')?.textContent).toContain('--pv-h1: #74c0fc;');
   });
 });

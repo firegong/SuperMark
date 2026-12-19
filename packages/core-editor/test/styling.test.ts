@@ -6,7 +6,7 @@ import { adjustAlpha } from '../src/styling/helper';
 import { InvisiblesBehavior } from '../src/config';
 import { editingState } from '../src/common/store';
 import { classHighlighters } from '../src/styling/markdown';
-import GitHubLight from '../src/styling/themes/github-light';
+import SuperMarkLight from '../src/styling/themes/supermark-light';
 import { sleep } from './utils/helpers';
 import * as editor from './utils/editor';
 
@@ -39,7 +39,7 @@ describe('Styling module', () => {
   test('styles GFM table delimiters separately from content', () => {
     editor.setUp('| Name | Value |\n|:-----|------:|\n| one | two |', [
       classHighlighters,
-      GitHubLight().extension,
+      SuperMarkLight().extension,
     ]);
 
     const marks = [...window.editor.dom.querySelectorAll('.cm-md-tableMark')];

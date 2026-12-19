@@ -12,7 +12,7 @@ import {
   type ImageExportModalController,
   type ImagePrepareResult,
 } from './imageExportModal';
-import { isEditorLivePreview, setEditorLivePreview } from './liveEditorPreview';
+import { isEditorLivePreview } from './liveEditorPreview';
 import {
   buildAnchors,
   lineToOffset,
@@ -59,7 +59,7 @@ import {
   setCachedChunkOutput,
 } from '../modules/markdown-renderer/formats/markdownSuperSet/preview';
 
-export type MarkdownPreviewMode = 'editor' | 'hybrid' | 'preview' | 'split';
+export type MarkdownPreviewMode = 'editor' | 'preview' | 'split';
 
 function hasPreviewPane(mode: MarkdownPreviewMode): boolean {
   return mode === 'split' || mode === 'preview';
@@ -1732,7 +1732,7 @@ function applyLayout(): void {
   removeResizer();
 
   if (!hasPreviewPane(previewState.mode)) {
-    if (previewState.mode === 'hybrid') {
+    if (isEditorLivePreview()) {
       body.classList.add('markedit-mode-hybrid');
     }
     if (editor !== null) {
@@ -2065,7 +2065,6 @@ export function setMarkdownPreviewMode(mode: MarkdownPreviewMode): void {
   }
 
   previewState.mode = mode;
-  setEditorLivePreview(mode === 'hybrid');
 
   if (!hasPreviewPane(mode)) {
     stopLiveSync();
@@ -2082,7 +2081,7 @@ export function setMarkdownPreviewMode(mode: MarkdownPreviewMode): void {
   publishViewState();
 }
 
-export function toggleMarkdownPreview(preferredMode?: 'hybrid' | 'split' | 'preview'): void {
+export function toggleMarkdownPreview(preferredMode?: 'split' | 'preview'): void {
   const current = previewState.mode;
 
   if (current === 'editor') {
@@ -2634,7 +2633,7 @@ async function reportViewState(): Promise<void> {
       mode: previewState.mode,
       renderer: getActiveMarkdownRenderer().id,
       syncScroll: previewState.syncScroll,
-      livePreview: previewState.mode === 'hybrid' || isEditorLivePreview(),
+      livePreview: isEditorLivePreview(),
     });
   } catch (error) {
     console.error('Failed to report view state:', error);

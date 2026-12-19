@@ -15,6 +15,13 @@ import { InvisiblesBehavior } from '../config';
 import { TabKeyBehavior } from '../modules/indentation';
 import { listMarkdownRenderers, setDiagramServer, setDiagramRendering, clearDiagramCache, superMarkdownEngine } from '../modules/markdown-renderer';
 import {
+  DEFAULT_LIVE_PREVIEW_ELEMENTS,
+  normalizeLivePreviewElements,
+  setEditorLivePreview,
+  setLivePreviewElements,
+  type LivePreviewElements,
+} from './liveEditorPreview';
+import {
   activePreviewThemeKey,
   applyPreviewThemeStyles,
   maxPreviewFontSize,
@@ -55,6 +62,7 @@ export interface UserSettings {
   focusMode: boolean;
   focusModeScope?: 'line' | 'sentence' | 'paragraph';
   livePreview: boolean;
+  livePreviewElements: LivePreviewElements;
   lineWrapping: boolean;
   lineHeight: number;
   tabKeyBehavior: number;
@@ -145,6 +153,7 @@ export function normalizeUserSettings(
     focusMode: false,
     focusModeScope: 'line',
     livePreview: false,
+    livePreviewElements: { ...DEFAULT_LIVE_PREVIEW_ELEMENTS },
     lineWrapping: true,
     lineHeight: 1.5,
     tabKeyBehavior: 2,
@@ -211,6 +220,9 @@ export function normalizeUserSettings(
       base.focusModeScope ?? 'line',
     ),
     livePreview: Boolean(pickValue(raw, ['livePreview', 'editor.livePreview'], base.livePreview)),
+    livePreviewElements: normalizeLivePreviewElements(
+      pickValue(raw, ['livePreviewElements', 'editor.livePreviewElements'], base.livePreviewElements),
+    ),
     lineWrapping: Boolean(pickValue(raw, ['lineWrapping', 'editor.lineWrapping'], base.lineWrapping)),
     lineHeight: numberIn(pickValue(raw, ['lineHeight', 'editor.lineHeight'], base.lineHeight), 1, 3, base.lineHeight),
     tabKeyBehavior: Math.round(numberIn(pickValue(raw, ['tabKeyBehavior', 'editor.tabKeyBehavior'], base.tabKeyBehavior), 0, 99, base.tabKeyBehavior)),
@@ -309,18 +321,6 @@ export function normalizeUserSettings(
 const builtInThemes: { id: string; label: string; colors: string }[] = [
   { id: 'supermark-light', label: 'SuperMark (Light)', colors: '#ffffff,#24292e,#f2f8fa,#d73a49,#005cc5,#6f42c1' },
   { id: 'supermark-dark', label: 'SuperMark (Dark)', colors: '#0d1117,#c9d1d9,#131d2e,#ff7b72,#79c0ff,#d2a8ff' },
-  { id: 'github-light', label: 'GitHub (Light)', colors: '#ffffff,#24292e,#f2f8fa,#d73a49,#005cc5,#6f42c1' },
-  { id: 'github-dark', label: 'GitHub (Dark)', colors: '#0d1117,#c9d1d9,#131d2e,#ff7b72,#79c0ff,#d2a8ff' },
-  { id: 'xcode-light', label: 'Xcode (Light)', colors: '#ffffff,#262626,#e4f0ff,#aa0d91,#1c00cf,#3f6e74' },
-  { id: 'xcode-dark', label: 'Xcode (Dark)', colors: '#1f1f24,#ffffff,#1d293b,#ff7ab2,#d9c97c,#dabaff' },
-  { id: 'winter-is-coming-light', label: 'Winter is Coming (Light)', colors: '#ffffff,#2c2255,#f4f8fc,#a44185,#0657a8,#b26700' },
-  { id: 'winter-is-coming-dark', label: 'Winter is Coming (Dark)', colors: '#011627,#d6deeb,#0b253a,#c792ea,#82aaff,#addb67' },
-  { id: 'minimal-light', label: 'Minimal (Light)', colors: '#ffffff,#000000,#f5f5f5,#555555,#777777,#333333' },
-  { id: 'minimal-dark', label: 'Minimal (Dark)', colors: '#1e1e1e,#ffffff,#2a2a2a,#aaaaaa,#888888,#cccccc' },
-  { id: 'rose-pine-dawn', label: 'Rosé Pine (Light)', colors: '#faf4ed,#575279,#f2e9e1,#b4637a,#286983,#d7827e' },
-  { id: 'rose-pine', label: 'Rosé Pine (Dark)', colors: '#191724,#e0def4,#211f2d,#eb6f92,#31748f,#ebbcba' },
-  { id: 'solarized-light', label: 'Solarized (Light)', colors: '#fdf6e3,#657b83,#f5eed9,#859900,#d33682,#268bd2' },
-  { id: 'solarized-dark', label: 'Solarized (Dark)', colors: '#002b36,#839496,#053542,#859900,#d33682,#268bd2' },
 ];
 
 const previewFontWeights: { value: string; label: string }[] = [
@@ -952,8 +952,21 @@ export function createSettingsModal(
         window.chromeUI?.setFocusModeScope(oneOf(value, ['line', 'sentence', 'paragraph'], 'line'));
         break;
       case 'livePreview':
-        // Hybrid View is controlled from View → Hybrid View rather than Settings.
+        if (window.chromeUI === undefined) {
+          setEditorLivePreview(Boolean(value));
+        } else {
+          window.chromeUI.setEditorLivePreview(Boolean(value));
+        }
         break;
+      case 'livePreviewElements': {
+        const nextElements = normalizeLivePreviewElements(value);
+        if (window.chromeUI === undefined) {
+          setLivePreviewElements(nextElements);
+        } else {
+          window.chromeUI.setLivePreviewElements(nextElements);
+        }
+        break;
+      }
       case 'lineWrapping':
         configModule?.setLineWrapping?.({ enabled: Boolean(value) });
         break;
@@ -1112,6 +1125,7 @@ export function createSettingsModal(
     applyLocalChange('focusMode', next.focusMode);
     applyLocalChange('focusModeScope', next.focusModeScope ?? 'line');
     applyLocalChange('livePreview', next.livePreview);
+    applyLocalChange('livePreviewElements', next.livePreviewElements);
     applyLocalChange('lineWrapping', next.lineWrapping);
     applyLocalChange('lineHeight', next.lineHeight);
     applyLocalChange('tabKeyBehavior', next.tabKeyBehavior);
@@ -1178,11 +1192,14 @@ export function createSettingsModal(
         label: 'Extensions',
         items: extensions.map(extension => {
           const modes = extension.light && extension.dark ? 'Light & Dark' : extension.dark ? 'Dark only' : 'Light only';
+          const customSwatch = currentDark
+            ? (extension.darkColors ?? extension.lightColors)
+            : (extension.lightColors ?? extension.darkColors);
           return {
             value: `${extensionPrefix}${extension.capability}`,
             label: extension.label,
             detail: modes,
-            colors: extension.dark && !extension.light ? extensionDarkSwatch : extensionLightSwatch,
+            colors: customSwatch ?? (extension.dark && !extension.light ? extensionDarkSwatch : extensionLightSwatch),
           };
         }),
       });
@@ -1227,10 +1244,26 @@ export function createSettingsModal(
     createElement('div', 'markedit-settings-hint', themeSection,
       'Select a theme family here. Switch between Light Mode and Dark Mode in the View menu.');
 
+    const themeActions = createElement('div', 'markedit-settings-theme-actions', themeSection);
     const moreThemesButton = createButton('Get More Themes...', () => {
       window.chromeUI?.openExtensionsManager('discover');
     }, 'markedit-chrome-button markedit-settings-more-themes');
-    themeSection.appendChild(moreThemesButton);
+    themeActions.appendChild(moreThemesButton);
+
+    const createSampleThemeButton = createButton('Create Sample Theme...', () => {
+      void (async () => {
+        try {
+          const result = await invokeTauri<{ path?: string }>('extensions_create_sample_theme', {});
+          if (typeof result.path === 'string' && result.path.length > 0) {
+            await invokeTauri('open_document', { path: result.path });
+            close();
+          }
+        } catch (err) {
+          console.error('[SuperMark] Failed to create sample theme:', err);
+        }
+      })();
+    }, 'markedit-chrome-button');
+    themeActions.appendChild(createSampleThemeButton);
 
     const displaySection = createSection('Display');
     displaySection.appendChild(createToggle('Line Numbers', settings.showLineNumbers, value => {
@@ -1266,6 +1299,36 @@ export function createSettingsModal(
         void updateSetting('focusModeScope', value);
       },
     ));
+    editSection.appendChild(createToggle('Live Preview in Editor (Hybrid View)', settings.livePreview, value => {
+      void updateSetting('livePreview', value);
+    }));
+    createElement('div', 'markedit-settings-hint', editSection,
+      'Choose which Markdown elements render inline inside the editor when Live Preview in Editor is enabled:');
+
+    const liveElementsGrid = createElement('div', 'markedit-settings-subtoggles', editSection);
+    if (!settings.livePreview) {
+      liveElementsGrid.classList.add('is-inactive');
+    }
+    const elementItems: Array<{ key: keyof LivePreviewElements; label: string }> = [
+      { key: 'tables', label: 'Tables' },
+      { key: 'images', label: 'Images' },
+      { key: 'diagrams', label: 'Diagrams (Mermaid / PlantUML / D2 / Dot)' },
+      { key: 'math', label: 'Math (LaTeX)' },
+      { key: 'embeds', label: 'Note Embeds (![[note]])' },
+      { key: 'callouts', label: 'Callouts, Blockquotes & Rules' },
+      { key: 'tasks', label: 'Task Checkboxes' },
+      { key: 'inlineSyntax', label: 'Hide Inactive Markdown Syntax' },
+    ];
+    for (const item of elementItems) {
+      const checked = settings.livePreviewElements[item.key];
+      liveElementsGrid.appendChild(createToggle(item.label, checked, value => {
+        const nextElements: LivePreviewElements = {
+          ...settings.livePreviewElements,
+          [item.key]: value,
+        };
+        void updateSetting('livePreviewElements', nextElements);
+      }));
+    }
     const lineHeightField = createSelect('Line Height', lineHeightOptions, settings.lineHeight, value => {
       void updateSetting('lineHeight', value);
     });
@@ -1989,8 +2052,16 @@ export function createSettingsModal(
       label: theme.label,
       colors: theme.colors.split(','),
     }));
+    const currentDark = isDarkThemeId(settings.theme);
     for (const extension of listThemeExtensions()) {
-      options.push({ value: `extension:${extension.capability}`, label: `${extension.label} (Extension)` });
+      const swatch = currentDark
+        ? (extension.darkColors ?? extension.lightColors)
+        : (extension.lightColors ?? extension.darkColors);
+      options.push({
+        value: `extension:${extension.capability}`,
+        label: `${extension.label} (Extension)`,
+        colors: swatch?.split(','),
+      });
     }
     for (const key of Object.keys(settings.previewThemeStyles)) {
       if (!options.some(option => option.value === key)) {

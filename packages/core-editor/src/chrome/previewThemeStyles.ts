@@ -6,7 +6,9 @@
  * on top of the theme's own preview defaults (previewThemePresets.ts).
  */
 
-import { buildPreviewPresetCss, previewThemePreset } from './previewThemePresets';
+import { buildPreviewPresetCss, previewThemePreset, type PreviewThemePreset } from './previewThemePresets';
+import { getActiveCustomThemeVariant } from './themeExtensions';
+import { isDarkThemeId } from './themePairs';
 
 export const previewStyleElements = [
   { id: 'body', label: 'Body Text', selector: '' },
@@ -211,9 +213,30 @@ function writeStyleSheet(id: string, css: string): void {
 
 /** Rebuilds the style sheets for the active theme (call after a theme change). */
 export function applyPreviewThemeStyles(): void {
+  const config = window.config as { theme?: string; themeExtension?: string } | undefined;
+  const themeId = config?.theme ?? 'supermark-light';
   const themeKey = activePreviewThemeKey();
-  // Presets are for built-in themes; a theme extension brings its own colors.
-  writeStyleSheet(presetElementId, buildPreviewPresetCss(previewThemePreset(themeKey), paneScope));
+  const basePreset = previewThemePreset(themeKey);
+  const customVariant = (config?.themeExtension ?? '') !== ''
+    ? getActiveCustomThemeVariant(isDarkThemeId(themeId) ? 'dark' : 'light')
+    : undefined;
+
+  let resolvedPreset: PreviewThemePreset | undefined = basePreset;
+  if (customVariant !== undefined) {
+    const fallbackPreset = previewThemePreset(isDarkThemeId(themeId) ? 'supermark-dark' : 'supermark-light');
+    if (fallbackPreset !== undefined) {
+      resolvedPreset = {
+        ...fallbackPreset,
+        colors: {
+          ...fallbackPreset.colors,
+          text: customVariant.colors.text,
+          ...(customVariant.preview ?? {}),
+        },
+      };
+    }
+  }
+
+  writeStyleSheet(presetElementId, buildPreviewPresetCss(resolvedPreset, paneScope));
   writeStyleSheet(styleElementId, buildPreviewThemeCss(currentStyles[themeKey]));
 }
 

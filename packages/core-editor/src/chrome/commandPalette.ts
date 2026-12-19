@@ -7,6 +7,7 @@ import { displayKeyCombo, effectiveKeybindings } from './keybindings';
 import { FolderNode, getCurrentFolderPath, getCurrentFolderTree, isSidebarVisible, setActiveTab, toggleSidebar } from './sidebar';
 import { closeTab, createNewTab, getActiveTab, reopenLastClosedTab, stepAdjacentTab, togglePinTab } from './documentTabs';
 import { getSupermarkCaptionGuidelines, isPreviewSyncScroll, setSupermarkCaptionGuidelines } from './markdownPreview';
+import { executeGitCommand } from './gitPanel';
 import { stepDailyNote } from './dailyNotes';
 import { closeReferencePane } from './referencePane';
 import { createElement } from './utils';
@@ -410,10 +411,10 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
     },
     {
       id: 'toggleLivePreview',
-      category: 'View',
-      label: 'Toggle Hybrid View',
+      category: 'Editor',
+      label: 'Toggle Live Preview in Editor (Hybrid View)',
       keywords: ['hybrid', 'hybrid view', 'hybridview', 'wysiwyg', 'inline', 'live preview'],
-      run: () => ui()?.toggleMarkdownPreview('hybrid'),
+      run: () => ui()?.toggleEditorLivePreview(),
     },
     {
       id: 'openKnowledgeGraph',
@@ -760,6 +761,90 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       label: 'Export Standalone HTML via Pandoc',
       keywords: ['pandoc', 'html', 'standalone', 'export'],
       run: () => ui()?.exportWithPandoc('html'),
+    },
+    {
+      id: 'gitShowPanel',
+      category: 'Git',
+      label: 'Git: Show Source Control View',
+      keywords: ['git', 'source control', 'scm', 'sidebar'],
+      run: () => window.dispatchEvent(new CustomEvent('markedit-open-git-panel')),
+    },
+    {
+      id: 'gitStageAll',
+      category: 'Git',
+      label: 'Git: Stage All Changes',
+      keywords: ['git', 'stage', 'add', 'all'],
+      run: () => executeGitCommand('stageAll'),
+    },
+    {
+      id: 'gitUnstageAll',
+      category: 'Git',
+      label: 'Git: Unstage All Changes',
+      keywords: ['git', 'unstage', 'reset'],
+      run: () => executeGitCommand('unstageAll'),
+    },
+    {
+      id: 'gitCommit',
+      category: 'Git',
+      label: 'Git: Commit...',
+      keywords: ['git', 'commit'],
+      run: () => executeGitCommand('commit'),
+    },
+    {
+      id: 'gitSync',
+      category: 'Git',
+      label: 'Git: Sync Changes',
+      keywords: ['git', 'sync', 'pull', 'push'],
+      run: () => executeGitCommand('sync'),
+    },
+    {
+      id: 'gitPull',
+      category: 'Git',
+      label: 'Git: Pull',
+      keywords: ['git', 'pull', 'fetch'],
+      run: () => executeGitCommand('pull'),
+    },
+    {
+      id: 'gitPush',
+      category: 'Git',
+      label: 'Git: Push',
+      keywords: ['git', 'push', 'remote'],
+      run: () => executeGitCommand('push'),
+    },
+    {
+      id: 'gitFetch',
+      category: 'Git',
+      label: 'Git: Fetch',
+      keywords: ['git', 'fetch', 'prune'],
+      run: () => executeGitCommand('fetch'),
+    },
+    {
+      id: 'gitBranchManager',
+      category: 'Git',
+      label: 'Git: Switch / Create Branch...',
+      keywords: ['git', 'branch', 'checkout', 'merge'],
+      run: () => executeGitCommand('branchManager'),
+    },
+    {
+      id: 'gitStashPush',
+      category: 'Git',
+      label: 'Git: Stash Changes...',
+      keywords: ['git', 'stash'],
+      run: () => executeGitCommand('stashPush'),
+    },
+    {
+      id: 'gitUndoLastCommit',
+      category: 'Git',
+      label: 'Git: Undo Last Commit',
+      keywords: ['git', 'undo', 'reset', 'commit'],
+      run: () => executeGitCommand('undoLastCommit'),
+    },
+    {
+      id: 'gitInitRepo',
+      category: 'Git',
+      label: 'Git: Initialize Repository',
+      keywords: ['git', 'init', 'repository'],
+      run: () => executeGitCommand('initRepo'),
     },
   ];
 }

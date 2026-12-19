@@ -124,8 +124,12 @@ fn apply_theme_patch(contents: &str) -> String {
     out
 }
 
+pub const SAMPLE_THEME_FILENAME: &str = "supermark-theme-sample.js";
+pub const SAMPLE_THEME_SOURCE: &str = include_str!("sample_theme.js");
+
 fn is_theme_script(file_name: &str) -> bool {
-    file_name.to_lowercase().starts_with("markedit-theme-")
+    let lower = file_name.to_lowercase();
+    lower.starts_with("markedit-theme-") || lower.starts_with("supermark-theme-")
 }
 
 /// Self-developed feature extensions (parsers, tools) shipped under the `supermark-` prefix.
@@ -549,6 +553,42 @@ impl ExtensionManager {
         })?;
         Ok(self.get_manager_state(false, app_version))
     }
+
+    /// Seeds the Light/Dark sample theme extension into `scripts/` once on initial startup.
+    pub fn ensure_sample_theme_seeded(&self) {
+        let _ = self.ensure_directories();
+        let config = self.config();
+        if config.read().sample_theme_seeded {
+            return;
+        }
+        let dest = self.scripts_dir().join(SAMPLE_THEME_FILENAME);
+        if !dest.exists() {
+            let _ = fs::write(&dest, SAMPLE_THEME_SOURCE);
+        }
+        let _ = config.reconcile_installed(&self.scripts_dir());
+        let _ = config.update(|cfg| {
+            cfg.sample_theme_seeded = true;
+        });
+    }
+
+    /// Writes (or restores) the Light/Dark sample theme extension file and reconciles `installed[]`.
+    pub fn create_sample_theme(
+        &self,
+        app_version: &str,
+    ) -> Result<(PathBuf, ExtensionsManagerState), String> {
+        self.ensure_directories()?;
+        let dest = self.scripts_dir().join(SAMPLE_THEME_FILENAME);
+        fs::write(&dest, SAMPLE_THEME_SOURCE).map_err(|e| e.to_string())?;
+        let config = self.config();
+        config.reconcile_installed(&self.scripts_dir())?;
+        config.update(|cfg| {
+            cfg.sample_theme_seeded = true;
+            if let Some(record) = cfg.installed.iter_mut().find(|item| item.file == SAMPLE_THEME_FILENAME) {
+                record.enabled = None;
+            }
+        })?;
+        Ok((dest, self.get_manager_state(false, app_version)))
+    }
 }
 
 #[cfg(test)]
@@ -577,7 +617,33 @@ mod tests {
 
         assert!(super::is_theme_script("markedit-theme-catppuccin.js"));
         assert!(super::is_theme_script("MarkEdit-Theme-Gruvbox.js"));
+        assert!(super::is_theme_script("supermark-theme-sample.js"));
         assert!(!super::is_theme_script("hello-plugin.js"));
+    }
+
+    #[test]
+    fn sample_theme_seeds_once_and_can_be_recreated() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = ExtensionManager::new(tmp.path());
+        mgr.ensure_sample_theme_seeded();
+
+        let sample_path = mgr.scripts_dir().join(super::SAMPLE_THEME_FILENAME);
+        assert!(sample_path.is_file());
+        let content = fs::read_to_string(&sample_path).expect("sample source");
+        assert!(content.contains("MarkEdit.registerTheme"));
+        assert!(content.contains("light:"));
+        assert!(content.contains("dark:"));
+
+        // Removing the file stays removed across subsequent startup checks.
+        fs::remove_file(&sample_path).expect("remove sample");
+        mgr.ensure_sample_theme_seeded();
+        assert!(!sample_path.exists());
+
+        // Explicit creation restores and enables the sample extension.
+        let (created_path, state) = mgr.create_sample_theme("1.0.0").expect("create sample");
+        assert_eq!(created_path, sample_path);
+        assert!(created_path.is_file());
+        assert!(state.installed.iter().any(|r| r.file == super::SAMPLE_THEME_FILENAME));
     }
 
     #[test]

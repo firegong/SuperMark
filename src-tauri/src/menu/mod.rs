@@ -53,7 +53,7 @@ fn parser_available(parser_id: &str, extensions: Option<&ExtensionManager>) -> b
     true
 }
 
-pub const VIEW_MODES: &[&str] = &["editor", "hybrid", "preview", "split"];
+pub const VIEW_MODES: &[&str] = &["editor", "preview", "split"];
 
 pub fn current_view_state() -> ViewState {
     VIEW_STATE
@@ -766,11 +766,6 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
                 .build(app)?,
         )
         .item(
-            &CheckMenuItemBuilder::with_id("view.mode.hybrid", "Hybrid View")
-                .checked(view_state.mode == "hybrid")
-                .build(app)?,
-        )
-        .item(
             &CheckMenuItemBuilder::with_id("view.mode.preview", "Preview")
                 .accelerator("CmdOrCtrl+Shift+V")
                 .checked(view_state.mode == "preview")
@@ -1173,7 +1168,6 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         "format.def_list" => Some(WebBridge::format_call("format", "insertText", Some(json!({ "text": "term\n: definition" })))),
 
         "view.mode.editor" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("editor")))),
-        "view.mode.hybrid" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("hybrid")))),
         "view.mode.preview" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("preview")))),
         "view.mode.split" => Some(WebBridge::format_chrome_call("setMarkdownPreviewMode", Some(json!("split")))),
         "view.preview_sync" => Some(WebBridge::format_chrome_call("togglePreviewSyncScroll", None)),
@@ -1209,15 +1203,15 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
                 .to_string(),
         ),
         "view.theme.light" => Some(
-            "if (window.chromeUI?.setThemeMode) { window.chromeUI.setThemeMode('light'); } else { window.config.theme = window.config.theme === 'rose-pine' ? 'rose-pine-dawn' : /-dark$/.test(window.config.theme) ? window.config.theme.replace(/-dark$/, '-light') : (window.config.theme || 'supermark-light'); window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme, appearance: 'light' } }); }"
+            "if (window.chromeUI?.setThemeMode) { window.chromeUI.setThemeMode('light'); } else { window.config.theme = 'supermark-light'; window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme, appearance: 'light' } }); }"
                 .to_string(),
         ),
         "view.theme.dark" => Some(
-            "if (window.chromeUI?.setThemeMode) { window.chromeUI.setThemeMode('dark'); } else { window.config.theme = window.config.theme === 'rose-pine-dawn' ? 'rose-pine' : /-light$/.test(window.config.theme) ? window.config.theme.replace(/-light$/, '-dark') : (window.config.theme || 'supermark-dark'); window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme, appearance: 'dark' } }); }"
+            "if (window.chromeUI?.setThemeMode) { window.chromeUI.setThemeMode('dark'); } else { window.config.theme = 'supermark-dark'; window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme, appearance: 'dark' } }); }"
                 .to_string(),
         ),
         "view.theme" => Some(
-            "if (window.chromeUI?.toggleDarkLightTheme) { window.chromeUI.toggleDarkLightTheme(); } else { window.config.theme = window.config.theme === 'rose-pine' ? 'rose-pine-dawn' : window.config.theme === 'rose-pine-dawn' ? 'rose-pine' : /-dark$/.test(window.config.theme) ? window.config.theme.replace(/-dark$/, '-light') : (/-light$/.test(window.config.theme) ? window.config.theme.replace(/-light$/, '-dark') : 'supermark-dark'); window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme } }); }"
+            "if (window.chromeUI?.toggleDarkLightTheme) { window.chromeUI.toggleDarkLightTheme(); } else { window.config.theme = /-dark$/.test(window.config.theme) ? 'supermark-light' : 'supermark-dark'; window.webModules?.config?.setTheme?.({ name: window.config.theme }); window.__TAURI_INTERNALS__?.invoke('settings_update', { patch: { theme: window.config.theme } }); }"
                 .to_string(),
         ),
         "view.le_crlf" => Some(WebBridge::format_call(
