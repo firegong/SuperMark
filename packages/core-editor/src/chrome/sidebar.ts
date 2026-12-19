@@ -3,6 +3,19 @@ import { isMarkdownFilePath, isSupportedDocumentPath } from '../common/documentK
 import { renderSearch } from './searchPanel';
 import { refreshGitStatusBar, renderGit } from './gitPanel';
 import { renderLinks } from './linksPanel';
+import { openGitCloneModal } from './gitCloneModal';
+import {
+  addOutlineHeading,
+  canMoveOutlineSection,
+  changeOutlineHeadingLevel,
+  deleteOutlineHeading,
+  moveOutlineSection,
+  parseOutlineHeadings,
+  renameOutlineHeading,
+  reorderOutlineSection,
+  type OutlineDocEdit,
+  type OutlineHeading,
+} from './outlineEditor';
 import { EditorView } from '@codemirror/view';
 
 export type SidebarTab = 'files' | 'outline' | string;
@@ -60,6 +73,11 @@ let sidebarContentEl: HTMLElement | null = null;
 let currentFolderTree: FolderNode | null = null;
 let currentFolderPath: string | null = null;
 const expandedPaths: Set<string> = new Set();
+
+let selectedOutlineIndex: number | null = null;
+let pendingInlineRenameIndex: number | null = null;
+let draggedOutlineIndex: number | null = null;
+let outlineSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
 const tabRegistry = new Map<SidebarTab, SidebarTabDefinition>();
 const tabPanes = new Map<SidebarTab, HTMLElement>();
@@ -145,6 +163,15 @@ const ICONS = {
   openFolder: `
     <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
       <path d="M1.75 2.5a.75.75 0 0 0-.75.75v10.5c0 .414.336.75.75.75h12.5a.75.75 0 0 0 .75-.75v-8.5a.75.75 0 0 0-.75-.75h-5.5a.25.25 0 0 1-.2-.1l-.9-1.2a.75.75 0 0 0-.6-.3H1.75Z"></path>
+    </svg>`,
+  gitClone: `
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="4" cy="3.5" r="1.5"></circle>
+      <circle cx="4" cy="12.5" r="1.5"></circle>
+      <circle cx="12" cy="5.5" r="1.5"></circle>
+      <path d="M4 5v6"></path>
+      <path d="M12 7v1.5a2 2 0 0 1-2 2H6"></path>
+      <path d="M10.5 12.2 12 13.7l1.5-1.5"></path>
     </svg>`,
   newFile: `
     <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
@@ -358,6 +385,14 @@ function registerDefaultTabs(): void {
           void pickAndOpenFolder();
         },
       });
+      actions.push({
+        id: 'open-git-repo',
+        title: 'Open from Git Server…',
+        iconSvg: ICONS.gitClone,
+        onClick: () => {
+          void openFromGitServer();
+        },
+      });
       if (currentFolderTree !== null) {
         actions.push({
           id: 'daily-note',
@@ -424,6 +459,16 @@ function registerDefaultTabs(): void {
       refreshOutline();
     },
     getHeaderActions: () => [
+      {
+        id: 'add-outline-heading',
+        title: 'Add Heading',
+        iconSvg: ICONS.newFile,
+        onClick: () => {
+          const text = getEditorContentText();
+          const edit = addOutlineHeading(text, selectedOutlineIndex);
+          applyOutlineEdit(edit, { startRename: true, navigate: true });
+        },
+      },
       {
         id: 'refresh-outline',
         title: 'Refresh Outline',
@@ -817,8 +862,39 @@ function renderFilesEmptyState(container: HTMLElement): void {
     void pickAndOpenFile();
   });
 
-  wrap.append(heading, desc, openFolderBtn, openFileBtn);
+  const divider = document.createElement('div');
+  divider.className = 'markedit-sidebar-divider';
+  divider.setAttribute('role', 'separator');
+  const dividerLabel = document.createElement('span');
+  dividerLabel.textContent = 'OR';
+  divider.appendChild(dividerLabel);
+
+  const openGitBtn = document.createElement('button');
+  openGitBtn.className = 'markedit-sidebar-action-btn secondary';
+  openGitBtn.dataset.action = 'open-git-repo';
+  openGitBtn.innerHTML = `${ICONS.gitClone}<span>Open from Git…</span>`;
+  openGitBtn.addEventListener('click', () => {
+    void openFromGitServer();
+  });
+
+  const gitHint = document.createElement('div');
+  gitHint.className = 'markedit-sidebar-empty-hint';
+  gitHint.textContent = 'GitHub, GitLab, Bitbucket, Codeberg & Git servers';
+
+  wrap.append(heading, desc, openFolderBtn, openFileBtn, divider, openGitBtn, gitHint);
   container.appendChild(wrap);
+}
+
+async function openFromGitServer(): Promise<void> {
+  await openGitCloneModal({
+    onCloned: async (path, defaultFile) => {
+      await openFolder(path);
+      const inv = invoke();
+      if (typeof defaultFile === 'string' && defaultFile.length > 0 && inv !== undefined) {
+        await inv('open_document', { path: defaultFile });
+      }
+    },
+  });
 }
 
 async function pickAndOpenFolder(): Promise<void> {
@@ -1620,6 +1696,134 @@ export function refreshOutline(): void {
   renderOutline(pane);
 }
 
+function navigateToOutlineHeading(h: OutlineHeading): void {
+  // 1. Move editor cursor & scroll into view
+  const view = (window as unknown as { editor?: { dispatch?: (spec: unknown) => void; focus?: () => void } }).editor;
+  if (view !== undefined && typeof view.dispatch === 'function') {
+    view.dispatch({ selection: { anchor: h.from }, effects: EditorView.scrollIntoView(h.from, { y: 'start' }) });
+    view.focus?.();
+  }
+
+  // 2. Also scroll preview if visible (Split or Preview mode)
+  const previewBody = document.querySelector<HTMLElement>('.markedit-preview-body');
+  if (previewBody !== null) {
+    const frame = previewBody.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame');
+    const previewRoot = frame?.contentDocument?.body ?? previewBody;
+    const target = previewRoot.querySelector<HTMLElement>(`[data-line="${h.line}"]`);
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function applyOutlineEdit(
+  edit: OutlineDocEdit | null,
+  options: { startRename?: boolean; navigate?: boolean } = {},
+): void {
+  if (edit === null) return;
+  const view = (window as unknown as {
+    editor?: {
+      dispatch?: (spec: unknown) => void;
+      focus?: () => void;
+    };
+  }).editor;
+  if (view === undefined || typeof view.dispatch !== 'function') {
+    return;
+  }
+
+  view.dispatch({
+    changes: { from: edit.from, to: edit.to, insert: edit.insert },
+  });
+
+  selectedOutlineIndex = edit.targetHeadingIndex >= 0 ? edit.targetHeadingIndex : null;
+  if (options.startRename === true && selectedOutlineIndex !== null) {
+    pendingInlineRenameIndex = selectedOutlineIndex;
+  }
+  refreshOutline();
+
+  if (options.navigate !== false && options.startRename !== true && selectedOutlineIndex !== null) {
+    const nextHeadings = parseOutlineHeadings(getEditorContentText());
+    const target = nextHeadings[selectedOutlineIndex] as OutlineHeading | undefined;
+    if (target !== undefined) {
+      navigateToOutlineHeading(target);
+    }
+  }
+}
+
+function startInlineOutlineRename(item: HTMLElement, heading: OutlineHeading): void {
+  if (item.querySelector('.markedit-outline-inline-input') !== null) {
+    return;
+  }
+  const label = item.querySelector<HTMLElement>('.markedit-outline-label');
+  if (label === null) return;
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'markedit-outline-inline-input';
+  input.value = heading.text;
+  input.setAttribute('aria-label', 'Rename heading');
+  item.draggable = false;
+
+  let finished = false;
+  const commit = () => {
+    if (finished) return;
+    finished = true;
+    const nextTitle = input.value;
+    item.draggable = true;
+    const edit = renameOutlineHeading(getEditorContentText(), heading.index, nextTitle);
+    if (edit !== null) {
+      applyOutlineEdit(edit, { navigate: false });
+    } else {
+      refreshOutline();
+    }
+  };
+  const cancel = () => {
+    if (finished) return;
+    finished = true;
+    item.draggable = true;
+    refreshOutline();
+  };
+
+  input.addEventListener('click', (e) => e.stopPropagation());
+  input.addEventListener('dblclick', (e) => e.stopPropagation());
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commit();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancel();
+    }
+  });
+  input.addEventListener('blur', () => {
+    commit();
+  });
+
+  label.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
+function syncOutlineToolbarState(toolbar: HTMLElement, headings: OutlineHeading[]): void {
+  const idx = selectedOutlineIndex !== null && selectedOutlineIndex < headings.length
+    ? selectedOutlineIndex
+    : null;
+  const selected = idx !== null ? headings[idx] : undefined;
+
+  const setDisabled = (action: string, disabled: boolean) => {
+    const btn = toolbar.querySelector<HTMLButtonElement>(`[data-outline-action="${action}"]`);
+    if (btn !== null) {
+      btn.disabled = disabled;
+    }
+  };
+
+  setDisabled('rename', selected === undefined);
+  setDisabled('promote', selected === undefined || selected.level <= 1);
+  setDisabled('demote', selected === undefined || selected.level >= 6);
+  setDisabled('move-up', idx === null || !canMoveOutlineSection(headings, idx, 'up'));
+  setDisabled('move-down', idx === null || !canMoveOutlineSection(headings, idx, 'down'));
+  setDisabled('delete', selected === undefined);
+}
+
 function renderOutline(container: HTMLElement): void {
   container.innerHTML = '';
 
@@ -1632,41 +1836,143 @@ function renderOutline(container: HTMLElement): void {
   }
 
   const text = getEditorContentText();
+  const headings = parseOutlineHeadings(text);
 
-  const headings: { level: number; text: string; pos: number; line: number }[] = [];
-  const lines = text.split('\n');
-  let pos = 0;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const match = /^(#{1,6})\s+(.+)$/.exec(line);
-    if (match !== null) {
-      headings.push({
-        level: match[1].length,
-        text: match[2].trim(),
-        pos,
-        line: i,
-      });
-    }
-    pos += line.length + 1;
+  if (selectedOutlineIndex !== null && selectedOutlineIndex >= headings.length) {
+    selectedOutlineIndex = headings.length > 0 ? headings.length - 1 : null;
   }
 
+  const toolbar = document.createElement('div');
+  toolbar.className = 'markedit-outline-toolbar';
+  toolbar.setAttribute('role', 'toolbar');
+  toolbar.setAttribute('aria-label', 'Outline editing actions');
+
+  const toolDefs: { action: string; label: string; title: string; onClick: (e: MouseEvent) => void }[] = [
+    {
+      action: 'add',
+      label: '+',
+      title: 'Add Heading',
+      onClick: () => {
+        const edit = addOutlineHeading(getEditorContentText(), selectedOutlineIndex);
+        applyOutlineEdit(edit, { startRename: true, navigate: true });
+      },
+    },
+    {
+      action: 'rename',
+      label: '✎',
+      title: 'Rename Heading (F2 / Double-click)',
+      onClick: () => {
+        if (selectedOutlineIndex === null) return;
+        const targetEl = container.querySelector<HTMLElement>(`.markedit-outline-item[data-outline-index="${selectedOutlineIndex}"]`);
+        const currentHeadings = parseOutlineHeadings(getEditorContentText());
+        const targetHeading = currentHeadings[selectedOutlineIndex] as OutlineHeading | undefined;
+        if (targetEl !== null && targetHeading !== undefined) {
+          startInlineOutlineRename(targetEl, targetHeading);
+        }
+      },
+    },
+    {
+      action: 'promote',
+      label: '←',
+      title: 'Promote Level (Shift+Click for subtree)',
+      onClick: (e) => {
+        if (selectedOutlineIndex === null) return;
+        const edit = changeOutlineHeadingLevel(getEditorContentText(), selectedOutlineIndex, -1, e.shiftKey);
+        applyOutlineEdit(edit, { navigate: false });
+      },
+    },
+    {
+      action: 'demote',
+      label: '→',
+      title: 'Demote Level (Shift+Click for subtree)',
+      onClick: (e) => {
+        if (selectedOutlineIndex === null) return;
+        const edit = changeOutlineHeadingLevel(getEditorContentText(), selectedOutlineIndex, 1, e.shiftKey);
+        applyOutlineEdit(edit, { navigate: false });
+      },
+    },
+    {
+      action: 'move-up',
+      label: '↑',
+      title: 'Move Section Up (Alt+Up)',
+      onClick: () => {
+        if (selectedOutlineIndex === null) return;
+        const edit = moveOutlineSection(getEditorContentText(), selectedOutlineIndex, 'up');
+        applyOutlineEdit(edit, { navigate: true });
+      },
+    },
+    {
+      action: 'move-down',
+      label: '↓',
+      title: 'Move Section Down (Alt+Down)',
+      onClick: () => {
+        if (selectedOutlineIndex === null) return;
+        const edit = moveOutlineSection(getEditorContentText(), selectedOutlineIndex, 'down');
+        applyOutlineEdit(edit, { navigate: true });
+      },
+    },
+    {
+      action: 'delete',
+      label: '🗑',
+      title: 'Remove Heading Line (Undoable)',
+      onClick: () => {
+        if (selectedOutlineIndex === null) return;
+        const edit = deleteOutlineHeading(getEditorContentText(), selectedOutlineIndex);
+        applyOutlineEdit(edit, { navigate: false });
+      },
+    },
+  ];
+
+  for (const def of toolDefs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'markedit-outline-tool-btn';
+    btn.dataset.outlineAction = def.action;
+    btn.textContent = def.label;
+    btn.title = def.title;
+    btn.setAttribute('aria-label', def.title);
+    btn.addEventListener('click', def.onClick);
+    toolbar.appendChild(btn);
+  }
+
+  container.appendChild(toolbar);
+  syncOutlineToolbarState(toolbar, headings);
+
   if (headings.length === 0) {
+    const emptyWrap = document.createElement('div');
+    emptyWrap.className = 'markedit-outline-empty-wrap';
     const empty = document.createElement('div');
     empty.className = 'markedit-sidebar-empty';
     empty.textContent = 'No headings found in document';
-    container.appendChild(empty);
+    const addEmptyBtn = document.createElement('button');
+    addEmptyBtn.type = 'button';
+    addEmptyBtn.className = 'markedit-sidebar-action-btn secondary markedit-outline-add-empty-btn';
+    addEmptyBtn.textContent = '+ Add Heading';
+    addEmptyBtn.addEventListener('click', () => {
+      const edit = addOutlineHeading(getEditorContentText(), null);
+      applyOutlineEdit(edit, { startRename: true, navigate: true });
+    });
+    emptyWrap.append(empty, addEmptyBtn);
+    container.appendChild(emptyWrap);
     return;
   }
 
   const list = document.createElement('div');
   list.className = 'markedit-outline-list';
 
+  let itemToAutoRename: { el: HTMLElement; heading: OutlineHeading } | null = null;
+
   for (const h of headings) {
     const item = document.createElement('div');
     item.className = `markedit-outline-item markedit-outline-h${h.level}`;
+    if (h.index === selectedOutlineIndex) {
+      item.classList.add('is-selected');
+    }
     item.style.paddingLeft = `${(h.level - 1) * 14 + 10}px`;
-    item.title = h.text;
+    item.title = `${h.text} (Click to jump, Double-click to rename, Drag to reorder)`;
+    item.tabIndex = 0;
+    item.draggable = true;
+    item.dataset.outlineIndex = String(h.index);
 
     const badge = document.createElement('span');
     badge.className = 'markedit-outline-badge';
@@ -1679,29 +1985,102 @@ function renderOutline(container: HTMLElement): void {
     item.append(badge, label);
 
     item.addEventListener('click', () => {
-      // 1. Move editor cursor & scroll into view
-      const view = (window as unknown as { editor?: { dispatch?: (spec: unknown) => void; focus?: () => void } }).editor;
-      if (view !== undefined && typeof view.dispatch === 'function') {
-        view.dispatch({ selection: { anchor: h.pos }, effects: EditorView.scrollIntoView(h.pos, { y: 'start' }) });
-        view.focus?.();
-      }
+      selectedOutlineIndex = h.index;
+      list.querySelectorAll('.markedit-outline-item.is-selected').forEach(el => el.classList.remove('is-selected'));
+      item.classList.add('is-selected');
+      syncOutlineToolbarState(toolbar, headings);
+      navigateToOutlineHeading(h);
+    });
 
-      // 2. Also scroll preview if visible (Split or Preview mode)
-      const previewBody = document.querySelector<HTMLElement>('.markedit-preview-body');
-      if (previewBody !== null) {
-        const frame = previewBody.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame');
-        const previewRoot = frame?.contentDocument?.body ?? previewBody;
-        // Prefer the rendered block's source line: heading text can differ from the raw source
-        // because of inline markup, and the old text match failed silently in those cases.
-        const target = previewRoot.querySelector<HTMLElement>(`[data-line="${h.line}"]`);
-        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    item.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      selectedOutlineIndex = h.index;
+      startInlineOutlineRename(item, h);
+    });
+
+    item.addEventListener('keydown', (e) => {
+      if (e.target !== item) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        selectedOutlineIndex = h.index;
+        navigateToOutlineHeading(h);
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        selectedOutlineIndex = h.index;
+        startInlineOutlineRename(item, h);
+      } else if (e.key === 'Tab') {
+        e.preventDefault();
+        const edit = changeOutlineHeadingLevel(getEditorContentText(), h.index, e.shiftKey ? -1 : 1, false);
+        applyOutlineEdit(edit, { navigate: false });
+      } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        e.preventDefault();
+        const edit = moveOutlineSection(getEditorContentText(), h.index, e.key === 'ArrowUp' ? 'up' : 'down');
+        applyOutlineEdit(edit, { navigate: true });
       }
     });
+
+    item.addEventListener('dragstart', (e) => {
+      draggedOutlineIndex = h.index;
+      item.classList.add('is-dragging');
+      if (e.dataTransfer !== null) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(h.index));
+      }
+    });
+
+    item.addEventListener('dragover', (e) => {
+      if (draggedOutlineIndex === null || draggedOutlineIndex === h.index) {
+        return;
+      }
+      e.preventDefault();
+      const rect = item.getBoundingClientRect();
+      const isAfter = e.clientY >= rect.top + rect.height / 2;
+      item.classList.toggle('is-drop-before', !isAfter);
+      item.classList.toggle('is-drop-after', isAfter);
+      if (e.dataTransfer !== null) {
+        e.dataTransfer.dropEffect = 'move';
+      }
+    });
+
+    item.addEventListener('dragleave', () => {
+      item.classList.remove('is-drop-before', 'is-drop-after');
+    });
+
+    item.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const rect = item.getBoundingClientRect();
+      const position: 'before' | 'after' = e.clientY >= rect.top + rect.height / 2 ? 'after' : 'before';
+      const sourceIdx = draggedOutlineIndex;
+      draggedOutlineIndex = null;
+      item.classList.remove('is-drop-before', 'is-drop-after');
+      if (sourceIdx === null || sourceIdx === h.index) {
+        return;
+      }
+      const edit = reorderOutlineSection(getEditorContentText(), sourceIdx, h.index, position);
+      applyOutlineEdit(edit, { navigate: true });
+    });
+
+    item.addEventListener('dragend', () => {
+      draggedOutlineIndex = null;
+      list.querySelectorAll('.is-dragging, .is-drop-before, .is-drop-after').forEach((el) => {
+        el.classList.remove('is-dragging', 'is-drop-before', 'is-drop-after');
+      });
+    });
+
+    if (pendingInlineRenameIndex === h.index) {
+      itemToAutoRename = { el: item, heading: h };
+    }
 
     list.appendChild(item);
   }
 
   container.appendChild(list);
+
+  if (itemToAutoRename !== null) {
+    pendingInlineRenameIndex = null;
+    startInlineOutlineRename(itemToAutoRename.el, itemToAutoRename.heading);
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -1735,9 +2114,47 @@ function setupKeyboardShortcuts(): void {
 
 function setupEditorChangeObserver(): void {
   window.addEventListener('markedit-editor-reset', () => {
+    selectedOutlineIndex = null;
     if (isSidebarVisible() && activeTabId === 'outline') {
       refreshOutline();
     }
+  });
+
+  window.addEventListener('markedit-selection-change', () => {
+    if (!isSidebarVisible() || activeTabId !== 'outline') {
+      return;
+    }
+    const outlinePane = tabPanes.get('outline');
+    if (outlinePane !== undefined && outlinePane.querySelector('.markedit-outline-inline-input') !== null) {
+      return;
+    }
+    if (outlineSyncTimer !== null) {
+      clearTimeout(outlineSyncTimer);
+    }
+    outlineSyncTimer = setTimeout(() => {
+      outlineSyncTimer = null;
+      if (!isSidebarVisible() || activeTabId !== 'outline') return;
+      const pane = tabPanes.get('outline');
+      if (pane !== undefined && pane.querySelector('.markedit-outline-inline-input') !== null) {
+        return;
+      }
+      const editorHead = (window as unknown as {
+        editor?: { state?: { selection?: { main?: { head?: number } } } };
+      }).editor?.state?.selection?.main?.head;
+      if (typeof editorHead === 'number') {
+        const headings = parseOutlineHeadings(getEditorContentText());
+        let activeIdx: number | null = null;
+        for (const h of headings) {
+          if (editorHead >= h.from) {
+            activeIdx = h.index;
+          } else {
+            break;
+          }
+        }
+        selectedOutlineIndex = activeIdx;
+      }
+      refreshOutline();
+    }, 180);
   });
 
   // Track document path changes to highlight open file in tree

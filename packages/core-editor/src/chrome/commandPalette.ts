@@ -846,6 +846,13 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       keywords: ['git', 'init', 'repository'],
       run: () => executeGitCommand('initRepo'),
     },
+    {
+      id: 'git.cloneRepo',
+      category: 'Git',
+      label: 'Open from Git Server (Clone Repository)…',
+      keywords: ['clone', 'github', 'gitlab', 'bitbucket', 'codeberg', 'remote', 'repo'],
+      run: () => ui()?.openGitCloneModal(),
+    },
   ];
 }
 

@@ -128,6 +128,7 @@ describe('Phase 10 Features', () => {
     await tick();
 
     expect(invoke).toHaveBeenCalledWith('workspace_graph', expect.objectContaining({ folder: '/ws' }));
+    expect(modal.element.querySelector('.markedit-graph-dialog.markedit-chrome-panel')).not.toBeNull();
     expect(modal.element.querySelector('.markedit-graph-stats')?.textContent).toBe('2 notes · 1 links');
     modal.close();
     expect(onClose).toHaveBeenCalled();
@@ -153,6 +154,7 @@ describe('Phase 10 Features', () => {
     const cal = createDailyCalendarModal(jest.fn());
     document.body.appendChild(cal.element);
     await tick();
+    expect(cal.element.querySelector('.markedit-daily-dialog.markedit-chrome-panel')).not.toBeNull();
     expect(cal.element.querySelector('.markedit-daily-day.is-today.has-note')).not.toBeNull();
     cal.close();
   });
@@ -228,6 +230,7 @@ describe('Phase 10 Features', () => {
     const diag = createDiagnosticsModal(jest.fn());
     document.body.appendChild(diag.element);
     await tick();
+    expect(diag.element.querySelector('.markedit-diag-dialog.markedit-chrome-panel')).not.toBeNull();
     expect(diag.element.textContent).toContain('1 broken links');
     expect(diag.element.textContent).toContain('assets/old.png');
     diag.close();

@@ -411,6 +411,100 @@ body.is-col-resizing * {
   background: var(--chrome-hover, rgba(0, 0, 0, 0.06));
 }
 
+.markedit-outline-item.is-selected {
+  background: var(--chrome-active, rgba(0, 95, 184, 0.14));
+  color: var(--chrome-text, #1d1d1f);
+}
+
+.markedit-outline-item.is-dragging {
+  opacity: 0.45;
+}
+
+.markedit-outline-item.is-drop-before {
+  box-shadow: inset 0 2px 0 var(--chrome-accent, #005fb8);
+}
+
+.markedit-outline-item.is-drop-after {
+  box-shadow: inset 0 -2px 0 var(--chrome-accent, #005fb8);
+}
+
+.markedit-outline-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 6px;
+  background: var(--chrome-bg-solid, var(--chrome-bg, #f3f3f3));
+  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.2));
+}
+
+.markedit-outline-tool-btn {
+  appearance: none;
+  flex: 1 1 0;
+  min-width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--chrome-text, #1d1d1f);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.markedit-outline-tool-btn:hover:not(:disabled) {
+  background: var(--chrome-hover, rgba(0, 0, 0, 0.08));
+  border-color: var(--chrome-border, rgba(128, 128, 128, 0.2));
+}
+
+.markedit-outline-tool-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.markedit-outline-inline-input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--chrome-accent, #005fb8);
+  border-radius: 3px;
+  background: var(--chrome-input-bg, #ffffff);
+  color: var(--chrome-text, #1d1d1f);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.markedit-outline-empty-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 16px;
+}
+
+.markedit-outline-add-empty-btn {
+  margin-top: -12px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .markedit-outline-tool-btn {
+    min-height: 32px;
+    font-size: 15px;
+  }
+
+  .markedit-outline-item {
+    min-height: 32px;
+  }
+}
+
 .markedit-outline-badge {
   display: inline-flex;
   align-items: center;
@@ -1014,4 +1108,168 @@ body.is-col-resizing * {
   background: var(--chrome-accent);
   color: #ffffff;
   border-color: var(--chrome-accent);
+}
+
+/* Explorer divider & Open from Git Server modal */
+.markedit-sidebar-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  color: var(--chrome-text-secondary, #888888);
+  text-transform: uppercase;
+}
+
+.markedit-sidebar-divider::before,
+.markedit-sidebar-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--chrome-border, rgba(128, 128, 128, 0.25));
+}
+
+.markedit-sidebar-empty-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+  color: var(--chrome-text-secondary, #888888);
+  margin-top: -4px;
+}
+
+.markedit-git-clone-modal {
+  width: min(520px, calc(100vw - 32px));
+  max-width: min(520px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px;
+}
+
+.markedit-git-clone-subtitle {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--chrome-text-secondary, #666666);
+  margin-top: -4px;
+}
+
+.markedit-git-provider-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.markedit-git-provider-pill {
+  appearance: none;
+  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.3));
+  background: var(--chrome-input-bg, transparent);
+  color: var(--chrome-text, inherit);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.markedit-git-provider-pill.is-active {
+  background: var(--chrome-accent, #005fb8);
+  border-color: var(--chrome-accent, #005fb8);
+  color: #ffffff;
+}
+
+.markedit-git-clone-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.markedit-git-clone-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--chrome-text, inherit);
+}
+
+.markedit-git-clone-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-weight: 400;
+}
+
+.markedit-git-clone-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.markedit-git-clone-inline-row .markedit-git-clone-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.markedit-git-clone-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--chrome-text-secondary, #666666);
+  cursor: pointer;
+}
+
+.markedit-git-clone-hint,
+.markedit-git-clone-status {
+  font-size: 11px;
+  color: var(--chrome-text-secondary, #666666);
+}
+
+.markedit-git-clone-actions {
+  margin-top: 4px;
+}
+
+.markedit-git-clone-recents {
+  border-top: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.25));
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.markedit-git-clone-recents-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--chrome-text-secondary, #666666);
+}
+
+.markedit-git-clone-recent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.markedit-git-clone-recent-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.markedit-git-clone-recent-label {
+  font-size: 12px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markedit-git-clone-recent-path {
+  font-size: 11px;
+  color: var(--chrome-text-secondary, #888888);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

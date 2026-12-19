@@ -22,6 +22,7 @@ import { createTemplateModal } from './templateModal';
 import { createGraphModal } from './graphModal';
 import { createDailyCalendarModal, openDailyNote } from './dailyNotes';
 import { createDiagnosticsModal } from './diagnosticsModal';
+import { createGitCloneModal } from './gitCloneModal';
 import { openReferencePane, toggleReferencePane } from './referencePane';
 import { selectedLinesDecoration } from '../styling/nodes/selection';
 import { exportDocumentWithPandoc, type PandocExportFormat } from './pandocExport';
@@ -379,6 +380,31 @@ export function initChromeUI(): void {
       const modal = createDiagnosticsModal(() => {
         activePanel = null;
         activeCloseHandler = null;
+      });
+
+      activePanel = modal.element;
+      activeCloseHandler = modal.close;
+      root.appendChild(activePanel);
+      modal.focus();
+    },
+    openGitCloneModal() {
+      closeActive();
+
+      const modal = createGitCloneModal({
+        onCloned: async (path, defaultFile) => {
+          const sidebar = await import('./sidebar');
+          await sidebar.openFolder(path);
+          const inv = (window as unknown as {
+            __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+          }).__TAURI_INTERNALS__?.invoke;
+          if (typeof defaultFile === 'string' && defaultFile.length > 0 && inv !== undefined) {
+            await inv('open_document', { path: defaultFile });
+          }
+        },
+        onClose: () => {
+          activePanel = null;
+          activeCloseHandler = null;
+        },
       });
 
       activePanel = modal.element;

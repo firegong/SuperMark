@@ -85,6 +85,7 @@ declare global {
     openDailyNote(dateStr?: string): void;
     openDailyCalendarModal(): void;
     openDiagnosticsModal(): void;
+    openGitCloneModal(): void;
     openReferencePane(filePath?: string): Promise<void>;
     toggleReferencePane(): void;
     setFocusModeScope(scope: 'line' | 'sentence' | 'paragraph'): void;

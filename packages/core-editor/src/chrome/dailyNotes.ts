@@ -72,7 +72,7 @@ export interface DailyCalendarController {
 
 export function createDailyCalendarModal(onClose: () => void): DailyCalendarController {
   const backdrop = createElement('div', 'markedit-chrome-modal-backdrop markedit-daily-backdrop');
-  const dialog = createElement('div', 'markedit-chrome-modal-dialog markedit-daily-dialog', backdrop);
+  const dialog = createElement('div', 'markedit-chrome-panel markedit-chrome-modal-dialog markedit-daily-dialog', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-label', 'Daily Notes Calendar');
 

@@ -379,6 +379,10 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
                 .build(app)?,
         )
         .item(
+            &MenuItemBuilder::with_id("file.open_git_repo", "Open from Git Server...")
+                .build(app)?,
+        )
+        .item(
             &MenuItemBuilder::with_id("file.open_textbundle", "Open TextBundle...")
                 .build(app)?,
         )
@@ -1230,6 +1234,7 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
             Some(json!({ "lineEndings": 3 })),
         )),
         "go.back" => Some(WebBridge::format_call("selection", "navigateGoBack", None)),
+        "file.open_git_repo" => Some("window.chromeUI?.openGitCloneModal?.();".to_string()),
         "go.next_section" => Some(WebBridge::format_call("toc", "selectNextSection", None)),
         "go.prev_section" => Some(WebBridge::format_call("toc", "selectPreviousSection", None)),
         _ => None,

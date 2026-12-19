@@ -1439,6 +1439,32 @@ async fn git_commit_diff(folder: String, hash: String) -> Result<String, String>
 }
 
 #[tauri::command]
+fn git_default_clone_dir() -> String {
+    git::default_clone_dir().to_string_lossy().into_owned()
+}
+
+#[tauri::command]
+async fn git_clone_repo(
+    url: String,
+    branch: Option<String>,
+    token: Option<String>,
+    destination_parent: Option<String>,
+    provider: Option<String>,
+) -> Result<git::GitCloneResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git::clone_repo(
+            &url,
+            branch.as_deref(),
+            token.as_deref(),
+            destination_parent.as_deref(),
+            provider.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| format!("git clone failed: {e}"))?
+}
+
+#[tauri::command]
 async fn git_branches(folder: String) -> Result<Vec<String>, String> {
     git::branches(&folder)
 }
@@ -2670,6 +2696,8 @@ pub fn run() {
             git_stash_drop,
             git_log,
             git_commit_diff,
+            git_default_clone_dir,
+            git_clone_repo,
             git_is_repo,
             extensions_bootstrap,
             diagram_tools_status,
