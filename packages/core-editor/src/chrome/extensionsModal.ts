@@ -290,6 +290,12 @@ export function createExtensionsModal(
   }, 'markedit-chrome-button');
   headerActions.appendChild(installUrlButton);
 
+  const sampleThemeButton = createButton('Sample Theme', () => {
+    void createSampleTheme();
+  }, 'markedit-chrome-button');
+  sampleThemeButton.title = 'Create or restore a Light & Dark sample theme extension';
+  headerActions.appendChild(sampleThemeButton);
+
   const openFolderButton = createButton('Open Folder', () => {
     void invokeTauri<void>('extensions_open_folder', {});
   }, 'markedit-chrome-button');
@@ -426,6 +432,24 @@ export function createExtensionsModal(
 
   async function setUpdateBehavior(behavior: ExtensionUpdateBehavior): Promise<void> {
     await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_set_update_behavior', { behavior }));
+  }
+
+  async function createSampleTheme(): Promise<void> {
+    inFlight = true;
+    errorMessage = '';
+    render();
+    try {
+      const res = await invokeTauri<{ path?: string; state?: ExtensionsManagerState }>('extensions_create_sample_theme', {});
+      if (res.state !== undefined) {
+        state = res.state;
+      }
+      activeTab = 'installed';
+    } catch (error) {
+      errorMessage = error instanceof Error ? error.message : String(error);
+    } finally {
+      inFlight = false;
+      render();
+    }
   }
 
   function close(): void {
@@ -749,8 +773,13 @@ export function createExtensionsModal(
 
       for (const record of state.installed) {
         const catalog = getCatalogEntry(record.id);
-        const isTheme = (record.id).toLowerCase().startsWith('markedit-theme-') || (record.file).toLowerCase().startsWith('markedit-theme-');
-        const isSelfDeveloped = (catalog?.author ?? '').toLowerCase() === 'firegong' || (record.id).toLowerCase().startsWith('supermark-');
+        const lowerId = record.id.toLowerCase();
+        const lowerFile = record.file.toLowerCase();
+        const isTheme = lowerId.startsWith('markedit-theme-')
+          || lowerFile.startsWith('markedit-theme-')
+          || lowerId.startsWith('supermark-theme-')
+          || lowerFile.startsWith('supermark-theme-');
+        const isSelfDeveloped = (catalog?.author ?? '').toLowerCase() === 'firegong' || lowerId.startsWith('supermark-');
         if (!isTheme && !isSelfDeveloped) continue;
         body.appendChild(renderInstalledRow(record));
       }
@@ -762,8 +791,9 @@ export function createExtensionsModal(
 
       for (const update of state.updates) {
         const catalog = getCatalogEntry(update.id);
-        const isTheme = (update.id).toLowerCase().startsWith('markedit-theme-');
-        const isSelfDeveloped = (catalog?.author ?? '').toLowerCase() === 'firegong' || (update.id).toLowerCase().startsWith('supermark-');
+        const lowerId = update.id.toLowerCase();
+        const isTheme = lowerId.startsWith('markedit-theme-') || lowerId.startsWith('supermark-theme-');
+        const isSelfDeveloped = (catalog?.author ?? '').toLowerCase() === 'firegong' || lowerId.startsWith('supermark-');
         if (!isTheme && !isSelfDeveloped) continue;
         body.appendChild(renderUpdateRow(update));
       }

@@ -49,7 +49,8 @@ import {
   exportMarkdownHtml,
   MarkdownPreviewMode,
 } from './markdownPreview';
-import { setThemeExtension } from './themeExtensions';
+import { isEditorLivePreview, setEditorLivePreview, setLivePreviewElements, type LivePreviewElements } from './liveEditorPreview';
+import { setThemeExtension, registerTheme } from './themeExtensions';
 import { setThemeModeInPair, toggleThemeInPair, type ThemePair } from './themePairs';
 import { applyPreviewThemeStyles, initPreviewThemeStyles, setPreviewThemeStyles } from './previewThemeStyles';
 import { setUserCodeLanguages } from '../modules/markdown-renderer/plugins/syntaxHighlight';
@@ -400,7 +401,7 @@ export function initChromeUI(): void {
       }
     },
     toggleMarkdownPreview(preferredMode) {
-      toggleMarkdownPreview(preferredMode as 'hybrid' | 'split' | 'preview' | undefined);
+      toggleMarkdownPreview(preferredMode as 'split' | 'preview' | undefined);
     },
     setMarkdownPreviewMode(mode) {
       setMarkdownPreviewMode(mode as MarkdownPreviewMode);
@@ -444,11 +445,12 @@ export function initChromeUI(): void {
       togglePreviewSyncScroll();
     },
     setEditorLivePreview(enabled) {
-      if (enabled) {
-        setMarkdownPreviewMode('hybrid');
-      } else if (getMarkdownPreviewMode() === 'hybrid') {
-        setMarkdownPreviewMode('editor');
-      }
+      setEditorLivePreview(enabled);
+      document.body.classList.toggle('markedit-mode-hybrid', getMarkdownPreviewMode() === 'editor' && enabled);
+      publishViewState();
+    },
+    setLivePreviewElements(elements) {
+      setLivePreviewElements(elements as Partial<LivePreviewElements>);
     },
     setThemeExtension(capability) {
       (window.config as { themeExtension?: string }).themeExtension = capability;
@@ -473,7 +475,10 @@ export function initChromeUI(): void {
       setCodeExecutionEnabled(enabled);
     },
     toggleEditorLivePreview() {
-      toggleMarkdownPreview('hybrid');
+      const next = !isEditorLivePreview();
+      setEditorLivePreview(next);
+      document.body.classList.toggle('markedit-mode-hybrid', getMarkdownPreviewMode() === 'editor' && next);
+      publishViewState();
     },
     copyPreviewHtml() {
       void copyPreviewHtml();
@@ -521,6 +526,15 @@ export function initChromeUI(): void {
   if (typeof savedCaptionGuidelines === 'boolean') {
     setSupermarkCaptionGuidelines(savedCaptionGuidelines);
   }
+  const savedLivePreviewElements = savedSettings?.livePreviewElements ?? savedSettings?.['editor.livePreviewElements'];
+  if (typeof savedLivePreviewElements === 'object' && savedLivePreviewElements !== null) {
+    setLivePreviewElements(savedLivePreviewElements as Partial<LivePreviewElements>);
+  }
+  const savedLivePreview = savedSettings?.livePreview ?? savedSettings?.['editor.livePreview'];
+  if (typeof savedLivePreview === 'boolean') {
+    setEditorLivePreview(savedLivePreview);
+    document.body.classList.toggle('markedit-mode-hybrid', getMarkdownPreviewMode() === 'editor' && savedLivePreview);
+  }
   const savedCodeExecution = savedSettings?.enableCodeExecution
     ?? savedSettings?.['preview.enableCodeExecution'];
   if (typeof savedCodeExecution === 'boolean') {
@@ -558,6 +572,7 @@ export function initChromeUI(): void {
   markEdit.markDiagramRendered = markDiagramRendered;
   markEdit.markDiagramFailed = markDiagramFailed;
   markEdit.setMarkdownRenderer = (id: string) => chromeUI.setMarkdownRenderer(id);
+  markEdit.registerTheme = registerTheme;
 
   // Re-initialising (tests, editor resets) must not stack listeners: a toggle shortcut handled
   // twice would cancel itself.

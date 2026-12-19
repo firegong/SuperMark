@@ -588,22 +588,341 @@ body.is-col-resizing * {
   box-sizing: border-box;
   font-size: 12px;
 }
-.markedit-git-header { font-weight: 600; }
-.markedit-git-branch { font-size: 13px; }
-.markedit-git-statusline { opacity: 0.7; font-size: 11px; }
-.markedit-git-commitrow { display: flex; flex-direction: column; gap: 6px; }
-.markedit-git-commitmsg { width: 100%; box-sizing: border-box; resize: vertical; min-height: 40px; }
-.markedit-git-commitbtn { align-self: flex-end; }
-.markedit-git-section { margin-top: 6px; }
-.markedit-git-section-title { font-weight: 600; padding: 4px 0; opacity: 0.8; text-transform: uppercase; font-size: 11px; }
-.markedit-git-list { display: flex; flex-direction: column; }
-.markedit-git-item { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 3px; cursor: pointer; }
-.markedit-git-item:hover { background: var(--markedit-hover, rgba(127,127,127,0.15)); }
-.markedit-git-item-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.markedit-git-item-status { flex: 0 0 auto; font-size: 11px; opacity: 0.7; width: 14px; text-align: center; }
-.markedit-git-item-actions { display: flex; gap: 2px; }
-.markedit-git-action { padding: 0 4px; font-size: 12px; cursor: pointer; }
-.markedit-git-empty { opacity: 0.6; padding: 12px; text-align: center; }
+.markedit-git-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.markedit-git-branch-btn {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 8px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markedit-git-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.markedit-git-toolbar-btn {
+  appearance: none;
+  border: 1px solid var(--chrome-border, rgba(127, 127, 127, 0.25));
+  background: var(--chrome-input-bg, transparent);
+  color: var(--chrome-text, inherit);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.markedit-git-toolbar-btn:hover {
+  background: var(--chrome-hover, rgba(127, 127, 127, 0.15));
+}
+.markedit-git-statusline {
+  opacity: 0.78;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.markedit-git-empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 6px;
+}
+.markedit-git-init-btn {
+  align-self: center;
+}
+.markedit-git-repobody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.markedit-git-commitrow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.markedit-git-commitmsg {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 44px;
+}
+.markedit-git-commitcontrols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.markedit-git-amend-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+}
+.markedit-git-commitbtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+.markedit-git-commitbtn {
+  font-weight: 600;
+}
+.markedit-git-section {
+  margin-top: 4px;
+}
+.markedit-git-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 3px 0;
+}
+.markedit-git-section-title {
+  font-weight: 600;
+  opacity: 0.85;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+.markedit-git-section-title-conflict {
+  color: #cf222e;
+  opacity: 1;
+}
+.markedit-git-section-actions {
+  display: flex;
+  gap: 4px;
+}
+.markedit-git-collapse-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--chrome-text, inherit);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  opacity: 0.85;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.markedit-git-collapse-btn:hover {
+  opacity: 1;
+}
+.markedit-git-list {
+  display: flex;
+  flex-direction: column;
+}
+.markedit-git-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.markedit-git-item:hover {
+  background: var(--chrome-hover, rgba(127, 127, 127, 0.15));
+}
+.markedit-git-item-labelwrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.markedit-git-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markedit-git-item-dir {
+  font-size: 10px;
+  opacity: 0.68;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markedit-git-item-status {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  width: 16px;
+  text-align: center;
+}
+.markedit-git-status-M { color: #9a6700; }
+.markedit-git-status-A,
+.markedit-git-status-U { color: #1a7f37; }
+.markedit-git-status-D { color: #cf222e; }
+.markedit-git-status-C { color: #cf222e; }
+.markedit-git-item-actions {
+  display: flex;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.markedit-git-action {
+  appearance: none;
+  border: 1px solid var(--chrome-border, rgba(127, 127, 127, 0.2));
+  background: transparent;
+  color: var(--chrome-text, inherit);
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.markedit-git-action:hover {
+  background: var(--chrome-hover, rgba(127, 127, 127, 0.2));
+}
+.markedit-git-action-danger {
+  color: #cf222e;
+}
+.markedit-git-empty {
+  opacity: 0.68;
+  padding: 10px 6px;
+  text-align: center;
+}
+
+/* Git Branch Manager Modal & In-App Diff Viewer */
+.markedit-git-branch-modal {
+  max-width: 480px;
+}
+.markedit-git-branch-create {
+  display: flex;
+  gap: 8px;
+}
+.markedit-git-branch-input {
+  flex: 1 1 auto;
+}
+.markedit-git-branch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.markedit-git-branch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+.markedit-git-branch-row:hover {
+  background: var(--chrome-hover, rgba(127, 127, 127, 0.14));
+}
+.markedit-git-branch-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.markedit-git-branch-name.is-current {
+  font-weight: 700;
+  color: var(--chrome-accent, #0969da);
+}
+.markedit-git-branch-actions {
+  display: flex;
+  gap: 4px;
+}
+.markedit-git-modal-error {
+  font-size: 12px;
+  color: #cf222e;
+  background: rgba(207, 34, 46, 0.1);
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+.markedit-git-diff-backdrop {
+  z-index: 10020;
+}
+.markedit-git-diff-modal {
+  width: min(880px, 92vw);
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  margin: 20px;
+}
+.markedit-git-diff-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.markedit-git-diff-titlewrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.markedit-git-diff-title {
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markedit-git-diff-badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--chrome-border, rgba(127, 127, 127, 0.25));
+  opacity: 0.85;
+}
+.markedit-git-diff-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.markedit-git-diff-body {
+  flex: 1 1 auto;
+  overflow: auto;
+  margin: 0;
+  padding: 8px 0;
+  border: 1px solid var(--chrome-border, rgba(127, 127, 127, 0.22));
+  border-radius: 6px;
+  background: var(--chrome-input-bg, rgba(127, 127, 127, 0.05));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.markedit-git-diff-line {
+  padding: 0 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.markedit-git-diff-meta {
+  opacity: 0.72;
+  font-weight: 600;
+}
+.markedit-git-diff-hunk {
+  background: rgba(9, 105, 218, 0.14);
+  color: #0969da;
+}
+.markedit-git-diff-add {
+  background: rgba(46, 160, 67, 0.18);
+}
+.markedit-git-diff-del {
+  background: rgba(248, 81, 73, 0.18);
+}
+.markedit-git-diff-empty {
+  padding: 16px;
+  opacity: 0.7;
+  text-align: center;
+}
 
 /* Backlinks & #tags panel */
 .markedit-links-panel {

@@ -21,6 +21,7 @@ const currentMeta: Required<DocumentStatusMeta> = {
 
 let statusBarEl: HTMLElement | null = null;
 let languageItem: HTMLSpanElement | null = null;
+let gitBranchButton: HTMLButtonElement | null = null;
 let cursorButton: HTMLButtonElement | null = null;
 let lineEndingButton: HTMLButtonElement | null = null;
 let encodingItem: HTMLSpanElement | null = null;
@@ -100,6 +101,24 @@ export function setStatusBarDocumentMeta(meta: DocumentStatusMeta): void {
 
 export function getStatusBarDocumentMeta(): Required<DocumentStatusMeta> {
   return { ...currentMeta };
+}
+
+export function setStatusBarGitBranch(branchLabel: string | null, title?: string): void {
+  if (gitBranchButton === null) {
+    return;
+  }
+  const trimmed = branchLabel !== null ? branchLabel.trim() : '';
+  if (trimmed.length === 0) {
+    gitBranchButton.textContent = '';
+    gitBranchButton.hidden = true;
+    gitBranchButton.title = '';
+    return;
+  }
+  gitBranchButton.textContent = trimmed;
+  gitBranchButton.hidden = false;
+  gitBranchButton.title = title !== undefined && title.trim().length > 0
+    ? title
+    : 'Open Source Control (Git)';
 }
 
 export function updateStatusBar(): void {
@@ -231,6 +250,13 @@ export function initStatusBar(container?: HTMLElement | null): HTMLElement {
 
   const left = createElement('div', 'markedit-status-bar-left', bar);
   languageItem = createElement('span', 'markedit-status-bar-item', left, 'Markdown');
+  gitBranchButton = createElement('button', 'markedit-status-bar-button markedit-status-bar-git', left, '');
+  gitBranchButton.type = 'button';
+  gitBranchButton.hidden = true;
+  gitBranchButton.title = 'Open Source Control (Git)';
+  gitBranchButton.addEventListener('click', () => {
+    window.dispatchEvent(new CustomEvent('markedit-open-git-panel'));
+  });
 
   const right = createElement('div', 'markedit-status-bar-right', bar);
 

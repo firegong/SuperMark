@@ -1434,6 +1434,31 @@ body.markedit-reduce-transparency .markedit-chrome-panel {
   font-size: 13px;
 }
 
+.markedit-settings-subtoggles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 6px 14px;
+  margin: 6px 0 12px 14px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--chrome-border, rgba(128, 128, 128, 0.25));
+  border-radius: 4px;
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.06));
+}
+
+.markedit-settings-subtoggles.is-inactive {
+  opacity: 0.65;
+}
+
+.markedit-settings-subtoggles .markedit-settings-toggle {
+  margin-bottom: 2px;
+}
+
+.markedit-settings-theme-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .markedit-settings-more-themes {
   font-size: 12px;
 }
@@ -4034,6 +4059,10 @@ li.markedit-preview-task-item > p {
 .markedit-status-bar-button:hover {
   background: var(--chrome-hover, rgba(128, 128, 128, 0.14));
   color: var(--chrome-text, inherit);
+}
+
+.markedit-status-bar-git {
+  font-weight: 500;
 }
 
 /* External change 3-way merge modal (M5.1) */

@@ -88,9 +88,9 @@ declare global {
     openReferencePane(filePath?: string): Promise<void>;
     toggleReferencePane(): void;
     setFocusModeScope(scope: 'line' | 'sentence' | 'paragraph'): void;
-    toggleMarkdownPreview(preferredMode?: 'hybrid' | 'split' | 'preview'): void;
-    setMarkdownPreviewMode(mode: 'editor' | 'hybrid' | 'preview' | 'split'): void;
-    getMarkdownPreviewMode(): 'editor' | 'hybrid' | 'preview' | 'split';
+    toggleMarkdownPreview(preferredMode?: 'split' | 'preview'): void;
+    setMarkdownPreviewMode(mode: 'editor' | 'preview' | 'split'): void;
+    getMarkdownPreviewMode(): 'editor' | 'preview' | 'split';
     toggleSlidePreview(): void;
     setMarkdownStandard(standard: string): void;
     getMarkdownStandard(): string;
@@ -100,6 +100,7 @@ declare global {
     setDiagramRendering(mode: string): void;
     togglePreviewSyncScroll(): void;
     setEditorLivePreview(enabled: boolean): void;
+    setLivePreviewElements(elements: Partial<Record<'tables' | 'images' | 'diagrams' | 'math' | 'embeds' | 'callouts' | 'tasks' | 'inlineSyntax', boolean>>): void;
     setThemeExtension(capability: string): void;
     setThemeMode(mode: 'light' | 'dark'): void;
     toggleDarkLightTheme(): void;

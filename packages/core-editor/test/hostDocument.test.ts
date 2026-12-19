@@ -2,6 +2,8 @@ import { describe, expect, test, beforeEach, jest } from '@jest/globals';
 import * as editor from './utils/editor';
 import { applyExtensions, loadHostDocument, reloadDocumentFromHost } from '../src/hostDocument';
 import { listThemeExtensions, setThemeExtension, themeExtensionLabel } from '../src/chrome/themeExtensions';
+import { initMarkEditModules } from '../src/api/modules';
+import { loadTheme } from '../src/styling/themes';
 
 // resetEditor rebuilds the whole editor (covered by core tests); here it only needs the text.
 jest.mock('../src/core', () => {
@@ -153,6 +155,48 @@ describe('host document loading', () => {
     test('labels theme extensions by their file name', () => {
       expect(themeExtensionLabel('markedit-theme-rose-pine.js')).toBe('Rose Pine');
       expect(themeExtensionLabel('markedit-theme-nushu.js')).toBe('Nushu');
+      expect(themeExtensionLabel('supermark-theme-sample.js')).toBe('Sample');
+    });
+
+    test('MarkEdit.registerTheme supports Light and Dark variants in one custom extension', () => {
+      initMarkEditModules();
+      (window as unknown as Hooks).__runScriptWithContext__ = (_key, execute) => {
+        execute((globalThis as { MarkEdit?: unknown }).MarkEdit, window.require);
+      };
+      Object.assign(window.config, { theme: 'supermark-light', themeExtension: 'supermark-theme-sample.js' });
+      const sampleScript = {
+        path: '/ext/supermark-theme-sample.js',
+        capability: 'supermark-theme-sample.js',
+        source: `MarkEdit.registerTheme({
+          label: 'Sample Dual Theme',
+          light: {
+            colors: { background: '#faf8f2', text: '#1f2937', accent: '#3b5bdb' },
+            highlights: [{ tags: ['heading'], color: '#2b4acb' }],
+          },
+          dark: {
+            colors: { background: '#111622', text: '#e2e8f0', accent: '#74c0fc' },
+            highlights: [{ tags: ['heading'], color: '#74c0fc' }],
+          },
+        });`,
+      };
+
+      applyExtensions({ styles: [], scripts: [sampleScript] });
+
+      expect(listThemeExtensions()).toEqual([
+        expect.objectContaining({
+          capability: 'supermark-theme-sample.js',
+          label: 'Sample Dual Theme',
+          light: true,
+          dark: true,
+        }),
+      ]);
+
+      expect(loadTheme('supermark-light').colors.background).toBe('#faf8f2');
+      expect(loadTheme('supermark-dark').colors.background).toBe('#111622');
+
+      setThemeExtension('');
+      expect(loadTheme('supermark-light').colors.background).toBe('#ffffff');
+      expect(loadTheme('supermark-dark').colors.background).toBe('#0d1117');
     });
   });
 });

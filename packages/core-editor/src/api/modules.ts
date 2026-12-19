@@ -19,6 +19,7 @@ import { languageModel } from './languageModel';
 import { secretStorage } from './secretStorage';
 
 import { onAppReady, onEditorReady, onEditorConfigChange, openDocument, saveDocument, closeDocument, recentDocumentPaths, addExtension, addMarkdownConfig, addCodeLanguage, overrideHTMLLanguage, runtimeInfo, terminateApp, relaunchApp, playSystemBeep } from './methods';
+import { registerTheme } from '../chrome/themeExtensions';
 import { addMainMenuItem, showContextMenu, showAlert, showTextBox, showOpenPanel, showSavePanel, showPrintPanel, runService } from './ui';
 import { openFile, createFile, deleteFile, moveFile, revealFile, listFiles, getFileContent, getFileObject, getFileInfo, getDirectoryPath } from './files';
 import { getFileVersions, getFileVersionContent, restoreFileVersion, deleteLocalFileVersions } from './fileVersion';
@@ -64,6 +65,7 @@ export function initMarkEditModules() {
   MarkEdit.closeDocument = closeDocument;
   MarkEdit.recentDocumentPaths = recentDocumentPaths;
   MarkEdit.addExtension = addExtension;
+  (MarkEdit as unknown as Record<string, unknown>).registerTheme = registerTheme;
   MarkEdit.addMarkdownConfig = addMarkdownConfig;
   MarkEdit.addCodeLanguage = addCodeLanguage;
   MarkEdit.overrideHTMLLanguage = overrideHTMLLanguage;

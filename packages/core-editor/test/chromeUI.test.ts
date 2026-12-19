@@ -22,7 +22,7 @@ import { clampExportDimensions } from '../src/chrome/pngExport';
 import { formatPageSelection, parsePageSelection } from '../src/chrome/pdfExportModal';
 import { setDocumentPath } from '../src/common/documentPath';
 import { KEYBINDING_ACTIONS } from '../src/chrome/keybindings';
-import { createLivePreviewExtension, livePreviewExtension } from '../src/chrome/liveEditorPreview';
+import { createLivePreviewExtension, livePreviewExtension, setEditorLivePreview, setLivePreviewElements } from '../src/chrome/liveEditorPreview';
 import { beginExtensionScript, endExtensionScript, resetThemeContributions } from '../src/chrome/themeExtensions';
 import {
   renderMarkdownToHtml,
@@ -626,6 +626,33 @@ describe('Extensions Manager', () => {
     const updateAllButton = document.querySelector('[data-action="update-all"]') as HTMLButtonElement;
     expect(updateAllButton.classList.contains('markedit-chrome-hidden')).toBe(true);
   });
+
+  test('Sample Theme button creates sample theme extension and switches to Installed tab', async () => {
+    const withSample: ExtensionsManagerState = {
+      ...sampleState,
+      installed: [
+        ...sampleState.installed,
+        { id: 'supermark-theme-sample', file: 'supermark-theme-sample.js', installDate: '2026-04-02T00:00:00Z' },
+      ],
+    };
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'extensions_create_sample_theme') {
+        return { path: '/ext/scripts/supermark-theme-sample.js', state: withSample } as unknown as ExtensionsManagerState;
+      }
+      return sampleState;
+    });
+
+    await openAndRender('discover');
+
+    const sampleBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.markedit-chrome-extensions-header-actions button'))
+      .find(btn => btn.textContent === 'Sample Theme');
+    expect(sampleBtn).toBeDefined();
+    sampleBtn?.click();
+    await tick();
+
+    expect(invokeMock).toHaveBeenCalledWith('extensions_create_sample_theme', {});
+    expect(document.querySelector('.markedit-chrome-extensions-body')?.textContent).toContain('supermark-theme-sample');
+  });
 });
 
 describe('Settings Modal', () => {
@@ -633,7 +660,7 @@ describe('Settings Modal', () => {
   let configSetters: Record<string, jest.Mock>;
 
   const sampleSettings: UserSettings = {
-    theme: 'github-light',
+    theme: 'supermark-light',
     themeExtension: '',
     fontFamily: 'ui-monospace',
     fontSize: 16,
@@ -643,6 +670,16 @@ describe('Settings Modal', () => {
     typewriterMode: false,
     focusMode: false,
     livePreview: false,
+    livePreviewElements: {
+      tables: true,
+      images: true,
+      diagrams: true,
+      math: true,
+      embeds: true,
+      callouts: true,
+      tasks: true,
+      inlineSyntax: true,
+    },
     lineWrapping: true,
     lineHeight: 1.5,
     tabKeyBehavior: 2,
@@ -742,58 +779,61 @@ describe('Settings Modal', () => {
     expect(tabs.length).toBe(5);
     expect(Array.from(tabs).map(tab => tab.textContent)).toEqual(['General', 'Editor', 'Assistant', 'Preview', 'Window']);
 
-    // A drop-down whose button and options show each theme family once without Light/Dark split.
-    expect(themeButton().dataset.value).toBe('github');
+    // A drop-down whose button and options show SuperMark built-in without Light/Dark split.
+    expect(themeButton().dataset.value).toBe('supermark');
     expect(themeButton().querySelector('.markedit-theme-swatch')).not.toBeNull();
-    expect(themeOptions().length).toBe(7);
+    expect(themeOptions().length).toBe(1);
     expect(themeOptions().every(option => option.querySelector('.markedit-theme-swatch') !== null)).toBe(true);
     expect(themeOptions().some(option => /\((Light|Dark)\)/.test(option.textContent))).toBe(false);
-    expect(themeOptions().find(option => option.getAttribute('aria-selected') === 'true')?.dataset.value).toBe('github');
+    expect(themeOptions().find(option => option.getAttribute('aria-selected') === 'true')?.dataset.value).toBe('supermark');
 
     expect(document.querySelector('.markedit-settings-more-themes')).not.toBeNull();
   });
 
   test('theme drop-down works with the keyboard, and Escape closes only the list', async () => {
-    (window.chromeUI as ChromeUI).openSettings('editor');
-    await tick();
+    const theming = window as unknown as { __markeditTheming__?: { customThemes: Record<string, unknown> } };
+    theming.__markeditTheming__ = { customThemes: {} };
+    resetThemeContributions();
+    beginExtensionScript();
+    theming.__markeditTheming__.customThemes.light = 'sample-light';
+    theming.__markeditTheming__.customThemes.dark = 'sample-dark';
+    endExtensionScript('supermark-theme-sample.js');
 
-    themeButton().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-    expect(themeButton().getAttribute('aria-expanded')).toBe('true');
-    const list = document.querySelector('.markedit-theme-picker-list') as HTMLElement;
-    expect(list.getAttribute('aria-activedescendant')).toBe(themeOptions().find(option => option.getAttribute('aria-selected') === 'true')?.id);
+    try {
+      (window.chromeUI as ChromeUI).openSettings('editor');
+      await tick();
 
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    expect(themeButton().getAttribute('aria-expanded')).toBe('false');
-    expect(document.querySelector('.markedit-chrome-settings-backdrop')).not.toBeNull();
+      themeButton().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      expect(themeButton().getAttribute('aria-expanded')).toBe('true');
+      const list = document.querySelector('.markedit-theme-picker-list') as HTMLElement;
+      expect(list.getAttribute('aria-activedescendant')).toBe(themeOptions().find(option => option.getAttribute('aria-selected') === 'true')?.id);
 
-    themeButton().click();
-    list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-    list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await tick();
-    expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { theme: 'xcode-light' } });
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(themeButton().getAttribute('aria-expanded')).toBe('false');
+      expect(document.querySelector('.markedit-chrome-settings-backdrop')).not.toBeNull();
+
+      themeButton().click();
+      list.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await tick();
+      expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { themeExtension: 'supermark-theme-sample.js' } });
+    } finally {
+      resetThemeContributions();
+      delete theming.__markeditTheming__;
+    }
   });
 
-  test('selecting a theme invokes settings_update and config.setTheme while preserving light/dark mode', async () => {
+  test('selecting SuperMark built-in theme invokes settings_update while preserving light/dark mode', async () => {
+    settingsInvokeMock.mockImplementation(async () => ({ ...sampleSettings, theme: 'supermark-dark', appearance: 'dark', themeExtension: 'markedit-theme-one-dark.js' }));
     (window.chromeUI as ChromeUI).openSettings('editor');
     await tick();
 
-    selectTheme('solarized');
-
+    selectTheme('supermark');
     await tick();
 
-    expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { theme: 'solarized-light' } });
-    expect(configSetters.setTheme).toHaveBeenCalledWith({ name: 'solarized-light' });
-
-    // Switching while already in Dark Mode selects the dark variant of the chosen theme family.
-    settingsInvokeMock.mockImplementation(async () => ({ ...sampleSettings, theme: 'github-dark', appearance: 'dark' }));
-    document.querySelector<HTMLButtonElement>('.markedit-chrome-close')?.click();
-    (window.chromeUI as ChromeUI).openSettings('editor');
-    await tick();
-    selectTheme('solarized');
-    await tick();
-
-    expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { theme: 'solarized-dark' } });
-    expect(configSetters.setTheme).toHaveBeenCalledWith({ name: 'solarized-dark' });
+    expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { themeExtension: '' } });
+    expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { theme: 'supermark-dark' } });
+    expect(configSetters.setTheme).toHaveBeenCalledWith({ name: 'supermark-dark' });
   });
 
   test('installed theme extensions are offered as themes and saved as the theme extension', async () => {
@@ -828,8 +868,8 @@ describe('Settings Modal', () => {
       expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { themeExtension: 'markedit-theme-one-dark.js' } });
       expect(theming.__markeditTheming__.customThemes).toEqual({ dark: 'one-dark' });
 
-      // Back to a built-in theme: the extension's colors are removed.
-      selectTheme('github');
+      // Back to the built-in SuperMark theme: the extension's colors are removed.
+      selectTheme('supermark');
       await tick();
       expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', { patch: { themeExtension: '' } });
       expect(theming.__markeditTheming__.customThemes).toEqual({});
@@ -934,7 +974,7 @@ describe('Settings Modal', () => {
   });
 
   test('Preview tab saves per-theme preview styles and applies them to the preview', async () => {
-    (window.config as { theme?: string }).theme = 'github-light';
+    (window.config as { theme?: string }).theme = 'supermark-light';
     // The host keeps what was saved.
     let saved: UserSettings = { ...sampleSettings };
     settingsInvokeMock.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
@@ -947,7 +987,7 @@ describe('Settings Modal', () => {
     await tick();
 
     const themeSelect = document.querySelector('.markedit-chrome-settings-body select') as HTMLSelectElement;
-    expect(themeSelect.value).toBe('github-light');
+    expect(themeSelect.value).toBe('supermark-light');
 
     const size = document.querySelector('input[data-element="h1"][data-property="fontSize"]') as HTMLInputElement;
     size.value = '32';
@@ -955,7 +995,7 @@ describe('Settings Modal', () => {
     await tick();
 
     expect(settingsInvokeMock).toHaveBeenCalledWith('settings_update', {
-      patch: { previewThemeStyles: { 'github-light': { h1: { fontSize: 32 } } } },
+      patch: { previewThemeStyles: { 'supermark-light': { h1: { fontSize: 32 } } } },
     });
     expect(document.getElementById('markedit-preview-theme-styles')?.textContent)
       .toContain('.markedit-preview-body h1 { font-size: 32px; }');
@@ -969,7 +1009,7 @@ describe('Settings Modal', () => {
 
     // Styles of another theme are kept apart and not applied to this one.
     const otherTheme = document.querySelector('.markedit-chrome-settings-body select') as HTMLSelectElement;
-    otherTheme.value = 'solarized-dark';
+    otherTheme.value = 'supermark-dark';
     otherTheme.dispatchEvent(new Event('change'));
     await tick();
     expect((document.querySelector('input[data-element="h1"][data-property="fontSize"]') as HTMLInputElement).value).toBe('');
@@ -980,17 +1020,17 @@ describe('Settings Modal', () => {
 
   test('preview styles follow the theme in use', () => {
     const config = window.config as { theme?: string; themeExtension?: string };
-    config.theme = 'github-light';
+    config.theme = 'supermark-light';
     config.themeExtension = '';
     window.chromeUI?.setPreviewThemeStyles({
-      'github-light': { h2: { color: '#112233', fontWeight: 700 } },
-      dracula: { h2: { fontFamily: 'Georgia; } body { display: none', fontSize: 500 } },
+      'supermark-light': { h2: { color: '#112233', fontWeight: 700 } },
+      'supermark-dark': { h2: { fontFamily: 'Georgia; } body { display: none', fontSize: 500 } },
       bogus: 'not an object',
     });
     const css = () => document.getElementById('markedit-preview-theme-styles')?.textContent ?? '';
     expect(css()).toContain('h2 { font-weight: 700; color: #112233; }');
 
-    config.theme = 'dracula';
+    config.theme = 'supermark-dark';
     window.dispatchEvent(new Event('editor-colors-changed'));
     // Values are sanitized: nothing escapes the declaration, sizes are clamped.
     expect(css()).toContain('h2 { font-family: Georgia  body  display none; font-size: 96px; }');
@@ -1001,7 +1041,7 @@ describe('Settings Modal', () => {
     expect(document.getElementById('markedit-preview-theme-styles')).toBeNull();
 
     window.chromeUI?.setPreviewThemeStyles({});
-    config.theme = 'github-light';
+    config.theme = 'supermark-light';
   });
 
   test('Get More Themes opens Extensions Manager', async () => {
@@ -1388,52 +1428,75 @@ describe('Native View menu state', () => {
     const view = window.editor;
     view.dispatch({ selection: { anchor: 0 } });
 
-    // Edit mode: plain source, no live table widget.
+    // Edit mode starts without live table widgets when livePreview is false.
     expect(view.dom.querySelector('.cm-live-table')).toBeNull();
     expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('editor');
 
-    // Switch to Hybridview via setMarkdownPreviewMode('hybrid'): no preview pane, live preview active.
-    (window.chromeUI as ChromeUI).setMarkdownPreviewMode('hybrid');
+    // Enabling Live Preview in Editor (Hybrid View) activates inline widgets while staying in Edit mode.
+    (window.chromeUI as ChromeUI).setEditorLivePreview(true);
     await tick();
-    expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('hybrid');
+    expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('editor');
     expect(document.body.classList.contains('markedit-mode-hybrid')).toBe(true);
     expect(document.body.classList.contains('markedit-mode-split')).toBe(false);
     expect(document.body.classList.contains('markedit-mode-preview')).toBe(false);
     expect(document.querySelector('.markedit-markdown-preview-pane')).toBeNull();
     expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
-    expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'hybrid', livePreview: true });
-    expect(invoke).not.toHaveBeenCalledWith('settings_update', expect.anything());
+    expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'editor', livePreview: true });
 
-    // Switching to Splitview or Preview turns off in-editor live preview widgets.
+    // Switching to Split View or Preview opens the preview pane cleanly.
     (window.chromeUI as ChromeUI).setMarkdownPreviewMode('split');
     await tick();
     expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('split');
-    expect(view.dom.querySelector('.cm-live-table')).toBeNull();
-    expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'split', livePreview: false });
+    expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'split', livePreview: true });
 
-    // toggleEditorLivePreview toggles between Hybridview and Edit without persisting to settings.
-    (window.chromeUI as ChromeUI).toggleEditorLivePreview();
+    (window.chromeUI as ChromeUI).setMarkdownPreviewMode('editor');
     await tick();
-    expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('hybrid');
-    expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
 
+    // toggleEditorLivePreview toggles inline Hybrid View on and off without changing View mode.
     (window.chromeUI as ChromeUI).toggleEditorLivePreview();
     await tick();
     expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('editor');
     expect(view.dom.querySelector('.cm-live-table')).toBeNull();
     expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'editor', livePreview: false });
+
+    (window.chromeUI as ChromeUI).toggleEditorLivePreview();
+    await tick();
+    expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('editor');
+    expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
+    expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'editor', livePreview: true });
   });
 
-  test('Settings Editor tab does not expose Live Preview in Editor toggle', async () => {
-    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
-      invoke: jest.fn(async () => ({})),
-    };
+  test('Settings Editor tab exposes Live Preview in Editor (Hybrid View) toggle and selectable element filters', async () => {
+    const invoke = jest.fn<Invoke>(async () => ({}));
+    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = { invoke };
     (window.chromeUI as ChromeUI).openSettings('editor');
     await tick();
 
-    const labels = Array.from(document.querySelectorAll('.markedit-chrome-settings-dialog *'))
+    const labels = Array.from(document.querySelectorAll('.markedit-chrome-settings-modal .markedit-settings-toggle-label'))
       .map(el => el.textContent.trim());
-    expect(labels.some(text => text === 'Live Preview in Editor')).toBe(false);
+    expect(labels).toContain('Live Preview in Editor (Hybrid View)');
+    expect(labels).toContain('Tables');
+    expect(labels).toContain('Images');
+    expect(labels).toContain('Diagrams (Mermaid / PlantUML / D2 / Dot)');
+    expect(labels).toContain('Math (LaTeX)');
+    expect(labels).toContain('Hide Inactive Markdown Syntax');
+
+    // Toggle off "Tables" while leaving Images enabled and verify livePreviewElements patch is sent.
+    const tablesToggle = Array.from(document.querySelectorAll<HTMLLabelElement>('.markedit-settings-subtoggles .markedit-settings-toggle'))
+      .find(el => el.textContent.includes('Tables'))
+      ?.querySelector('input') as HTMLInputElement | undefined;
+    expect(tablesToggle).toBeDefined();
+    tablesToggle?.click();
+    await tick();
+
+    expect(invoke).toHaveBeenCalledWith('settings_update', {
+      patch: {
+        livePreviewElements: expect.objectContaining({
+          tables: false,
+          images: true,
+        }),
+      },
+    });
   });
 
   test('Copy Preview HTML copies the rendered document in any mode', async () => {
@@ -1625,7 +1688,7 @@ describe('Settings Modal Window Controls', () => {
   const tick = () => new Promise(resolve => { setTimeout(resolve, 0); });
 
   const minimalSettings: UserSettings = {
-    theme: 'github-light',
+    theme: 'supermark-light',
     themeExtension: '',
     fontFamily: 'ui-monospace',
     fontSize: 16,
@@ -1635,6 +1698,16 @@ describe('Settings Modal Window Controls', () => {
     typewriterMode: false,
     focusMode: false,
     livePreview: false,
+    livePreviewElements: {
+      tables: true,
+      images: true,
+      diagrams: true,
+      math: true,
+      embeds: true,
+      callouts: true,
+      tasks: true,
+      inlineSyntax: true,
+    },
     lineWrapping: true,
     lineHeight: 1.5,
     tabKeyBehavior: 2,
@@ -1927,6 +2000,44 @@ describe('Live Editor Preview Extension', () => {
     expect(activeLine.text).toContain('![Architecture](assets/flow.png');
 
     view.destroy();
+    setDocumentPath(null);
+    delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  });
+
+  test('filters live-rendered elements by livePreviewElements config (tables vs images)', () => {
+    setDocumentPath('/Users/alice/Notes/doc.md');
+    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      convertFileSrc: (p: string) => `asset://localhost/${encodeURIComponent(p)}`,
+      invoke: jest.fn(async () => undefined),
+    };
+
+    const doc = [
+      'Intro',
+      '',
+      '| a | b |',
+      '|---|---|',
+      '| 1 | 2 |',
+      '',
+      '![Diagram](assets/fig.png)',
+    ].join('\n');
+
+    document.body.innerHTML = '';
+    editor.setUp(doc, livePreviewExtension());
+    setEditorLivePreview(true);
+    setLivePreviewElements({ tables: true, images: true });
+    expect(window.editor.dom.querySelector('.cm-live-table')).not.toBeNull();
+    expect(window.editor.dom.querySelector('.cm-live-image-wrap')).not.toBeNull();
+
+    setLivePreviewElements({ tables: false, images: true });
+    expect(window.editor.dom.querySelector('.cm-live-table')).toBeNull();
+    expect(window.editor.dom.querySelector('.cm-live-image-wrap')).not.toBeNull();
+
+    setLivePreviewElements({ tables: true, images: false });
+    expect(window.editor.dom.querySelector('.cm-live-table')).not.toBeNull();
+    expect(window.editor.dom.querySelector('.cm-live-image-wrap')).toBeNull();
+
+    setLivePreviewElements({ tables: true, images: true });
+    setEditorLivePreview(false);
     setDocumentPath(null);
     delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   });

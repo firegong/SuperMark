@@ -692,6 +692,21 @@ async fn extensions_open_folder(
 }
 
 #[tauri::command]
+async fn extensions_create_sample_theme(
+    window: WebviewWindow,
+    doc_mgr: State<'_, DocumentManager>,
+) -> Result<Value, String> {
+    let (path, state) = doc_mgr
+        .extensions()
+        .create_sample_theme(env!("CARGO_PKG_VERSION"))?;
+    reload_extensions_everywhere(&window, doc_mgr.extensions());
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "state": state,
+    }))
+}
+
+#[tauri::command]
 async fn extensions_open_homepage(url: String) -> Result<(), String> {
     let trimmed = url.trim();
     if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
@@ -1303,8 +1318,124 @@ async fn git_unstage(folder: String, paths: Vec<String>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn git_commit(folder: String, message: String) -> Result<String, String> {
-    git::commit(&folder, &message)
+async fn git_commit(
+    folder: String,
+    message: String,
+    amend: Option<bool>,
+    all: Option<bool>,
+) -> Result<String, String> {
+    git::commit_with_options(&folder, &message, amend.unwrap_or(false), all.unwrap_or(false))
+}
+
+#[tauri::command]
+async fn git_init_repo(folder: String) -> Result<String, String> {
+    git::init_repo(&folder)
+}
+
+#[tauri::command]
+async fn git_stage_all(folder: String) -> Result<(), String> {
+    git::stage_all(&folder)
+}
+
+#[tauri::command]
+async fn git_unstage_all(folder: String) -> Result<(), String> {
+    git::unstage_all(&folder)
+}
+
+#[tauri::command]
+async fn git_discard_all(folder: String) -> Result<(), String> {
+    git::discard_all(&folder)
+}
+
+#[tauri::command]
+async fn git_undo_last_commit(folder: String) -> Result<String, String> {
+    git::undo_last_commit(&folder)
+}
+
+#[tauri::command]
+async fn git_create_branch(
+    folder: String,
+    name: String,
+    switch_to: Option<bool>,
+) -> Result<(), String> {
+    git::create_branch(&folder, &name, switch_to.unwrap_or(true))
+}
+
+#[tauri::command]
+async fn git_delete_branch(
+    folder: String,
+    name: String,
+    force: Option<bool>,
+) -> Result<(), String> {
+    git::delete_branch(&folder, &name, force.unwrap_or(false))
+}
+
+#[tauri::command]
+async fn git_merge_branch(folder: String, branch: String) -> Result<String, String> {
+    git::merge_branch(&folder, &branch)
+}
+
+#[tauri::command]
+async fn git_fetch(folder: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::fetch(&folder))
+        .await
+        .map_err(|e| format!("git fetch failed: {e}"))?
+}
+
+#[tauri::command]
+async fn git_pull(folder: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::pull(&folder))
+        .await
+        .map_err(|e| format!("git pull failed: {e}"))?
+}
+
+#[tauri::command]
+async fn git_push(folder: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::push(&folder))
+        .await
+        .map_err(|e| format!("git push failed: {e}"))?
+}
+
+#[tauri::command]
+async fn git_sync(folder: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::sync(&folder))
+        .await
+        .map_err(|e| format!("git sync failed: {e}"))?
+}
+
+#[tauri::command]
+async fn git_stash_list(folder: String) -> Result<Vec<git::GitStashEntry>, String> {
+    git::stash_list(&folder)
+}
+
+#[tauri::command]
+async fn git_stash_push(folder: String, message: Option<String>) -> Result<String, String> {
+    git::stash_push(&folder, message.as_deref())
+}
+
+#[tauri::command]
+async fn git_stash_apply(folder: String, reference: String) -> Result<String, String> {
+    git::stash_apply(&folder, &reference)
+}
+
+#[tauri::command]
+async fn git_stash_pop(folder: String, reference: String) -> Result<String, String> {
+    git::stash_pop(&folder, &reference)
+}
+
+#[tauri::command]
+async fn git_stash_drop(folder: String, reference: String) -> Result<String, String> {
+    git::stash_drop(&folder, &reference)
+}
+
+#[tauri::command]
+async fn git_log(folder: String, limit: Option<usize>) -> Result<Vec<git::GitCommitEntry>, String> {
+    git::log(&folder, limit.unwrap_or(25))
+}
+
+#[tauri::command]
+async fn git_commit_diff(folder: String, hash: String) -> Result<String, String> {
+    git::commit_diff(&folder, &hash)
 }
 
 #[tauri::command]
@@ -2095,6 +2226,9 @@ pub fn run() {
         .manage(DocumentManager::new())
         .manage(pdf::PdfExportStore::default())
         .setup(move |app| {
+            app.state::<DocumentManager>()
+                .extensions()
+                .ensure_sample_theme_seeded();
             let app_handle = app.handle();
             let app_menu = menu::build_app_menu(app_handle)?;
             app.set_menu(app_menu)?;
@@ -2512,11 +2646,30 @@ pub fn run() {
             git_status,
             git_diff,
             git_stage,
+            git_stage_all,
             git_unstage,
+            git_unstage_all,
             git_commit,
+            git_undo_last_commit,
+            git_init_repo,
             git_branches,
             git_checkout,
+            git_create_branch,
+            git_delete_branch,
+            git_merge_branch,
             git_discard,
+            git_discard_all,
+            git_fetch,
+            git_pull,
+            git_push,
+            git_sync,
+            git_stash_list,
+            git_stash_push,
+            git_stash_apply,
+            git_stash_pop,
+            git_stash_drop,
+            git_log,
+            git_commit_diff,
             git_is_repo,
             extensions_bootstrap,
             diagram_tools_status,
@@ -2530,6 +2683,7 @@ pub fn run() {
             extensions_update,
             extensions_set_update_behavior,
             extensions_open_folder,
+            extensions_create_sample_theme,
             extensions_open_homepage,
             settings_get_state,
             settings_update,

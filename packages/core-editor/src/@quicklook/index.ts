@@ -13,8 +13,8 @@ import { linkStyles } from '../styling/nodes/link';
 import { scrollIntoView } from '../modules/selection';
 import { enablePinchZoom, PinchZoomTarget } from './zoom';
 
-import GitHubLight from '../styling/themes/github-light';
-import GitHubDark from '../styling/themes/github-dark';
+import SuperMarkLight from '../styling/themes/supermark-light';
+import SuperMarkDark from '../styling/themes/supermark-dark';
 
 // There's no native bridge in the QuickLook extension, functions live on window directly
 declare global {
@@ -38,7 +38,7 @@ export function setUpQuickLook(config: Config) {
 
   // Derive the theme from the system color scheme, the QuickLook extension has no other source
   const colorSchemeQuery = matchMedia('(prefers-color-scheme: dark)');
-  const preferredTheme = () => colorSchemeQuery.matches ? GitHubDark() : GitHubLight();
+  const preferredTheme = () => colorSchemeQuery.matches ? SuperMarkDark() : SuperMarkLight();
   const initialTheme = preferredTheme();
 
   colorSchemeQuery.addEventListener('change', () => {

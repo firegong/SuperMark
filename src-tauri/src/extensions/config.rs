@@ -74,6 +74,13 @@ pub struct Config {
     /// Built-in extensions (see `extensions::BUILTIN_EXTENSIONS`) the user turned off.
     #[serde(rename = "builtin.disabled", default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_builtins: Vec<String>,
+    /// Tracks whether the bundled Light/Dark sample theme was seeded into `scripts/` once.
+    #[serde(rename = "sample.themeSeeded", default, skip_serializing_if = "is_false")]
+    pub sample_theme_seeded: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl Default for Config {
@@ -84,6 +91,7 @@ impl Default for Config {
             update_behavior: Some(UpdateBehavior::Quiet),
             installed: Vec::new(),
             disabled_builtins: Vec::new(),
+            sample_theme_seeded: false,
         }
     }
 }

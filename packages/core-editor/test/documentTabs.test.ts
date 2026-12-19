@@ -157,4 +157,28 @@ describe('Document Tabs & Session Restoration (M8.4)', () => {
     expect(getActiveTab()?.filePath).toBe('/repo/first.md');
     expect(window.editor.state.doc.toString()).toBe('# First');
   });
+
+  test('closing the only dirty Untitled tab without saving closes it and leaves one clean Untitled tab', async () => {
+    const initialTabs = getOpenTabs();
+    expect(initialTabs.length).toBe(1);
+    const onlyTab = initialTabs[0];
+
+    window.editor.dispatch({ changes: { from: 0, insert: 'Draft to discard' } });
+    expect(isContentDirty()).toBe(true);
+
+    const showAlert = jest.fn<() => Promise<number>>(async () => 1); // Don't Save
+    (window as unknown as { chromeUI?: { showAlert: typeof showAlert } }).chromeUI = { showAlert };
+
+    const closed = await closeTab(onlyTab.id);
+    expect(closed).toBe(true);
+    expect(showAlert).toHaveBeenCalledTimes(1);
+
+    const remaining = getOpenTabs();
+    expect(remaining.length).toBe(1);
+    expect(remaining[0].id).not.toBe(onlyTab.id);
+    expect(remaining[0].filePath).toBeNull();
+    expect(remaining[0].isDirty).toBe(false);
+    expect(window.editor.state.doc.toString()).toBe('');
+    expect(isContentDirty()).toBe(false);
+  });
 });

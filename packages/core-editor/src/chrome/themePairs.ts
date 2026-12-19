@@ -7,15 +7,20 @@ export interface ThemePair {
 
 export const BUILTIN_THEME_PAIRS: ThemePair[] = [
   { family: 'supermark', label: 'SuperMark', light: 'supermark-light', dark: 'supermark-dark' },
-  { family: 'github', label: 'GitHub', light: 'github-light', dark: 'github-dark' },
-  { family: 'xcode', label: 'Xcode', light: 'xcode-light', dark: 'xcode-dark' },
-  { family: 'winter-is-coming', label: 'Winter is Coming', light: 'winter-is-coming-light', dark: 'winter-is-coming-dark' },
-  { family: 'minimal', label: 'Minimal', light: 'minimal-light', dark: 'minimal-dark' },
-  { family: 'rose-pine', label: 'Rosé Pine', light: 'rose-pine-dawn', dark: 'rose-pine' },
-  { family: 'solarized', label: 'Solarized', light: 'solarized-light', dark: 'solarized-dark' },
 ];
 
-const LEGACY_DARK_ONLY_THEMES = new Set(['dracula', 'cobalt', 'synthwave84', 'night-owl']);
+const LEGACY_DARK_THEMES = new Set([
+  'github-dark',
+  'xcode-dark',
+  'winter-is-coming-dark',
+  'minimal-dark',
+  'rose-pine',
+  'solarized-dark',
+  'dracula',
+  'cobalt',
+  'synthwave84',
+  'night-owl',
+]);
 
 export function findThemePair(themeId: string): ThemePair | undefined {
   return BUILTIN_THEME_PAIRS.find(pair => pair.light === themeId || pair.dark === themeId);
@@ -26,7 +31,7 @@ export function isDarkThemeId(themeId: string): boolean {
   if (pair !== undefined) {
     return pair.dark === themeId;
   }
-  if (LEGACY_DARK_ONLY_THEMES.has(themeId)) {
+  if (LEGACY_DARK_THEMES.has(themeId)) {
     return true;
   }
   return /-dark$/i.test(themeId);
@@ -36,10 +41,7 @@ export function normalizePairedThemeId(themeId: string): string {
   if (findThemePair(themeId) !== undefined) {
     return themeId;
   }
-  if (LEGACY_DARK_ONLY_THEMES.has(themeId)) {
-    return 'supermark-dark';
-  }
-  return 'supermark-light';
+  return isDarkThemeId(themeId) ? 'supermark-dark' : 'supermark-light';
 }
 
 export function setThemeModeInPair(

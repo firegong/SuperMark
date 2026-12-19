@@ -47,6 +47,43 @@ impl Default for EditorLocalizable {
     }
 }
 
+/// Per-element toggle map for Live Preview in Editor (Hybrid View).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LivePreviewElements {
+    #[serde(default = "default_true")]
+    pub tables: bool,
+    #[serde(default = "default_true")]
+    pub images: bool,
+    #[serde(default = "default_true")]
+    pub diagrams: bool,
+    #[serde(default = "default_true")]
+    pub math: bool,
+    #[serde(default = "default_true")]
+    pub embeds: bool,
+    #[serde(default = "default_true")]
+    pub callouts: bool,
+    #[serde(default = "default_true")]
+    pub tasks: bool,
+    #[serde(default = "default_true")]
+    pub inline_syntax: bool,
+}
+
+impl Default for LivePreviewElements {
+    fn default() -> Self {
+        Self {
+            tables: true,
+            images: true,
+            diagrams: true,
+            math: true,
+            embeds: true,
+            callouts: true,
+            tasks: true,
+            inline_syntax: true,
+        }
+    }
+}
+
 /// Matches `CoreEditor/src/config.ts` `Config` interface.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +104,8 @@ pub struct EditorConfig {
     /// Render tables, math, diagrams and other elements inside the editor (off: plain source).
     #[serde(default)]
     pub live_preview: bool,
+    #[serde(default)]
+    pub live_preview_elements: LivePreviewElements,
     /// Theme extension (script file name) applied over the theme; empty: built-in theme only.
     #[serde(default)]
     pub theme_extension: String,
@@ -151,6 +190,10 @@ pub struct UserSettings {
     /// the editor shows Markdown source; the preview renders it.
     #[serde(rename = "editor.livePreview")]
     pub live_preview: bool,
+    /// Per-element selection for Live Preview in Editor (all enabled by default).
+    #[serde(rename = "editor.livePreviewElements")]
+    #[serde(default)]
+    pub live_preview_elements: LivePreviewElements,
     #[serde(rename = "editor.lineWrapping")]
     pub line_wrapping: bool,
     #[serde(rename = "editor.lineHeight")]
@@ -271,15 +314,39 @@ pub struct UserSettings {
 ///    only because every field is saved, so they are switched once.
 /// 3: the editor font defaults to D2Coding; the old default (never offered in Settings, so never
 ///    chosen by hand) is switched once.
-/// 4: SuperMark has its own copy of the GitHub theme; an untouched GitHub light/dark pair moves
+/// 4: SuperMark has its own built-in theme; an untouched GitHub light/dark pair moves
 ///    to the SuperMark pair.
-pub const SETTINGS_REVISION: u32 = 4;
+/// 5: Non-SuperMark built-in themes are retired in favor of theme extensions; migrate any
+///    previously selected retired built-in theme pair to SuperMark.
+pub const SETTINGS_REVISION: u32 = 5;
 
 /// Default editor font, bundled with the editor.
 pub const DEFAULT_FONT_FAMILY: &str = "D2Coding";
 
 /// The default editor font before revision 3.
 const PREVIOUS_DEFAULT_FONT_FAMILY: &str = "Cascadia Mono, Consolas, ui-monospace, monospace";
+
+fn is_retired_builtin_theme(theme: &str) -> bool {
+    matches!(
+        theme,
+        "github-light"
+            | "github-dark"
+            | "xcode-light"
+            | "xcode-dark"
+            | "winter-is-coming-light"
+            | "winter-is-coming-dark"
+            | "minimal-light"
+            | "minimal-dark"
+            | "rose-pine-dawn"
+            | "rose-pine"
+            | "solarized-light"
+            | "solarized-dark"
+            | "dracula"
+            | "cobalt"
+            | "synthwave84"
+            | "night-owl"
+    )
+}
 
 /// Brings settings loaded from an older file (`stored` holds its raw keys) up to date.
 fn migrate_settings(settings: &mut UserSettings, stored: &serde_json::Map<String, Value>) {
@@ -293,13 +360,13 @@ fn migrate_settings(settings: &mut UserSettings, stored: &serde_json::Map<String
     if revision < 3 && settings.font_family == PREVIOUS_DEFAULT_FONT_FAMILY {
         settings.font_family = DEFAULT_FONT_FAMILY.to_string();
     }
-    if revision < 4
-        && settings.light_theme == "github-light"
-        && settings.dark_theme == "github-dark"
-        && settings.theme_extension.is_empty()
-    {
-        settings.light_theme = "supermark-light".to_string();
-        settings.dark_theme = "supermark-dark".to_string();
+    if revision < 5 && settings.theme_extension.is_empty() {
+        if is_retired_builtin_theme(&settings.light_theme) {
+            settings.light_theme = "supermark-light".to_string();
+        }
+        if is_retired_builtin_theme(&settings.dark_theme) {
+            settings.dark_theme = "supermark-dark".to_string();
+        }
     }
     settings.settings_revision = SETTINGS_REVISION;
 }
@@ -320,6 +387,7 @@ impl Default for UserSettings {
             focus_mode: false,
             focus_mode_scope: default_focus_mode_scope(),
             live_preview: false,
+            live_preview_elements: LivePreviewElements::default(),
             line_wrapping: true,
             line_height: 1.5,
             tab_key_behavior: 0,
@@ -386,7 +454,8 @@ impl UserSettings {
             typewriter_mode: self.typewriter_mode,
             focus_mode: self.focus_mode,
             focus_mode_scope: self.focus_mode_scope.clone(),
-            live_preview: false,
+            live_preview: self.live_preview,
+            live_preview_elements: self.live_preview_elements.clone(),
             theme_extension: self.theme_extension.clone(),
             line_wrapping: self.line_wrapping,
             line_height: self.line_height,
@@ -425,6 +494,10 @@ impl UserSettings {
             obj.insert("focusMode".to_string(), json!(self.focus_mode));
             obj.insert("focusModeScope".to_string(), json!(self.focus_mode_scope));
             obj.insert("livePreview".to_string(), json!(self.live_preview));
+            obj.insert(
+                "livePreviewElements".to_string(),
+                json!(self.live_preview_elements),
+            );
             obj.insert("lineWrapping".to_string(), json!(self.line_wrapping));
             obj.insert("lineHeight".to_string(), json!(self.line_height));
             obj.insert("tabKeyBehavior".to_string(), json!(self.tab_key_behavior));
@@ -536,6 +609,9 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         "editor.focusMode" | "focusMode" => Some("editor.focusMode"),
         "editor.focusModeScope" | "focusModeScope" => Some("editor.focusModeScope"),
         "editor.livePreview" | "livePreview" => Some("editor.livePreview"),
+        "editor.livePreviewElements" | "livePreviewElements" => {
+            Some("editor.livePreviewElements")
+        }
         "editor.lineWrapping" | "lineWrapping" => Some("editor.lineWrapping"),
         "editor.lineHeight" | "lineHeight" => Some("editor.lineHeight"),
         "editor.tabKeyBehavior" | "tabKeyBehavior" => Some("editor.tabKeyBehavior"),
@@ -602,18 +678,6 @@ fn paired_theme_family(theme: &str) -> Option<(&'static str, &'static str, bool)
     match theme {
         "supermark-light" => Some(("supermark-light", "supermark-dark", false)),
         "supermark-dark" => Some(("supermark-light", "supermark-dark", true)),
-        "github-light" => Some(("github-light", "github-dark", false)),
-        "github-dark" => Some(("github-light", "github-dark", true)),
-        "xcode-light" => Some(("xcode-light", "xcode-dark", false)),
-        "xcode-dark" => Some(("xcode-light", "xcode-dark", true)),
-        "winter-is-coming-light" => Some(("winter-is-coming-light", "winter-is-coming-dark", false)),
-        "winter-is-coming-dark" => Some(("winter-is-coming-light", "winter-is-coming-dark", true)),
-        "minimal-light" => Some(("minimal-light", "minimal-dark", false)),
-        "minimal-dark" => Some(("minimal-light", "minimal-dark", true)),
-        "rose-pine-dawn" => Some(("rose-pine-dawn", "rose-pine", false)),
-        "rose-pine" => Some(("rose-pine-dawn", "rose-pine", true)),
-        "solarized-light" => Some(("solarized-light", "solarized-dark", false)),
-        "solarized-dark" => Some(("solarized-light", "solarized-dark", true)),
         _ => None,
     }
 }
@@ -832,6 +896,9 @@ impl SettingsManager {
             .unwrap_or_else(|_| "{}".to_string());
         let supermark_caption_guidelines = settings.supermark_caption_guidelines;
         let enable_code_execution = settings.enable_code_execution;
+        let live_preview = settings.live_preview;
+        let live_preview_elements_json = serde_json::to_string(&settings.live_preview_elements)
+            .unwrap_or_else(|_| "{}".to_string());
         let reduce_trans_str = if settings.reduce_transparency {
             "true"
         } else {
@@ -879,6 +946,8 @@ impl SettingsManager {
   window.chromeUI?.setPreviewThemeStyles?.({preview_theme_styles_json});
   window.chromeUI?.setSupermarkCaptionGuidelines?.({supermark_caption_guidelines});
   window.chromeUI?.setCodeExecutionEnabled?.({enable_code_execution});
+  window.chromeUI?.setEditorLivePreview?.({live_preview});
+  window.chromeUI?.setLivePreviewElements?.({live_preview_elements_json});
 }})();"#
         )
     }
@@ -1102,7 +1171,7 @@ mod tests {
         let mgr = SettingsManager::with_dir(tmp.path());
         fs::write(
             mgr.settings_file_path(),
-            r#"{ "editor.lightTheme": "github-light", "editor.darkTheme": "github-dark", "meta.settingsRevision": 3 }"#,
+            r#"{ "editor.lightTheme": "github-light", "editor.darkTheme": "rose-pine", "meta.settingsRevision": 4 }"#,
         )
         .expect("write old settings");
 
@@ -1110,13 +1179,6 @@ mod tests {
         assert_eq!(migrated.light_theme, "supermark-light");
         assert_eq!(migrated.dark_theme, "supermark-dark");
         assert_eq!(migrated.settings_revision, SETTINGS_REVISION);
-
-        // A deliberate choice made after the migration is kept.
-        let chosen = mgr
-            .update_user_settings(&json!({ "lightTheme": "github-light", "darkTheme": "github-dark" }))
-            .expect("choose github again");
-        assert_eq!(chosen.light_theme, "github-light");
-        assert_eq!(mgr.load_user_settings().light_theme, "github-light");
     }
 
     #[test]
@@ -1147,17 +1209,17 @@ mod tests {
         let mgr = SettingsManager::with_dir(tmp.path());
 
         let updated = mgr
-            .update_user_settings(&json!({ "theme": "rose-pine" }))
-            .expect("select rose-pine");
-        assert_eq!(updated.light_theme, "rose-pine-dawn");
-        assert_eq!(updated.dark_theme, "rose-pine");
+            .update_user_settings(&json!({ "theme": "supermark-dark" }))
+            .expect("select supermark-dark");
+        assert_eq!(updated.light_theme, "supermark-light");
+        assert_eq!(updated.dark_theme, "supermark-dark");
         assert_eq!(updated.appearance, "dark");
-        assert_eq!(updated.effective_theme(), "rose-pine");
+        assert_eq!(updated.effective_theme(), "supermark-dark");
 
         let switched = mgr
             .update_user_settings(&json!({ "appearance": "light" }))
             .expect("switch to light");
-        assert_eq!(switched.effective_theme(), "rose-pine-dawn");
+        assert_eq!(switched.effective_theme(), "supermark-light");
     }
 
     #[test]
@@ -1179,5 +1241,37 @@ mod tests {
             .try_load_valid_user_settings()
             .expect("valid settings JSON should parse");
         assert_eq!(valid.font_size, 19.0);
+    }
+
+    #[test]
+    fn live_preview_elements_default_true_and_persist_partial_patches() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = SettingsManager::with_dir(tmp.path());
+
+        let defaults = mgr.load_user_settings();
+        assert!(defaults.live_preview_elements.tables);
+        assert!(defaults.live_preview_elements.images);
+        assert!(defaults.live_preview_elements.diagrams);
+
+        let updated = mgr
+            .update_user_settings(&json!({
+                "editor.livePreview": true,
+                "editor.livePreviewElements": {
+                    "tables": false,
+                    "images": true,
+                    "diagrams": false
+                }
+            }))
+            .expect("update livePreviewElements");
+
+        assert!(updated.live_preview);
+        assert!(!updated.live_preview_elements.tables);
+        assert!(updated.live_preview_elements.images);
+        assert!(!updated.live_preview_elements.diagrams);
+        assert!(updated.live_preview_elements.math);
+
+        let sync_js = mgr.build_live_sync_js(&updated);
+        assert!(sync_js.contains("setLivePreviewElements"));
+        assert!(sync_js.contains("\"tables\":false"));
     }
 }

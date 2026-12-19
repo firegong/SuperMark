@@ -89,13 +89,20 @@ Status Legend: ✅ Implemented · ⚠️ Partially Implemented · ⛔ Not Implem
 | FR-08.3 | VS Code-style search in folder: case/whole-word/regex toggles, grouped results, click-to-open at line, Replace All | ✅ | `src-tauri/src/search.rs`; `searchPanel.ts` |
 | FR-08.4 | Sidebar keyboard shortcuts: Ctrl+Shift+F (search), Ctrl+Shift+E (files) | ✅ | |
 
-### FR-09: Source Control (Git)
+### FR-09: Source Control (Git — VS Code Parity)
+
+Benchmarked against VS Code's built-in Git Source Control workflow (`2026-12-19`).
 
 | ID | Requirement | Status | Notes |
-| --- | --- | --- | --- |
-| FR-09.1 | Git status panel: staged/changes lists, commit UI, branch checkout | ✅ | `src-tauri/src/git.rs`; `gitPanel.ts` |
-| FR-09.2 | Stage, unstage, commit, discard, diff viewing | ✅ | 5 Rust tests |
-| FR-09.3 | Repository detection for opened folder | ✅ | `git_is_repo` |
+| --- | --- | :---: | --- |
+| FR-09.1 | Git status detection & categorized lists: **Merge Changes** (conflicts), **Staged Changes**, **Changes** (tracked + untracked), plus **Initialize Repository** (`git init`) for non-repo folders | ✅ | `src-tauri/src/git.rs` (`status`, `init_repo`); `gitPanel.ts` |
+| FR-09.2 | Stage / Unstage / Discard per file AND **Stage All**, **Unstage All**, **Discard All** (including safe deletion of untracked files inside repo root) | ✅ | `stage`, `stage_all`, `unstage`, `unstage_all`, `discard` (tracked + untracked) |
+| FR-09.3 | Index-accurate **Commit**, **Commit (Amend)**, **Commit & Push**, and **Undo Last Commit** (`git reset --soft HEAD~1`) | ✅ | `commit_with_options`, `undo_last_commit`; commits strictly staged index unless Stage All is confirmed |
+| FR-09.4 | **Branch Management**: branch picker in panel & bottom-left Status Bar pill, checkout branch, **Create Branch** (`checkout -b`), **Delete Branch**, and **Merge Branch** | ✅ | `branches`, `checkout`, `create_branch`, `delete_branch`, `merge_branch`; `statusBar.ts` |
+| FR-09.5 | **Remote Sync**: `Fetch` (`--prune`), `Pull`, `Push` (with `--set-upstream` when branch has no tracking upstream), and unified `Sync Changes (↑N ↓M)` (`pull --rebase` / `push`) | ✅ | `fetch`, `pull`, `push`, `sync` |
+| FR-09.6 | **In-App Diff Viewer**: themed unified diff modal (`+` added, `-` deleted, `@@` hunks, untracked file preview, Staged/Working toggle, inline Stage/Unstage & Open File) | ✅ | Replaces `window.open` popup in `gitPanel.ts` |
+| FR-09.7 | **Stashes & Commit History**: stash list (`git stash push -u`, `pop`, `apply`, `drop`) and recent commit log (`git log -n 25`) with click-to-inspect commit diff (`git show`) | ✅ | `stash_list`, `stash_push`, `stash_apply`, `stash_pop`, `stash_drop`, `log`, `commit_diff` |
+| FR-09.8 | **Command Palette Git Actions**: `Git: Stage All`, `Git: Unstage All`, `Git: Commit`, `Git: Sync`, `Git: Pull`, `Git: Push`, `Git: Fetch`, `Git: Create Branch`, `Git: Switch Branch`, `Git: Stash Changes`, `Git: Initialize Repository` | ✅ | `chrome/commandPalette.ts` |
 
 ### FR-06: Themes & Appearance (`DES-003`)
 

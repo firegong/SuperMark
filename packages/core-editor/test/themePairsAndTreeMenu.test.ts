@@ -44,59 +44,58 @@ describe('Theme pairs, dark context menus, blockquote tables, and file-tree menu
     delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   });
 
-  test('toggles dark/light strictly within the selected theme pair including Rose Pine', () => {
-    expect(BUILTIN_THEME_PAIRS.length).toBe(7);
-    expect(findThemePair('rose-pine')?.light).toBe('rose-pine-dawn');
+  test('toggles dark/light strictly within the SuperMark built-in pair', () => {
+    expect(BUILTIN_THEME_PAIRS.length).toBe(1);
+    expect(findThemePair('supermark-dark')?.light).toBe('supermark-light');
 
-    expect(toggleThemeInPair('github-light')).toEqual({
-      nextTheme: 'github-dark',
+    expect(toggleThemeInPair('supermark-light')).toEqual({
+      nextTheme: 'supermark-dark',
       mode: 'dark',
-      pair: BUILTIN_THEME_PAIRS[1],
+      pair: BUILTIN_THEME_PAIRS[0],
     });
-    expect(toggleThemeInPair('rose-pine')).toEqual({
-      nextTheme: 'rose-pine-dawn',
+    expect(toggleThemeInPair('supermark-dark')).toEqual({
+      nextTheme: 'supermark-light',
       mode: 'light',
-      pair: BUILTIN_THEME_PAIRS[5],
+      pair: BUILTIN_THEME_PAIRS[0],
     });
-    expect(toggleThemeInPair('solarized-dark').nextTheme).toBe('solarized-light');
+    expect(toggleThemeInPair('solarized-dark').nextTheme).toBe('supermark-light');
   });
 
-  test('chromeUI.toggleDarkLightTheme preserves chosen family and sets data-theme-mode', () => {
-    window.config.theme = 'xcode-light';
+  test('chromeUI.toggleDarkLightTheme preserves SuperMark family and sets data-theme-mode', () => {
+    window.config.theme = 'supermark-light';
     const invoke = jest.fn<(cmd: string, args?: Record<string, unknown>) => Promise<undefined>>(async () => undefined);
     (window as unknown as { __TAURI_INTERNALS__?: { invoke?: typeof invoke } }).__TAURI_INTERNALS__ = { invoke };
 
     initChromeUI();
     window.chromeUI?.toggleDarkLightTheme();
 
-    expect(window.config.theme).toBe('xcode-dark');
+    expect(window.config.theme).toBe('supermark-dark');
     expect(document.documentElement.dataset.themeMode).toBe('dark');
     expect(document.documentElement.dataset.appearance).toBe('dark');
     expect(invoke).toHaveBeenCalledWith('settings_update', {
       patch: {
-        theme: 'xcode-dark',
-        lightTheme: 'xcode-light',
-        darkTheme: 'xcode-dark',
+        theme: 'supermark-dark',
+        lightTheme: 'supermark-light',
+        darkTheme: 'supermark-dark',
         appearance: 'dark',
       },
     });
 
-    window.config.theme = 'rose-pine';
     window.chromeUI?.setThemeMode('light');
-    expect(window.config.theme).toBe('rose-pine-dawn');
+    expect(window.config.theme).toBe('supermark-light');
     expect(document.documentElement.dataset.themeMode).toBe('light');
     expect(document.documentElement.dataset.appearance).toBe('light');
     expect(invoke).toHaveBeenCalledWith('settings_update', {
       patch: {
-        theme: 'rose-pine-dawn',
-        lightTheme: 'rose-pine-dawn',
-        darkTheme: 'rose-pine',
+        theme: 'supermark-light',
+        lightTheme: 'supermark-light',
+        darkTheme: 'supermark-dark',
         appearance: 'light',
       },
     });
 
     window.chromeUI?.setThemeMode('dark');
-    expect(window.config.theme).toBe('rose-pine');
+    expect(window.config.theme).toBe('supermark-dark');
     expect(document.documentElement.dataset.themeMode).toBe('dark');
   });
 

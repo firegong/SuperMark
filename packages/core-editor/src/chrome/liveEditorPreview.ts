@@ -1111,6 +1111,7 @@ function buildDecorations(state: EditorState): DecorationSet {
   const standard = getMarkdownSyntaxStandard();
   const supportsGfm = standard !== 'commonmark';
   const supportsExtended = standard === 'extended' || (standard !== 'commonmark' && standard !== 'gfm');
+  const elements = getLivePreviewElements();
   let inCodeBlock = false;
   const startLineNumber = yamlFrontmatterEndLine(doc) + 1;
 
@@ -1119,7 +1120,7 @@ function buildDecorations(state: EditorState): DecorationSet {
     const trimmed = line.text.trim();
 
     // Fenced diagram block (Mermaid, PlantUML, D2, Graphviz) detected before generic fence toggling
-    const diagramMatch = !inCodeBlock && supportsExtended
+    const diagramMatch = !inCodeBlock && supportsExtended && elements.diagrams
       ? /^(```|~~~)\s*([A-Za-z0-9_-]+)\s*(?:render\b.*)?$/.exec(trimmed)
       : null;
     if (diagramMatch !== null && DIAGRAM_LANGUAGES.has(diagramMatch[2].toLowerCase())) {
@@ -1168,7 +1169,7 @@ function buildDecorations(state: EditorState): DecorationSet {
     }
 
     // Multi-line or standalone display math (`$$ ... $$`)
-    if (trimmed.startsWith('$$') && supportsExtended) {
+    if (trimmed.startsWith('$$') && supportsExtended && elements.math) {
       const leadingSpaces = line.text.indexOf('$$');
       const closeOnSameLine = trimmed.indexOf('$$', 2);
 
@@ -1262,7 +1263,7 @@ function buildDecorations(state: EditorState): DecorationSet {
         }
 
         const tableEnd = rows.length > 0 ? doc.line(current - 1).to : nextLine.to;
-        if (!isRangeActive(state, line.from, tableEnd)) {
+        if (elements.tables && !isRangeActive(state, line.from, tableEnd)) {
           decorations.push(
             Decoration.replace({
               widget: new TableWidget(header, nextLine.text, rows, lineFroms),
@@ -1276,8 +1277,8 @@ function buildDecorations(state: EditorState): DecorationSet {
     }
 
     // Standalone image line (`![alt](src "title"){attrs} [#fig:id]` or `![[img.png]]`)
-    const lineImages = findImageSpans(line.text, supportsExtended);
-    if (lineImages.length === 1) {
+    const lineImages = elements.images ? findImageSpans(line.text, supportsExtended) : [];
+    if (elements.images && lineImages.length === 1) {
       const imgSpan = lineImages[0];
       const before = line.text.slice(0, imgSpan.start).trim();
       const after = line.text.slice(imgSpan.end).trim();
@@ -1303,7 +1304,7 @@ function buildDecorations(state: EditorState): DecorationSet {
     }
 
     // Standalone note embed `![[note]]` / `![[note#heading]]`
-    const noteEmbedMatch = supportsExtended ? /^\s*!\[\[([^[\]\n]+)\]\]\s*$/.exec(line.text) : null;
+    const noteEmbedMatch = supportsExtended && elements.embeds ? /^\s*!\[\[([^[\]\n]+)\]\]\s*$/.exec(line.text) : null;
     if (noteEmbedMatch !== null) {
       const rawTarget = noteEmbedMatch[1].trim();
       const filePart = rawTarget.split('|')[0].split('#')[0].trim();
@@ -1327,7 +1328,7 @@ function buildDecorations(state: EditorState): DecorationSet {
     const lineOccupied: Array<[number, number]> = [];
 
     // Horizontal rule (skip Setext H2 `---` underline under a paragraph line)
-    if (/^([*\-_])(\s*\1){2,}\s*$/.test(trimmed)) {
+    if (elements.callouts && /^([*\-_])(\s*\1){2,}\s*$/.test(trimmed)) {
       const isSetextDash = /^-+$/.test(trimmed.replace(/\s+/g, '')) &&
         lineNumber > startLineNumber &&
         isLikelySetextParagraphLine(doc.line(lineNumber - 1).text);
@@ -1338,8 +1339,8 @@ function buildDecorations(state: EditorState): DecorationSet {
     }
 
     // Task list checkbox
-    const taskMatch = /^(\s*)[-*+](\s+)\[([ xX])\](\s+)/.exec(line.text);
-    if (taskMatch !== null && supportsGfm) {
+    const taskMatch = elements.tasks && supportsGfm ? /^(\s*)[-*+](\s+)\[([ xX])\](\s+)/.exec(line.text) : null;
+    if (taskMatch !== null) {
       const checked = taskMatch[3].toLowerCase() === 'x';
       const prefix = taskMatch[0];
       const bracketIndex = prefix.indexOf('[');
@@ -1350,7 +1351,7 @@ function buildDecorations(state: EditorState): DecorationSet {
     }
 
     // Callout badge or blockquote visual bar
-    const calloutMatch = /^(\s*>\s*)\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/.exec(line.text);
+    const calloutMatch = elements.callouts ? /^(\s*>\s*)\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/.exec(line.text) : null;
     if (calloutMatch !== null && supportsExtended) {
       const type = calloutMatch[2].toLowerCase();
       const prefix = calloutMatch[1];
@@ -1363,7 +1364,7 @@ function buildDecorations(state: EditorState): DecorationSet {
         lineOccupied.push([from, to]);
         decorations.push(Decoration.replace({ widget: new CalloutBadgeWidget(type) }).range(from, to));
       }
-    } else {
+    } else if (elements.callouts) {
       const quoteMatch = /^(\s*>+(?:\s*>)*)(\s?)/.exec(line.text);
       if (quoteMatch !== null) {
         const depth = (quoteMatch[1].match(/>/g) ?? []).length;
@@ -1378,28 +1379,30 @@ function buildDecorations(state: EditorState): DecorationSet {
     }
 
     // Inline images
-    for (const imgSpan of lineImages) {
-      const from = line.from + imgSpan.start;
-      const to = line.from + imgSpan.end;
-      if (!isRangeActive(state, from, to) && !overlapsAny(lineOccupied, from, to)) {
-        lineOccupied.push([from, to]);
-        decorations.push(
-          Decoration.replace({
-            widget: new ImageWidget(
-              imgSpan.src,
-              imgSpan.alt,
-              imgSpan.caption,
-              imgSpan.width,
-              false,
-              from + 2,
-            ),
-          }).range(from, to),
-        );
+    if (elements.images) {
+      for (const imgSpan of lineImages) {
+        const from = line.from + imgSpan.start;
+        const to = line.from + imgSpan.end;
+        if (!isRangeActive(state, from, to) && !overlapsAny(lineOccupied, from, to)) {
+          lineOccupied.push([from, to]);
+          decorations.push(
+            Decoration.replace({
+              widget: new ImageWidget(
+                imgSpan.src,
+                imgSpan.alt,
+                imgSpan.caption,
+                imgSpan.width,
+                false,
+                from + 2,
+              ),
+            }).range(from, to),
+          );
+        }
       }
     }
 
     // Inline math
-    if (supportsExtended) {
+    if (supportsExtended && elements.math) {
       for (const span of findInlineMathSpans(line.text)) {
         const from = line.from + span.start;
         const to = line.from + span.end;
@@ -1411,14 +1414,16 @@ function buildDecorations(state: EditorState): DecorationSet {
     }
 
     // Hide Markdown syntax markers (`# `, `**`, `*`, `~~`, `` ` ``, links) on inactive lines
-    addInlineSyntaxDecorations(
-      line.text,
-      line.from,
-      supportsGfm,
-      supportsExtended,
-      lineOccupied,
-      decorations,
-    );
+    if (elements.inlineSyntax) {
+      addInlineSyntaxDecorations(
+        line.text,
+        line.from,
+        supportsGfm,
+        supportsExtended,
+        lineOccupied,
+        decorations,
+      );
+    }
   }
 
   return Decoration.set(decorations, true);
@@ -1445,6 +1450,58 @@ export function createLivePreviewExtension(): Extension {
 // Hybrid View enables live preview inside the editor while Edit, Preview, and Split View keep
 // plain Markdown source in the editor pane. Controlled from View → Hybrid View.
 // ---------------------------------------------------------------------------------------------
+
+export interface LivePreviewElements {
+  tables: boolean;
+  images: boolean;
+  diagrams: boolean;
+  math: boolean;
+  embeds: boolean;
+  callouts: boolean;
+  tasks: boolean;
+  inlineSyntax: boolean;
+}
+
+export const DEFAULT_LIVE_PREVIEW_ELEMENTS: LivePreviewElements = {
+  tables: true,
+  images: true,
+  diagrams: true,
+  math: true,
+  embeds: true,
+  callouts: true,
+  tasks: true,
+  inlineSyntax: true,
+};
+
+export function normalizeLivePreviewElements(raw: unknown): LivePreviewElements {
+  const obj = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const flag = (key: keyof LivePreviewElements) =>
+    typeof obj[key] === 'boolean' ? (obj[key] as boolean) : DEFAULT_LIVE_PREVIEW_ELEMENTS[key];
+  return {
+    tables: flag('tables'),
+    images: flag('images'),
+    diagrams: flag('diagrams'),
+    math: flag('math'),
+    embeds: flag('embeds'),
+    callouts: flag('callouts'),
+    tasks: flag('tasks'),
+    inlineSyntax: flag('inlineSyntax'),
+  };
+}
+
+export function getLivePreviewElements(): LivePreviewElements {
+  const cfg = (window as unknown as { config?: { livePreviewElements?: unknown } }).config;
+  return normalizeLivePreviewElements(cfg?.livePreviewElements);
+}
+
+export function setLivePreviewElements(elements: Partial<LivePreviewElements>): void {
+  const cfg = window.config as { livePreviewElements?: LivePreviewElements };
+  cfg.livePreviewElements = normalizeLivePreviewElements({
+    ...getLivePreviewElements(),
+    ...elements,
+  });
+  reconfigureLivePreviewForDocument();
+}
 
 const livePreviewCompartment = new Compartment();
 

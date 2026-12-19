@@ -1,7 +1,7 @@
 import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
 import { isMarkdownFilePath, isSupportedDocumentPath } from '../common/documentKind';
 import { renderSearch } from './searchPanel';
-import { renderGit } from './gitPanel';
+import { refreshGitStatusBar, renderGit } from './gitPanel';
 import { renderLinks } from './linksPanel';
 import { EditorView } from '@codemirror/view';
 
@@ -43,6 +43,7 @@ const STORAGE_KEY_WIDTH = 'markedit-sidebar-width';
 
 const DEFAULT_WIDTH = 260;
 const MIN_WIDTH = 180;
+let gitOpenEventListenerAttached = false;
 const MAX_WIDTH = 600;
 
 let isSidebarOpen = true;
@@ -319,6 +320,14 @@ export function initSidebar(): void {
 
   // Re-observe editor changes to update outline when active
   setupEditorChangeObserver();
+
+  if (!gitOpenEventListenerAttached) {
+    gitOpenEventListenerAttached = true;
+    window.addEventListener('markedit-open-git-panel', () => {
+      setSidebarVisible(true);
+      setActiveTab('git');
+    });
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -868,6 +877,13 @@ export async function openFolder(path: string): Promise<void> {
     renderFolderTree(tree, pane);
     setActiveTab('files');
     setSidebarVisible(true);
+    const gitPane = tabPanes.get('git');
+    const gitRefresh = (gitPane as unknown as { __refreshGit?: () => void } | undefined)?.__refreshGit;
+    if (typeof gitRefresh === 'function') {
+      gitRefresh();
+    } else {
+      void refreshGitStatusBar();
+    }
   } catch (error) {
     console.error('[MarkEdit] Failed to list folder tree:', error);
   }
