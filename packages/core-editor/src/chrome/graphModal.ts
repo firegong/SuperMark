@@ -53,7 +53,7 @@ export function createGraphModal(
   initialMode: 'workspace' | 'local' = 'workspace',
 ): GraphModalController {
   const backdrop = createElement('div', 'markedit-chrome-modal-backdrop markedit-graph-backdrop');
-  const dialog = createElement('div', 'markedit-chrome-modal-dialog markedit-graph-dialog', backdrop);
+  const dialog = createElement('div', 'markedit-chrome-panel markedit-chrome-modal-dialog markedit-graph-dialog', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-label', 'Knowledge Graph');
 
@@ -259,7 +259,9 @@ export function createGraphModal(
 
     const style = getComputedStyle(dialog);
     const accent = style.getPropertyValue('--chrome-accent').trim() || '#0969da';
-    const fg = style.getPropertyValue('--chrome-fg').trim() || '#24292f';
+    const fg = style.getPropertyValue('--chrome-text').trim()
+      || style.getPropertyValue('--chrome-fg').trim()
+      || '#24292f';
     const border = style.getPropertyValue('--chrome-border').trim() || '#d0d7de';
     const activePath = getDocumentPath();
     const query = searchInput.value.trim().toLowerCase();

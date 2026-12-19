@@ -60,7 +60,7 @@ export interface DiagnosticsModalController {
 
 export function createDiagnosticsModal(onClose: () => void): DiagnosticsModalController {
   const backdrop = createElement('div', 'markedit-chrome-modal-backdrop markedit-diag-backdrop');
-  const dialog = createElement('div', 'markedit-chrome-modal-dialog markedit-diag-dialog', backdrop);
+  const dialog = createElement('div', 'markedit-chrome-panel markedit-chrome-modal-dialog markedit-diag-dialog', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-label', 'Workspace Link & Asset Check');
 

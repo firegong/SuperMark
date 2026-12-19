@@ -1,6 +1,7 @@
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -508,6 +509,372 @@ pub fn commit_diff(folder: &str, hash: &str) -> Result<String, String> {
     run_git(folder, &["show", "--stat", "-p", clean])
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCloneResult {
+    pub path: String,
+    pub branch: Option<String>,
+    pub provider: String,
+    pub mode: String,
+    pub default_file: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedGitUrl {
+    pub clone_url: String,
+    pub host: String,
+    pub repo_name: String,
+    pub provider: String,
+    pub inferred_branch: Option<String>,
+}
+
+fn detect_provider_from_host(host: &str) -> &'static str {
+    let lower = host.to_lowercase();
+    if lower == "github.com" || lower.ends_with(".github.com") {
+        "github"
+    } else if lower == "gitlab.com" || lower.contains("gitlab") {
+        "gitlab"
+    } else if lower == "bitbucket.org" || lower.ends_with(".bitbucket.org") {
+        "bitbucket"
+    } else if lower == "codeberg.org" || lower.ends_with(".codeberg.org") {
+        "codeberg"
+    } else {
+        "custom"
+    }
+}
+
+fn has_unsafe_path_segments(path: &str) -> bool {
+    path.split('/').any(|seg| seg == ".." || seg == ".")
+}
+
+fn strip_git_suffix(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    trimmed
+        .strip_suffix(".git")
+        .or_else(|| trimmed.strip_suffix(".GIT"))
+        .unwrap_or(trimmed)
+        .to_string()
+}
+
+fn extract_tree_branch(path: &str, provider: &str) -> (String, Option<String>) {
+    let trimmed = path.trim_matches('/');
+    if let Some(idx) = trimmed.find("/-/tree/") {
+        let repo_path = strip_git_suffix(&trimmed[..idx]);
+        let branch = trimmed[idx + "/-/tree/".len()..].trim();
+        return (
+            repo_path,
+            if branch.is_empty() {
+                None
+            } else {
+                Some(branch.to_string())
+            },
+        );
+    }
+    let parts: Vec<&str> = trimmed.split('/').collect();
+    if let Some(tree_idx) = parts.iter().position(|p| *p == "tree") {
+        if tree_idx >= 2 && tree_idx + 1 < parts.len() {
+            let repo_path = strip_git_suffix(&parts[..tree_idx].join("/"));
+            let branch = parts[tree_idx + 1..].join("/");
+            return (repo_path, Some(branch));
+        }
+    }
+    if provider == "bitbucket" {
+        if let Some(src_idx) = parts.iter().position(|p| *p == "src") {
+            if src_idx >= 2 && src_idx + 1 < parts.len() {
+                let repo_path = strip_git_suffix(&parts[..src_idx].join("/"));
+                let branch = parts[src_idx + 1..].join("/");
+                return (repo_path, Some(branch));
+            }
+        }
+    }
+    (strip_git_suffix(trimmed), None)
+}
+
+fn sanitize_repo_folder_name(raw_name: &str) -> Result<String, String> {
+    let cleaned: String = raw_name
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    if trimmed.is_empty() {
+        return Err("Invalid repository name.".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn normalize_clone_url(
+    raw_url: &str,
+    provider_hint: Option<&str>,
+) -> Result<NormalizedGitUrl, String> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return Err("Enter a repository URL or owner/repo.".to_string());
+    }
+    if trimmed.starts_with('-') {
+        return Err("Repository URL cannot start with '-'.".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Repository URL cannot contain whitespace or control characters.".to_string());
+    }
+
+    let lower = trimmed.to_lowercase();
+    if lower.starts_with("file:") || lower.starts_with("ext:") {
+        return Err("Only HTTPS, HTTP, and SSH Git URLs are supported.".to_string());
+    }
+
+    // SCP-like SSH: git@host:owner/repo.git
+    if let Some(rest) = trimmed.strip_prefix("git@") {
+        let Some((host_raw, path_raw)) = rest.split_once(':') else {
+            return Err("Invalid SSH repository URL.".to_string());
+        };
+        let host = host_raw.to_lowercase();
+        let repo_path = strip_git_suffix(path_raw.trim_start_matches('/'));
+        if host.is_empty() || !repo_path.contains('/') || has_unsafe_path_segments(&repo_path) {
+            return Err("Invalid SSH repository path.".to_string());
+        }
+        let repo_name = sanitize_repo_folder_name(repo_path.rsplit('/').next().unwrap_or("repo"))?;
+        return Ok(NormalizedGitUrl {
+            clone_url: format!("git@{host}:{repo_path}.git"),
+            host: host.clone(),
+            repo_name,
+            provider: detect_provider_from_host(&host).to_string(),
+            inferred_branch: None,
+        });
+    }
+
+    // Scheme URL: https://, http://, ssh://
+    if let Some(scheme_end) = trimmed.find("://") {
+        let scheme = trimmed[..scheme_end].to_lowercase();
+        if scheme != "https" && scheme != "http" && scheme != "ssh" {
+            return Err(format!("Unsupported protocol '{scheme}://'. Use https://, http://, or ssh://."));
+        }
+        let after_scheme = &trimmed[scheme_end + 3..];
+        let (authority, path_and_rest) = after_scheme
+            .split_once('/')
+            .ok_or_else(|| "Repository URL must include owner/repository path.".to_string())?;
+        let path_only = path_and_rest
+            .split(['?', '#'])
+            .next()
+            .unwrap_or(path_and_rest);
+        let (user_prefix, host_port) = match authority.rsplit_once('@') {
+            Some((u, h)) => (Some(u), h),
+            None => (None, authority),
+        };
+        let host_lower = host_port.to_lowercase();
+        let hostname = host_lower.split(':').next().unwrap_or(&host_lower);
+        if hostname.is_empty() {
+            return Err("Repository URL is missing a host name.".to_string());
+        }
+        let provider = detect_provider_from_host(hostname);
+        let (repo_path, inferred_branch) = extract_tree_branch(path_only, provider);
+        if !repo_path.contains('/') || has_unsafe_path_segments(&repo_path) {
+            return Err("Repository URL must include owner/repository path.".to_string());
+        }
+        let repo_name = sanitize_repo_folder_name(repo_path.rsplit('/').next().unwrap_or("repo"))?;
+        let clone_url = if scheme == "ssh" {
+            if let Some(user) = user_prefix {
+                format!("ssh://{user}@{host_lower}/{repo_path}.git")
+            } else {
+                format!("ssh://{host_lower}/{repo_path}.git")
+            }
+        } else {
+            format!("{scheme}://{host_lower}/{repo_path}.git")
+        };
+        return Ok(NormalizedGitUrl {
+            clone_url,
+            host: hostname.to_string(),
+            repo_name,
+            provider: provider.to_string(),
+            inferred_branch,
+        });
+    }
+
+    // Shorthand: owner/repo (or group/subgroup/repo for GitLab)
+    let provider = provider_hint.unwrap_or("github").to_lowercase();
+    let host = match provider.as_str() {
+        "github" => "github.com",
+        "gitlab" => "gitlab.com",
+        "bitbucket" => "bitbucket.org",
+        "codeberg" => "codeberg.org",
+        _ => {
+            return Err("For Custom URL, enter a full URL starting with https://, http://, or git@.".to_string());
+        }
+    };
+    let clean = strip_git_suffix(trimmed.trim_start_matches('/'));
+    let segments: Vec<&str> = clean.split('/').filter(|s| !s.is_empty()).collect();
+    if segments.len() < 2 || has_unsafe_path_segments(&clean) {
+        return Err("Enter 'owner/repo' or a full Git URL.".to_string());
+    }
+    if provider != "gitlab" && segments.len() > 2 {
+        return Err("Enter 'owner/repo' or a full Git URL.".to_string());
+    }
+    let repo_path = segments.join("/");
+    let repo_name = sanitize_repo_folder_name(segments.last().copied().unwrap_or("repo"))?;
+    Ok(NormalizedGitUrl {
+        clone_url: format!("https://{host}/{repo_path}.git"),
+        host: host.to_string(),
+        repo_name,
+        provider,
+        inferred_branch: None,
+    })
+}
+
+pub fn default_clone_dir() -> PathBuf {
+    dirs::document_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("SuperMark-Repos")
+}
+
+pub fn find_default_markdown_file(dir: &Path) -> Option<String> {
+    let preferred = ["README.md", "readme.md", "README.markdown", "index.md"];
+    for candidate in preferred {
+        let path = dir.join(candidate);
+        if path.is_file() {
+            return Some(path.to_string_lossy().into_owned());
+        }
+    }
+    let mut markdown_files: Vec<PathBuf> = fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension()
+                    .and_then(|ext| ext.to_str())
+                    .map(|ext| matches!(ext.to_lowercase().as_str(), "md" | "markdown"))
+                    .unwrap_or(false)
+        })
+        .collect();
+    markdown_files.sort();
+    markdown_files
+        .first()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+fn canonical_remote_key(url: &str) -> String {
+    strip_git_suffix(url.trim()).to_lowercase()
+}
+
+fn resolve_clone_target(parent: &Path, repo_name: &str, clone_url: &str) -> (PathBuf, bool) {
+    let expected = canonical_remote_key(clone_url);
+    let primary = parent.join(repo_name);
+    if !primary.exists() {
+        return (primary, false);
+    }
+    if primary.is_dir() && is_repo(primary.to_str().unwrap_or("")) {
+        if let Ok(existing_remote) = run_git(
+            primary.to_str().unwrap_or(""),
+            &["remote", "get-url", "origin"],
+        ) {
+            if canonical_remote_key(&existing_remote) == expected {
+                return (primary, true);
+            }
+        }
+    }
+    for n in 2..=100 {
+        let candidate = parent.join(format!("{repo_name}-{n}"));
+        if !candidate.exists() {
+            return (candidate, false);
+        }
+    }
+    (parent.join(format!("{repo_name}-clone")), false)
+}
+
+fn scrub_token(text: &str, token: Option<&str>) -> String {
+    let Some(t) = token.filter(|s| !s.is_empty()) else {
+        return text.to_string();
+    };
+    text.replace(t, "***")
+}
+
+pub fn clone_repo(
+    url: &str,
+    branch: Option<&str>,
+    token: Option<&str>,
+    destination_parent: Option<&str>,
+    provider: Option<&str>,
+) -> Result<GitCloneResult, String> {
+    let normalized = normalize_clone_url(url, provider)?;
+    let effective_branch = branch
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or(normalized.inferred_branch.clone());
+
+    let parent_dir = destination_parent
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(default_clone_dir);
+    fs::create_dir_all(&parent_dir)
+        .map_err(|e| format!("Failed to create destination folder: {e}"))?;
+
+    let (target_dir, reuse_existing) =
+        resolve_clone_target(&parent_dir, &normalized.repo_name, &normalized.clone_url);
+    let target_str = target_dir.to_string_lossy().into_owned();
+
+    if !reuse_existing {
+        let mut cmd = Command::new("git");
+        cmd.env("GIT_TERMINAL_PROMPT", "0");
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        let clean_token = token.map(str::trim).filter(|s| !s.is_empty());
+        if let Some(tok) = clean_token {
+            if normalized.clone_url.starts_with("https://")
+                || normalized.clone_url.starts_with("http://")
+            {
+                let auth_user = match normalized.provider.as_str() {
+                    "github" => "x-access-token",
+                    "gitlab" => "oauth2",
+                    "bitbucket" => "x-token-auth",
+                    _ => "git",
+                };
+                let raw_cred = format!("{auth_user}:{tok}");
+                let encoded = base64::engine::general_purpose::STANDARD.encode(raw_cred);
+                cmd.arg("-c")
+                    .arg(format!("http.extraHeader=Authorization: Basic {encoded}"));
+            }
+        }
+
+        cmd.arg("clone");
+        if let Some(br) = &effective_branch {
+            cmd.arg("--branch").arg(br);
+        }
+        cmd.arg("--").arg(&normalized.clone_url).arg(&target_dir);
+
+        let output = cmd
+            .output()
+            .map_err(|e| format!("Failed to run git clone: {e}"))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            let msg = if stderr.is_empty() { stdout } else { stderr };
+            return Err(scrub_token(&msg, clean_token));
+        }
+    }
+
+    let current_branch = run_git(&target_str, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or(effective_branch);
+    let default_file = find_default_markdown_file(&target_dir);
+
+    Ok(GitCloneResult {
+        path: target_str,
+        branch: current_branch,
+        provider: normalized.provider,
+        mode: "git".to_string(),
+        default_file,
+    })
+}
+
 #[cfg(test)]
 mod git_tests {
     use super::*;
@@ -653,5 +1020,54 @@ mod git_tests {
         assert!(stashes[0].message.contains("wip note"));
         stash_pop(p1, &stashes[0].reference).unwrap();
         assert_eq!(fs::read_to_string(local1.path().join("README.md")).unwrap(), "# WIP");
+    }
+
+    #[test]
+    fn normalize_clone_url_handles_providers_and_rejects_unsafe() {
+        let gh = normalize_clone_url("firegong/SuperMark", Some("github")).unwrap();
+        assert_eq!(gh.clone_url, "https://github.com/firegong/SuperMark.git");
+        assert_eq!(gh.provider, "github");
+        assert_eq!(gh.repo_name, "SuperMark");
+
+        let gl = normalize_clone_url("https://gitlab.example.com/org/team/notes/-/tree/docs", None).unwrap();
+        assert_eq!(gl.clone_url, "https://gitlab.example.com/org/team/notes.git");
+        assert_eq!(gl.provider, "gitlab");
+        assert_eq!(gl.inferred_branch.as_deref(), Some("docs"));
+
+        let bb = normalize_clone_url("ws/docs", Some("bitbucket")).unwrap();
+        assert_eq!(bb.clone_url, "https://bitbucket.org/ws/docs.git");
+
+        let cb = normalize_clone_url("alice/wiki", Some("codeberg")).unwrap();
+        assert_eq!(cb.clone_url, "https://codeberg.org/alice/wiki.git");
+
+        assert!(normalize_clone_url("--upload-pack=sh", None).is_err());
+        assert!(normalize_clone_url("file:///etc/passwd", None).is_err());
+        assert!(normalize_clone_url("ext::sh -c id", None).is_err());
+        assert!(normalize_clone_url("owner/../evil", Some("github")).is_err());
+    }
+
+    #[test]
+    fn find_default_markdown_and_conflict_avoidance() {
+        let parent = tempdir().unwrap();
+        let repo_a = parent.path().join("notes");
+        fs::create_dir_all(&repo_a).unwrap();
+        fs::write(repo_a.join("chapter.md"), "# Ch1").unwrap();
+        assert_eq!(
+            find_default_markdown_file(&repo_a).as_deref(),
+            Some(repo_a.join("chapter.md").to_str().unwrap())
+        );
+        fs::write(repo_a.join("README.md"), "# Readme").unwrap();
+        assert_eq!(
+            find_default_markdown_file(&repo_a).as_deref(),
+            Some(repo_a.join("README.md").to_str().unwrap())
+        );
+
+        let (next_target, reuse) = resolve_clone_target(
+            parent.path(),
+            "notes",
+            "https://github.com/firegong/notes.git",
+        );
+        assert!(!reuse);
+        assert_eq!(next_target, parent.path().join("notes-2"));
     }
 }
