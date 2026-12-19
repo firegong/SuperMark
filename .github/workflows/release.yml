@@ -84,8 +84,10 @@ jobs:
           # the app's update check (releases/latest) sees it.
           releaseDraft: true
           prerelease: false
-          # latest.json, the update manifest read by the app, with every platform's entry.
-          includeUpdaterJson: true
+          # latest.json is assembled by the updater-manifest job below, after every platform has
+          # uploaded its assets. Letting each tauri-action job write it raced: the last finisher
+          # overwrote the others' entries (v0.9.1 shipped a manifest with only macOS).
+          includeUpdaterJson: false
 
       # A single-file Windows build next to the installers. The executable the bundler leaves
       # behind can carry its installer type (which the updater reads), so the portable copy is
@@ -105,3 +107,65 @@ jobs:
           cp target/release/SuperMark.exe "SuperMark_${VERSION}_x64_portable.exe"
           gh release view "$TAG" -R firegong/SuperMark >/dev/null 2>&1 || gh release create "$TAG" -R firegong/SuperMark --title "SuperMark v${VERSION}" --draft --notes "Portable build"
           gh release upload "$TAG" "SuperMark_${VERSION}_x64_portable.exe" -R firegong/SuperMark --clobber
+
+  # latest.json, the update manifest read by installed apps, with every platform's entry.
+  # Assembled once, after the matrix has uploaded all signatures, so platforms cannot clobber
+  # each other's entries.
+  updater-manifest:
+    needs: release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Assemble and upload latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+            TAG="v${VERSION}"
+          else
+            TAG="${{ github.ref_name }}"
+            VERSION="${TAG#v}"
+          fi
+          DIR=$(mktemp -d)
+          gh release download "$TAG" -R firegong/SuperMark -D "$DIR" --pattern '*.sig'
+          python3 - "$VERSION" "$TAG" "$DIR" <<'PY'
+          import datetime, json, os, sys
+
+          version, tag, directory = sys.argv[1:4]
+          base = f'https://github.com/firegong/SuperMark/releases/download/{tag}/'
+
+          def signature(asset):
+              with open(os.path.join(directory, asset + '.sig')) as handle:
+                  return handle.read().strip()
+
+          def entry(asset):
+              return {'signature': signature(asset), 'url': base + asset}
+
+          msi = f'SuperMark_{version}_x64_en-US.msi'
+          setup = f'SuperMark_{version}_x64-setup.exe'
+          arm = 'SuperMark_aarch64.app.tar.gz'
+          intel = 'SuperMark_x64.app.tar.gz'
+          manifest = {
+              'version': version,
+              'notes': 'See the assets to download and install this version of SuperMark. '
+                       'Installed copies update themselves (SuperMark → Check for Updates).',
+              'pub_date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z'),
+              'platforms': {
+                  'darwin-aarch64': entry(arm),
+                  'darwin-aarch64-app': entry(arm),
+                  'darwin-x86_64': entry(intel),
+                  'darwin-x86_64-app': entry(intel),
+                  'windows-x86_64': entry(msi),
+                  'windows-x86_64-msi': entry(msi),
+                  'windows-x86_64-nsis': entry(setup),
+              },
+          }
+          with open(os.path.join(directory, 'latest.json'), 'w') as handle:
+              json.dump(manifest, handle, ensure_ascii=False, indent=2)
+          PY
+          gh release upload "$TAG" "$DIR/latest.json" -R firegong/SuperMark --clobber
