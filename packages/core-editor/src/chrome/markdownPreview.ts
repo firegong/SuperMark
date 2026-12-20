@@ -13,6 +13,7 @@ import {
   type ImagePrepareResult,
 } from './imageExportModal';
 import { isEditorLivePreview } from './liveEditorPreview';
+import { attachOverlayScrollIndicator } from './scrollIndicator';
 import {
   buildAnchors,
   lineToOffset,
@@ -1092,8 +1093,12 @@ function previewAnchors(surface: PreviewSurface, totalLines: number): ScrollAnch
 /** Offset of the editor's document inside its scroller (content padding, top panels). */
 function editorDocumentOffset(editor: typeof window.editor): number {
   const scroller = editor.scrollDOM;
-  const offset = editor.documentTop - scroller.getBoundingClientRect().top + scroller.scrollTop;
-  return Number.isFinite(offset) ? offset : 0;
+  const scrollerRect = scroller.getBoundingClientRect();
+  if (scrollerRect.height <= 0 && scrollerRect.width <= 0) {
+    return 0;
+  }
+  const offset = editor.documentTop - scrollerRect.top + scroller.scrollTop;
+  return Number.isFinite(offset) ? Math.max(0, offset) : 0;
 }
 
 /** Fractional 0-based source line at a content offset of the editor scroller. */
@@ -1421,10 +1426,143 @@ export function syncEditorScroll(): void {
   setSyncedScrollTop('editor', editor.scrollDOM, Math.max(0, offset - editorDocumentOffset(editor)));
 }
 
+let lastKnownCenterLine: number | null = null;
+
+function rememberCenterLine(line: number): void {
+  if (Number.isFinite(line) && line >= 0) {
+    lastKnownCenterLine = line;
+  }
+}
+
+/** Captures the fractional 0-based source line currently at the vertical center of the active viewport. */
+export function captureViewportCenterLine(): number {
+  const editor = getEditorView();
+  const totalLines = editor?.state.doc.lines ?? 1;
+
+  if (previewState.mode === 'preview') {
+    const surface = previewSurface();
+    if (surface !== null && surface.scroller.clientHeight > 0 && surface.scroller.scrollHeight > 0) {
+      const centerY = surface.scroller.scrollTop + surface.scroller.clientHeight / 2;
+      const line = offsetToLine(previewAnchors(surface, totalLines), centerY);
+      rememberCenterLine(line);
+      return line;
+    }
+  } else if (editor !== undefined && editor.scrollDOM.clientHeight > 0 && editor.scrollDOM.scrollHeight > 0) {
+    const centerY = editor.scrollDOM.scrollTop + editor.scrollDOM.clientHeight / 2;
+    const line = editorLineAtOffset(editor, centerY);
+    rememberCenterLine(line);
+    return line;
+  }
+
+  return lastKnownCenterLine ?? 0;
+}
+
+/**
+ * Scrolls the editor viewport to `line` (0-based), aligning it to the top (`'start'`) or
+ * vertical center (`'center'`). Runs a 2-frame correction pass so Hybrid View widgets and
+ * newly measured off-screen blocks settle dead-on the target line.
+ */
+export function scrollEditorToLine(
+  line: number,
+  align: 'start' | 'center' = 'start',
+  options: { select?: boolean; focus?: boolean } = {},
+): boolean {
+  const editor = getEditorView();
+  if (editor === undefined) {
+    return false;
+  }
+
+  const doc = editor.state.doc;
+  const clampedLine = Math.max(0, Math.min(line, Math.max(0, doc.lines - 1)));
+  const lineNumber = Math.max(1, Math.min(Math.floor(clampedLine) + 1, doc.lines));
+  const pos = doc.line(lineNumber).from;
+
+  if (options.select === true) {
+    editor.dispatch({ selection: { anchor: pos } });
+  }
+
+  const applyScroll = () => {
+    const currentEditor = getEditorView();
+    if (currentEditor === undefined) return;
+    const scroller = currentEditor.scrollDOM;
+    const offset = editorOffsetAtLine(currentEditor, clampedLine);
+    const targetTop = align === 'center'
+      ? Math.max(0, offset - scroller.clientHeight / 2)
+      : Math.max(0, offset - 12);
+    setSyncedScrollTop('editor', scroller, targetTop);
+  };
+
+  applyScroll();
+  if (typeof editor.requestMeasure === 'function') {
+    editor.requestMeasure();
+  }
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      applyScroll();
+      requestAnimationFrame(() => {
+        applyScroll();
+      });
+    });
+  }
+
+  if (options.focus === true) {
+    editor.contentDOM.focus({ preventScroll: true });
+  }
+
+  rememberCenterLine(clampedLine);
+  return true;
+}
+
+/**
+ * Scrolls the preview viewport directly to `line` (0-based) without using `element.scrollIntoView()`
+ * (avoiding outer WKWebView scroll bleed and Split View scroll-sync fights).
+ */
+export function scrollPreviewToLine(
+  line: number,
+  align: 'start' | 'center' = 'start',
+): boolean {
+  const surface = previewSurface();
+  const editor = getEditorView();
+  if (surface === null) {
+    return false;
+  }
+
+  const totalLines = editor?.state.doc.lines ?? 1;
+  const clampedLine = Math.max(0, Math.min(line, Math.max(0, totalLines - 1)));
+  let elementTop: number | null = null;
+
+  if (align === 'start' && Number.isInteger(clampedLine)) {
+    const headingSelector = [1, 2, 3, 4, 5, 6]
+      .map(level => `h${level}[data-line="${clampedLine}"]`)
+      .join(', ');
+    const exactEl = surface.root.querySelector<HTMLElement>(headingSelector)
+      ?? surface.root.querySelector<HTMLElement>(`[data-line="${clampedLine}"]`);
+    if (exactEl !== null && isRendered(exactEl)) {
+      elementTop = surface.offsetOf(exactEl);
+    }
+  }
+
+  if (elementTop === null) {
+    elementTop = lineToOffset(previewAnchors(surface, totalLines), clampedLine);
+  }
+
+  const targetTop = align === 'center'
+    ? Math.max(0, elementTop - surface.scroller.clientHeight / 2)
+    : Math.max(0, elementTop - 12);
+  setSyncedScrollTop('preview', surface.scroller, targetTop);
+  rememberCenterLine(clampedLine);
+  return true;
+}
+
 function handleEditorScroll(): void {
-  const scroller = getEditorView()?.scrollDOM;
-  if (scroller === undefined || isScrollEcho('editor', scroller.scrollTop)) {
+  const editor = getEditorView();
+  const scroller = editor?.scrollDOM;
+  if (editor === undefined || scroller === undefined || isScrollEcho('editor', scroller.scrollTop)) {
     return;
+  }
+
+  if (scroller.clientHeight > 0 && scroller.scrollHeight > 0) {
+    rememberCenterLine(editorLineAtOffset(editor, scroller.scrollTop + scroller.clientHeight / 2));
   }
 
   // If the user recently scrolled in the preview pane, don't let editor scroll events fight back
@@ -1455,6 +1593,12 @@ function handlePreviewScroll(): void {
   const surface = previewSurface();
   if (surface === null || isScrollEcho('preview', surface.scroller.scrollTop)) {
     return;
+  }
+
+  const editor = getEditorView();
+  if (editor !== undefined && surface.scroller.clientHeight > 0 && surface.scroller.scrollHeight > 0) {
+    const centerY = surface.scroller.scrollTop + surface.scroller.clientHeight / 2;
+    rememberCenterLine(offsetToLine(previewAnchors(surface, editor.state.doc.lines), centerY));
   }
 
   // Keyboard scrolling (PageDown/PageUp/Space) does not always emit a key event we see,
@@ -1679,6 +1823,7 @@ function createPreviewPane(): HTMLElement {
   body.tabIndex = -1;
   body.addEventListener('scroll', handlePreviewScroll, { passive: true });
   body.addEventListener('click', event => handlePreviewLinkClick(event, document));
+  attachOverlayScrollIndicator(body);
   previewState.body = body;
 
   previewState.pane = pane;
@@ -2059,11 +2204,39 @@ export function getMarkdownPreviewMode(): MarkdownPreviewMode {
   return previewState.mode;
 }
 
+function restoreViewportCenterAfterModeSwitch(mode: MarkdownPreviewMode, centerLine: number): void {
+  const apply = () => {
+    if (previewState.mode !== mode) return;
+    if (mode === 'editor') {
+      scrollEditorToLine(centerLine, 'center', { select: false, focus: false });
+      return;
+    }
+    invalidateScrollAnchors();
+    if (mode === 'preview') {
+      scrollPreviewToLine(centerLine, 'center');
+      return;
+    }
+    scrollEditorToLine(centerLine, 'center', { select: false, focus: false });
+    scrollPreviewToLine(centerLine, 'center');
+  };
+
+  apply();
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      apply();
+      requestAnimationFrame(() => {
+        apply();
+      });
+    });
+  }
+}
+
 export function setMarkdownPreviewMode(mode: MarkdownPreviewMode): void {
   if (previewState.mode === mode) {
     return;
   }
 
+  const centerLine = captureViewportCenterLine();
   previewState.mode = mode;
 
   if (!hasPreviewPane(mode)) {
@@ -2071,13 +2244,14 @@ export function setMarkdownPreviewMode(mode: MarkdownPreviewMode): void {
     if (slidePreviewEnabled) {
       setSlidePreviewActive(false);
     }
-    getEditorView()?.focus();
+    getEditorView()?.contentDOM.focus({ preventScroll: true });
   } else {
     stopLiveSync();
     startLiveSync();
   }
 
   applyLayout();
+  restoreViewportCenterAfterModeSwitch(mode, centerLine);
   publishViewState();
 }
 

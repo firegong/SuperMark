@@ -3,7 +3,8 @@ import * as editor from './utils/editor';
 import { initChromeUI } from '../src/chrome';
 import { initSidebar, openFolder } from '../src/chrome/sidebar';
 import { initStatusBar, setStatusBarGitBranch } from '../src/chrome/statusBar';
-import { executeGitCommand, renderGit } from '../src/chrome/gitPanel';
+import { executeGitCommand, renderGit, simplifyGitStatus } from '../src/chrome/gitPanel';
+import { applyConflictResolutions, parseConflictBlocks } from '../src/chrome/gitConflict';
 
 async function flushUi(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -113,6 +114,34 @@ describe('Git Source Control Panel & Status Bar', () => {
         case 'git_stash_drop':
         case 'open_document':
           return 'ok';
+        case 'git_get_config':
+          return { userName: 'Alice', userEmail: 'alice@example.com', hasLocalName: true, hasLocalEmail: true };
+        case 'git_set_config':
+          return {
+            userName: String(args?.userName ?? ''),
+            userEmail: String(args?.userEmail ?? ''),
+            hasLocalName: true,
+            hasLocalEmail: true,
+          };
+        case 'git_remotes':
+          return [{ name: 'origin', url: 'https://github.com/firegong/SuperMark.git', host: 'github.com' }];
+        case 'git_set_remote':
+          return [{ name: String(args?.name ?? 'origin'), url: String(args?.url ?? ''), host: 'github.com' }];
+        case 'git_remove_remote':
+          return [];
+        case 'git_list_tokens':
+          return [{ host: 'github.com', hasToken: true }];
+        case 'git_set_token':
+          return { host: String(args?.host ?? 'github.com'), hasToken: true };
+        case 'git_delete_token':
+          return true;
+        case 'git_conflict_read':
+          return {
+            path: String(args?.path ?? 'conflict.md'),
+            content: 'intro\n<<<<<<< HEAD\nlocal text\n=======\nremote text\n>>>>>>> origin/main\noutro\n',
+          };
+        case 'git_resolve_conflict':
+          return 'Resolved';
         default:
           return undefined;
       }
@@ -239,9 +268,11 @@ describe('Git Source Control Panel & Status Bar', () => {
     });
     expect(mockInvoke).toHaveBeenCalledWith('git_push', { folder: '/Repo' });
 
-    // Remote Sync / Fetch / Pull
+    // Remote Sync / Fetch / Pull (remote buttons lock during an in-flight operation to prevent concurrent git lock conflicts)
     buttons.find((b) => b.title === 'Synchronize Changes (Pull & Push)')?.click();
+    await flushUi();
     buttons.find((b) => b.title === 'Fetch from Remote')?.click();
+    await flushUi();
     buttons.find((b) => b.title === 'Pull from Remote')?.click();
     await flushUi();
 
@@ -357,5 +388,204 @@ describe('Git Source Control Panel & Status Bar', () => {
     await executeGitCommand('fetch');
     expect(mockInvoke).toHaveBeenCalledWith('git_stage_all', { folder: '/Repo' });
     expect(mockInvoke).toHaveBeenCalledWith('git_fetch', { folder: '/Repo' });
+  });
+
+  test('opens Git Settings modal for Author, Remotes, and Access Tokens', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderGit(container);
+    await flushUi();
+
+    const settingsBtn = container.querySelector<HTMLButtonElement>('.markedit-git-settings-btn');
+    expect(settingsBtn).not.toBeNull();
+    settingsBtn?.click();
+    await flushUi();
+
+    const modal = document.querySelector<HTMLElement>('.markedit-git-settings-modal');
+    expect(modal).not.toBeNull();
+
+    // Save author config
+    const authorInputs = modal?.querySelectorAll<HTMLInputElement>('.markedit-git-settings-pane:not([hidden]) input[type="text"], .markedit-git-settings-pane:not([hidden]) input[type="email"]');
+    expect(authorInputs?.[0].value).toBe('Alice');
+    if (authorInputs !== undefined && authorInputs.length >= 2) {
+      authorInputs[0].value = 'Bob';
+      authorInputs[1].value = 'bob@example.com';
+    }
+    const saveAuthorBtn = Array.from(modal?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+      .find((b) => b.textContent === 'Save Author');
+    saveAuthorBtn?.click();
+    await flushUi();
+    expect(mockInvoke).toHaveBeenCalledWith('git_set_config', expect.objectContaining({
+      folder: '/Repo',
+      userName: 'Bob',
+      userEmail: 'bob@example.com',
+    }));
+
+    // Switch to Remotes tab and update origin
+    const remotesTab = modal?.querySelector<HTMLButtonElement>('[data-section="remotes"]');
+    remotesTab?.click();
+    await flushUi();
+    expect(modal?.textContent).toContain('https://github.com/firegong/SuperMark.git');
+
+    const remoteUrlInput = modal?.querySelector<HTMLInputElement>('input[placeholder*="github.com/owner/repo"]');
+    if (remoteUrlInput !== null && remoteUrlInput !== undefined) {
+      remoteUrlInput.value = 'https://gitlab.com/team/docs.git';
+    }
+    const saveRemoteBtn = Array.from(modal?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+      .find((b) => b.textContent === 'Save Remote');
+    saveRemoteBtn?.click();
+    await flushUi();
+    expect(mockInvoke).toHaveBeenCalledWith('git_set_remote', {
+      folder: '/Repo',
+      name: 'origin',
+      url: 'https://gitlab.com/team/docs.git',
+    });
+
+    // Switch to Access Tokens tab and save a token
+    const tokensTab = modal?.querySelector<HTMLButtonElement>('[data-section="tokens"]');
+    tokensTab?.click();
+    await flushUi();
+    const hostInput = modal?.querySelector<HTMLInputElement>('input[placeholder="github.com"]');
+    const tokenInput = modal?.querySelector<HTMLInputElement>('input[type="password"]');
+    if (hostInput !== null && hostInput !== undefined && tokenInput !== null && tokenInput !== undefined) {
+      hostInput.value = 'gitlab.com';
+      tokenInput.value = 'glpat-secret-123';
+    }
+    const saveTokenBtn = Array.from(modal?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+      .find((b) => b.textContent === 'Save Token');
+    saveTokenBtn?.click();
+    await flushUi();
+    expect(mockInvoke).toHaveBeenCalledWith('git_set_token', {
+      host: 'gitlab.com',
+      token: 'glpat-secret-123',
+    });
+
+    document.querySelector('.markedit-git-settings-backdrop')?.remove();
+  });
+
+  test('parses and resolves merge conflicts through the Conflict Resolver modal', async () => {
+    const sample = 'top\n<<<<<<< HEAD\nours line\n=======\ntheirs line\n>>>>>>> main\nbottom\n';
+    const blocks = parseConflictBlocks(sample);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].ours).toBe('ours line');
+    expect(blocks[0].theirs).toBe('theirs line');
+    expect(applyConflictResolutions(sample, new Map([[0, 'both']]))).toBe('top\nours line\ntheirs line\nbottom\n');
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderGit(container);
+    await flushUi();
+
+    const resolveBtn = container.querySelector<HTMLButtonElement>('.markedit-git-resolve-btn');
+    expect(resolveBtn).not.toBeNull();
+    resolveBtn?.click();
+    await flushUi();
+
+    const modal = document.querySelector<HTMLElement>('.markedit-git-conflict-modal');
+    expect(modal).not.toBeNull();
+    expect(modal?.textContent).toContain('local text');
+    expect(modal?.textContent).toContain('remote text');
+
+    const incomingBtn = modal?.querySelector<HTMLButtonElement>('[data-choice="theirs"]');
+    incomingBtn?.click();
+
+    const saveBtn = Array.from(modal?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+      .find((b) => b.textContent === 'Save & Stage');
+    expect(saveBtn?.disabled).toBe(false);
+    saveBtn?.click();
+    await flushUi();
+
+    expect(mockInvoke).toHaveBeenCalledWith('git_resolve_conflict', {
+      folder: '/Repo',
+      path: 'conflict.md',
+      strategy: 'manual',
+      content: 'intro\nremote text\noutro\n',
+      stage: true,
+    });
+    expect(document.querySelector('.markedit-git-conflict-modal')).toBeNull();
+  });
+
+  test('shows progress indicator during push and quick-action button on auth error', async () => {
+    let rejectPush!: (err: Error) => void;
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      if (cmd === 'git_push') {
+        return new Promise((_resolve, reject) => {
+          rejectPush = reject;
+        });
+      }
+      if (cmd === 'git_is_repo') return true;
+      if (cmd === 'git_status') return statusPayload;
+      if (cmd === 'git_stash_list') return stashesPayload;
+      if (cmd === 'git_log') return commitsPayload;
+      if (cmd === 'git_remotes') return [{ name: 'origin', url: 'https://github.com/a/b.git', host: 'github.com' }];
+      if (cmd === 'git_list_tokens') return [];
+      if (cmd === 'git_get_config') return { userName: '', userEmail: '', hasLocalName: false, hasLocalEmail: false };
+      void args;
+      return 'ok';
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderGit(container);
+    await flushUi();
+
+    const pushBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => b.textContent === '↑ Push');
+    pushBtn?.click();
+
+    const progress = container.querySelector<HTMLElement>('.markedit-git-progress');
+    expect(progress?.hidden).toBe(false);
+    expect(pushBtn?.disabled).toBe(true);
+
+    rejectPush(new Error('Authentication required for github.com (401)'));
+    await flushUi();
+
+    expect(progress?.hidden).toBe(true);
+    expect(pushBtn?.disabled).toBe(false);
+
+    const quickAction = container.querySelector<HTMLButtonElement>('.markedit-git-status-action');
+    expect(quickAction?.hidden).toBe(false);
+    expect(quickAction?.textContent).toBe('Configure Token…');
+    quickAction?.click();
+    await flushUi();
+
+    const settingsModal = document.querySelector<HTMLElement>('.markedit-git-settings-modal');
+    expect(settingsModal).not.toBeNull();
+    expect(settingsModal?.querySelector('[data-section="tokens"]')?.classList.contains('is-active')).toBe(true);
+    document.querySelector('.markedit-git-settings-backdrop')?.remove();
+  });
+
+  test('simplifies per-file Git status badges and consolidates secondary actions into overflow menu', async () => {
+    expect(simplifyGitStatus({ path: 'new.md', index_status: '.', worktree_status: '?', untracked: true }, 'changes').symbol).toBe('A');
+    expect(simplifyGitStatus({ path: 'add.md', index_status: 'A', worktree_status: '.', untracked: false }, 'staged').symbol).toBe('A');
+    expect(simplifyGitStatus({ path: 'ren.md', index_status: 'R', worktree_status: '.', untracked: false }, 'staged').symbol).toBe('M');
+    expect(simplifyGitStatus({ path: 'del.md', index_status: '.', worktree_status: 'D', untracked: false }, 'changes').symbol).toBe('D');
+    expect(simplifyGitStatus({ path: 'c.md', index_status: 'U', worktree_status: 'U', untracked: false, conflicted: true }, 'merge').symbol).toBe('!');
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderGit(container);
+    await flushUi();
+
+    const changeRow = container.querySelector<HTMLElement>('.markedit-git-item[data-path="notes/a.md"]');
+    expect(changeRow).not.toBeNull();
+    // Only 2 compact buttons (+ and ⋯) instead of 4+ separate buttons
+    expect(changeRow?.querySelectorAll('.markedit-git-item-actions button')).toHaveLength(2);
+    expect(changeRow?.querySelector('.markedit-git-item-status')?.textContent).toBe('M');
+
+    const moreBtn = changeRow?.querySelector<HTMLButtonElement>('.markedit-git-more-btn');
+    moreBtn?.click();
+    const menu = document.querySelector<HTMLElement>('.markedit-git-row-menu');
+    expect(menu).not.toBeNull();
+    expect(menu?.textContent).toContain('View Diff');
+    expect(menu?.textContent).toContain('Open File');
+    expect(menu?.textContent).toContain('Discard Changes');
+
+    const openMenuBtn = Array.from(menu?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+      .find((b) => b.textContent === 'Open File');
+    openMenuBtn?.click();
+    await flushUi();
+    expect(mockInvoke).toHaveBeenCalledWith('open_document', { path: '/Repo/notes/a.md' });
+    expect(document.querySelector('.markedit-git-row-menu')).toBeNull();
   });
 });

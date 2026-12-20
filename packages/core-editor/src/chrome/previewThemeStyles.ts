@@ -213,7 +213,7 @@ function writeStyleSheet(id: string, css: string): void {
 
 /** Rebuilds the style sheets for the active theme (call after a theme change). */
 export function applyPreviewThemeStyles(): void {
-  const config = window.config as { theme?: string; themeExtension?: string } | undefined;
+  const config = window.config as { theme?: string; themeExtension?: string; fontSize?: number } | undefined;
   const themeId = config?.theme ?? 'supermark-light';
   const themeKey = activePreviewThemeKey();
   const basePreset = previewThemePreset(themeKey);
@@ -236,16 +236,21 @@ export function applyPreviewThemeStyles(): void {
     }
   }
 
-  writeStyleSheet(presetElementId, buildPreviewPresetCss(resolvedPreset, paneScope));
+  const configuredFontSize = typeof config?.fontSize === 'number' && Number.isFinite(config.fontSize) && config.fontSize > 0
+    ? config.fontSize
+    : undefined;
+
+  writeStyleSheet(presetElementId, buildPreviewPresetCss(resolvedPreset, paneScope, configuredFontSize));
   writeStyleSheet(styleElementId, buildPreviewThemeCss(currentStyles[themeKey]));
 }
 
-/** Restores the saved styles and follows theme changes. Safe to call more than once. */
+/** Restores the saved styles and follows theme & font size changes. Safe to call more than once. */
 export function initPreviewThemeStyles(saved: unknown): void {
   if (!listening) {
     listening = true;
     // Fired after every theme change (built-in theme, appearance switch or theme extension).
     window.addEventListener('editor-colors-changed', applyPreviewThemeStyles);
+    window.addEventListener('editor-font-size-changed', applyPreviewThemeStyles);
   }
   setPreviewThemeStyles(saved);
 }

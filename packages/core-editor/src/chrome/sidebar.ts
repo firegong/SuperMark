@@ -4,6 +4,8 @@ import { renderSearch } from './searchPanel';
 import { refreshGitStatusBar, renderGit } from './gitPanel';
 import { renderLinks } from './linksPanel';
 import { openGitCloneModal } from './gitCloneModal';
+import { getMarkdownPreviewMode, scrollEditorToLine, scrollPreviewToLine } from './markdownPreview';
+import { attachOverlayScrollIndicator } from './scrollIndicator';
 import {
   addOutlineHeading,
   canMoveOutlineSection,
@@ -704,6 +706,7 @@ function getOrCreatePane(tabId: SidebarTab): HTMLElement {
     if (sidebarContentEl !== null) {
       sidebarContentEl.appendChild(pane);
     }
+    attachOverlayScrollIndicator(pane);
     tabPanes.set(tabId, pane);
   }
   return pane;
@@ -962,6 +965,49 @@ export async function openFolder(path: string): Promise<void> {
     }
   } catch (error) {
     console.error('[MarkEdit] Failed to list folder tree:', error);
+  }
+}
+
+export function closeFolder(): void {
+  closeFileTreeContextMenu();
+  currentFolderPath = null;
+  (window as unknown as { __markeditCurrentFolderPath?: string | null }).__markeditCurrentFolderPath = null;
+  currentFolderTree = null;
+  expandedPaths.clear();
+
+  const filesPane = tabPanes.get('files');
+  if (filesPane !== undefined) {
+    renderFilesEmptyState(filesPane);
+  }
+
+  const tabDef = tabRegistry.get('files');
+  if (tabDef !== undefined && activeTabId === 'files') {
+    updateHeaderActions(tabDef);
+  }
+
+  const gitPane = tabPanes.get('git');
+  const gitRefresh = (gitPane as unknown as { __refreshGit?: () => void } | undefined)?.__refreshGit;
+  if (typeof gitRefresh === 'function') {
+    gitRefresh();
+  } else {
+    void refreshGitStatusBar();
+  }
+
+  const linksPane = tabPanes.get('links');
+  const linksRefresh = (linksPane as unknown as { __refreshLinks?: () => void } | undefined)?.__refreshLinks;
+  if (typeof linksRefresh === 'function') {
+    linksRefresh();
+  }
+
+  const inv = invoke();
+  if (inv !== undefined) {
+    void (async () => {
+      try {
+        await inv('clear_workspace_folder');
+      } catch {
+        // Optional host command on hosts without persisted workspace bookmarks.
+      }
+    })();
   }
 }
 
@@ -1327,6 +1373,15 @@ export function showFileTreeContextMenu(
         run: () => deleteTreeEntry(target.path, false),
       },
     );
+    if (currentFolderPath !== null) {
+      entries.push(
+        { separator: true },
+        {
+          label: 'Close Folder',
+          run: () => closeFolder(),
+        },
+      );
+    }
   } else {
     entries.push(
       {
@@ -1366,12 +1421,25 @@ export function showFileTreeContextMenu(
           run: () => deleteTreeEntry(target.path, true),
         },
       );
+      if (currentFolderPath !== null) {
+        entries.push(
+          { separator: true },
+          {
+            label: 'Close Folder',
+            run: () => closeFolder(),
+          },
+        );
+      }
     } else {
       entries.push(
         { separator: true },
         {
           label: 'Refresh',
           run: () => refreshFolder(),
+        },
+        {
+          label: 'Close Folder',
+          run: () => closeFolder(),
         },
       );
     }
@@ -1697,20 +1765,35 @@ export function refreshOutline(): void {
 }
 
 function navigateToOutlineHeading(h: OutlineHeading): void {
-  // 1. Move editor cursor & scroll into view
-  const view = (window as unknown as { editor?: { dispatch?: (spec: unknown) => void; focus?: () => void } }).editor;
-  if (view !== undefined && typeof view.dispatch === 'function') {
-    view.dispatch({ selection: { anchor: h.from }, effects: EditorView.scrollIntoView(h.from, { y: 'start' }) });
-    view.focus?.();
+  const mode = getMarkdownPreviewMode();
+
+  if (mode === 'preview') {
+    const view = (window as unknown as {
+      editor?: {
+        state?: { doc: { lines: number; line: (n: number) => { from: number } } };
+        dispatch?: (spec: unknown) => void;
+      };
+    }).editor;
+    if (view?.state !== undefined && typeof view.dispatch === 'function') {
+      const lineNo = Math.max(1, Math.min(h.line + 1, view.state.doc.lines));
+      const pos = view.state.doc.line(lineNo).from;
+      view.dispatch({ selection: { anchor: pos } });
+    }
+    scrollPreviewToLine(h.line, 'start');
+    return;
   }
 
-  // 2. Also scroll preview if visible (Split or Preview mode)
-  const previewBody = document.querySelector<HTMLElement>('.markedit-preview-body');
-  if (previewBody !== null) {
-    const frame = previewBody.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame');
-    const previewRoot = frame?.contentDocument?.body ?? previewBody;
-    const target = previewRoot.querySelector<HTMLElement>(`[data-line="${h.line}"]`);
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const scrolledEditor = scrollEditorToLine(h.line, 'start', { select: true, focus: true });
+  if (!scrolledEditor) {
+    const view = (window as unknown as { editor?: { dispatch?: (spec: unknown) => void; focus?: () => void } }).editor;
+    if (view !== undefined && typeof view.dispatch === 'function') {
+      view.dispatch({ selection: { anchor: h.from }, effects: EditorView.scrollIntoView(h.from, { y: 'start' }) });
+      view.focus?.();
+    }
+  }
+
+  if (mode === 'split') {
+    scrollPreviewToLine(h.line, 'start');
   }
 }
 
@@ -2138,14 +2221,22 @@ function setupEditorChangeObserver(): void {
       if (pane !== undefined && pane.querySelector('.markedit-outline-inline-input') !== null) {
         return;
       }
-      const editorHead = (window as unknown as {
-        editor?: { state?: { selection?: { main?: { head?: number } } } };
-      }).editor?.state?.selection?.main?.head;
-      if (typeof editorHead === 'number') {
+      const editor = (window as unknown as {
+        editor?: {
+          state?: {
+            selection?: { main?: { head?: number } };
+            doc?: { lineAt: (pos: number) => { number: number } };
+          };
+        };
+      }).editor;
+      const editorHead = editor?.state?.selection?.main?.head;
+      const doc = editor?.state?.doc;
+      if (typeof editorHead === 'number' && doc !== undefined) {
+        const cursorLine = doc.lineAt(editorHead).number - 1;
         const headings = parseOutlineHeadings(getEditorContentText());
         let activeIdx: number | null = null;
         for (const h of headings) {
-          if (editorHead >= h.from) {
+          if (cursorLine >= h.line) {
             activeIdx = h.index;
           } else {
             break;

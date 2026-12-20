@@ -86,6 +86,14 @@ export interface UserSettings {
   /** Look for a new release at startup (desktop app, see src-tauri/src/updates.rs). */
   checkForUpdates: boolean;
   reduceTransparency: boolean;
+  /** Custom UI chrome font size in px (`0` = follow OS system display font size). */
+  uiFontSize: number;
+  /** Custom UI chrome font family (`""` = OS system UI font). */
+  uiFontFamily?: string;
+  /** Custom Folder Tree / Sidebar font size in px (`0` = follow UI font size). */
+  sidebarFontSize?: number;
+  /** Custom Folder Tree / Sidebar font family (`""` = follow UI font family). */
+  sidebarFontFamily?: string;
   keybindings: string;
   markdownRenderer: string;
   diagramServer: string;
@@ -134,6 +142,116 @@ function numberIn(value: unknown, min: number, max: number, fallback: number): n
   return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
 }
 
+export function getSystemDisplayFontSize(): number {
+  const hostSize = (window as unknown as { __SUPERMARK_SYSTEM_FONT_SIZE__?: unknown }).__SUPERMARK_SYSTEM_FONT_SIZE__;
+  if (typeof hostSize === 'number' && Number.isFinite(hostSize) && hostSize >= 8 && hostSize <= 48) {
+    return hostSize;
+  }
+  if (typeof getComputedStyle === 'function') {
+    const parsed = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    if (Number.isFinite(parsed) && parsed >= 8 && parsed <= 48) {
+      return parsed;
+    }
+  }
+  return 16;
+}
+
+export const MIN_UI_FONT_SIZE = 10;
+export const MAX_UI_FONT_SIZE = 28;
+export const SYSTEM_UI_FONT_STACK = "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif";
+
+const uiFontFamilies: { value: string; label: string }[] = [
+  { value: '', label: 'System Font (Default)' },
+  { value: "'Pretendard Variable', Pretendard", label: 'Pretendard' },
+  { value: 'D2Coding', label: 'D2Coding' },
+  { value: "'Noto Sans KR', 'Noto Sans'", label: 'Noto Sans' },
+  { value: 'ui-serif, Georgia, serif', label: 'Serif' },
+  { value: 'ui-monospace, Menlo, Consolas, monospace', label: 'System Monospace' },
+];
+
+const sidebarFontFamilies: { value: string; label: string }[] = [
+  { value: '', label: 'Follow UI Font (Default)' },
+  { value: 'system-ui', label: 'System Font' },
+  { value: "'Pretendard Variable', Pretendard", label: 'Pretendard' },
+  { value: 'D2Coding', label: 'D2Coding' },
+  { value: "'Noto Sans KR', 'Noto Sans'", label: 'Noto Sans' },
+  { value: 'ui-serif, Georgia, serif', label: 'Serif' },
+  { value: 'ui-monospace, Menlo, Consolas, monospace', label: 'System Monospace' },
+];
+
+export function normalizeUiFontSize(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) {
+    return 0;
+  }
+  return Math.round(Math.min(MAX_UI_FONT_SIZE, Math.max(MIN_UI_FONT_SIZE, num)));
+}
+
+export function normalizeUiFontFamily(value: unknown): string {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  return value.replace(/[;:{}<>\\]/g, '').trim().slice(0, 200);
+}
+
+/**
+ * Applies the UI chrome font scale CSS variables (`--chrome-ui-font-*`) to `:root`.
+ * Passing `0` (or out-of-range) restores the OS system display font size.
+ */
+export function applyUiFontSize(uiFontSize: number): number {
+  const normalized = normalizeUiFontSize(uiFontSize);
+  const effective = normalized > 0 ? normalized : getSystemDisplayFontSize();
+  const root = document.documentElement;
+  root.style.setProperty('--chrome-ui-font-size', `${effective}px`);
+  root.style.setProperty('--chrome-ui-font-sm', `${Math.max(10, Math.round(effective * 0.92))}px`);
+  root.style.setProperty('--chrome-ui-font-xs', `${Math.max(10, Math.round(effective * 0.85))}px`);
+  root.style.setProperty('--chrome-ui-font-caption', `${Math.max(9, Math.round(effective * 0.78))}px`);
+  return effective;
+}
+
+/**
+ * Applies `--chrome-ui-font-family` on `:root`. Empty string uses the OS system UI font.
+ */
+export function applyUiFontFamily(uiFontFamily: string): string {
+  const cleaned = normalizeUiFontFamily(uiFontFamily);
+  const resolved = cleaned.length > 0 ? `${cleaned}, ${SYSTEM_UI_FONT_STACK}` : SYSTEM_UI_FONT_STACK;
+  document.documentElement.style.setProperty('--chrome-ui-font-family', resolved);
+  return resolved;
+}
+
+/**
+ * Applies `--chrome-sidebar-font-size` and `--chrome-sidebar-font-caption` on `:root`.
+ * Passing `0` removes the override so the Folder Tree / Sidebar follows the UI font size.
+ */
+export function applySidebarFontSize(sidebarFontSize: number): number {
+  const normalized = normalizeUiFontSize(sidebarFontSize);
+  const root = document.documentElement;
+  if (normalized > 0) {
+    root.style.setProperty('--chrome-sidebar-font-size', `${normalized}px`);
+    root.style.setProperty('--chrome-sidebar-font-caption', `${Math.max(9, Math.round(normalized * 0.82))}px`);
+    return normalized;
+  }
+  root.style.removeProperty('--chrome-sidebar-font-size');
+  root.style.removeProperty('--chrome-sidebar-font-caption');
+  return 0;
+}
+
+/**
+ * Applies `--chrome-sidebar-font-family` on `:root`.
+ * Empty string removes the override so the Folder Tree / Sidebar inherits the UI font family.
+ */
+export function applySidebarFontFamily(sidebarFontFamily: string): string {
+  const cleaned = normalizeUiFontFamily(sidebarFontFamily);
+  const root = document.documentElement;
+  if (cleaned.length === 0) {
+    root.style.removeProperty('--chrome-sidebar-font-family');
+    return '';
+  }
+  const resolved = cleaned === 'system-ui' ? SYSTEM_UI_FONT_STACK : `${cleaned}, ${SYSTEM_UI_FONT_STACK}`;
+  root.style.setProperty('--chrome-sidebar-font-family', resolved);
+  return resolved;
+}
+
 export function normalizeUserSettings(
   source: unknown,
   fallback?: UserSettings,
@@ -145,7 +263,7 @@ export function normalizeUserSettings(
     theme: 'supermark-light',
     themeExtension: '',
     fontFamily: 'D2Coding',
-    fontSize: 16,
+    fontSize: getSystemDisplayFontSize(),
     showLineNumbers: true,
     showActiveLineIndicator: true,
     invisiblesBehavior: 'selection',
@@ -176,6 +294,10 @@ export function normalizeUserSettings(
     startupBehavior: 'newDocument',
     checkForUpdates: true,
     reduceTransparency: true,
+    uiFontSize: 0,
+    uiFontFamily: '',
+    sidebarFontSize: 0,
+    sidebarFontFamily: '',
     keybindings: '{}',
     markdownRenderer: 'extended',
     diagramServer: 'https://kroki.io',
@@ -276,6 +398,18 @@ export function normalizeUserSettings(
     checkForUpdates: Boolean(pickValue(raw, ['checkForUpdates', 'general.checkForUpdates'], base.checkForUpdates)),
     reduceTransparency: Boolean(
       pickValue(raw, ['reduceTransparency', 'window.reduceTransparency'], base.reduceTransparency),
+    ),
+    uiFontSize: normalizeUiFontSize(
+      pickValue(raw, ['uiFontSize', 'window.uiFontSize'], base.uiFontSize),
+    ),
+    uiFontFamily: normalizeUiFontFamily(
+      pickValue(raw, ['uiFontFamily', 'window.uiFontFamily'], base.uiFontFamily ?? ''),
+    ),
+    sidebarFontSize: normalizeUiFontSize(
+      pickValue(raw, ['sidebarFontSize', 'window.sidebarFontSize'], base.sidebarFontSize ?? 0),
+    ),
+    sidebarFontFamily: normalizeUiFontFamily(
+      pickValue(raw, ['sidebarFontFamily', 'window.sidebarFontFamily'], base.sidebarFontFamily ?? ''),
     ),
     keybindings: String(
       pickValue(raw, ['keybindings', 'keyboard.keybindings'], base.keybindings),
@@ -1067,6 +1201,30 @@ export function createSettingsModal(
         document.body.classList.toggle('markedit-reduce-transparency', reduced);
         break;
       }
+      case 'uiFontSize': {
+        const nextSize = normalizeUiFontSize(value);
+        settings = { ...settings, uiFontSize: nextSize };
+        applyUiFontSize(nextSize);
+        break;
+      }
+      case 'uiFontFamily': {
+        const nextFamily = normalizeUiFontFamily(value);
+        settings = { ...settings, uiFontFamily: nextFamily };
+        applyUiFontFamily(nextFamily);
+        break;
+      }
+      case 'sidebarFontSize': {
+        const nextSize = normalizeUiFontSize(value);
+        settings = { ...settings, sidebarFontSize: nextSize };
+        applySidebarFontSize(nextSize);
+        break;
+      }
+      case 'sidebarFontFamily': {
+        const nextFamily = normalizeUiFontFamily(value);
+        settings = { ...settings, sidebarFontFamily: nextFamily };
+        applySidebarFontFamily(nextFamily);
+        break;
+      }
       case 'markdownRenderer':
         window.chromeUI?.setMarkdownRenderer(String(value));
         break;
@@ -1137,6 +1295,10 @@ export function createSettingsModal(
     applyLocalChange('selectionToolbar', next.selectionToolbar);
     applyLocalChange('defaultLineBreak', next.defaultLineBreak);
     applyLocalChange('reduceTransparency', next.reduceTransparency);
+    applyLocalChange('uiFontSize', next.uiFontSize);
+    applyLocalChange('uiFontFamily', next.uiFontFamily ?? '');
+    applyLocalChange('sidebarFontSize', next.sidebarFontSize ?? 0);
+    applyLocalChange('sidebarFontFamily', next.sidebarFontFamily ?? '');
     applyLocalChange('markdownRenderer', next.markdownRenderer);
     applyLocalChange('diagramServer', next.diagramServer);
     applyLocalChange('diagramRendering', next.diagramRendering);
@@ -2043,6 +2205,99 @@ export function createSettingsModal(
     section.appendChild(createToggle('Reduce Transparency', settings.reduceTransparency, value => {
       void updateSetting('reduceTransparency', value);
     }));
+
+    const uiSection = createSection('Interface Typography');
+    const systemSize = Math.round(getSystemDisplayFontSize());
+    const usingSystemDefault = settings.uiFontSize <= 0;
+    const displayedSize = usingSystemDefault ? systemSize : settings.uiFontSize;
+    const currentUiFamily = settings.uiFontFamily ?? '';
+
+    const familyOptions = uiFontFamilies.some(option => option.value === currentUiFamily)
+      ? uiFontFamilies
+      : [...uiFontFamilies, { value: currentUiFamily, label: currentUiFamily }];
+    uiSection.appendChild(createSelect('UI Font', familyOptions, currentUiFamily, value => {
+      void updateSetting('uiFontFamily', value);
+    }));
+
+    uiSection.appendChild(createNumberStepper(
+      'UI Font Size (px)',
+      displayedSize,
+      MIN_UI_FONT_SIZE,
+      MAX_UI_FONT_SIZE,
+      value => {
+        void updateSetting('uiFontSize', normalizeUiFontSize(value));
+      },
+    ));
+
+    createElement(
+      'div',
+      'markedit-settings-hint',
+      uiSection,
+      usingSystemDefault
+        ? `Following system UI font and display size (${systemSize}px). Adjust to customize sidebar, tabs, menus, and dialogs independently of editor font.`
+        : `Custom UI font size (${settings.uiFontSize}px). System display default is ${systemSize}px.`,
+    );
+
+    const actions = createElement('div', 'markedit-settings-actions', uiSection);
+    const resetUiFontBtn = createButton(
+      `Use System Default (${systemSize}px)`,
+      () => {
+        void updateSetting('uiFontSize', 0);
+        if (currentUiFamily !== '') {
+          void updateSetting('uiFontFamily', '');
+        }
+      },
+      'markedit-chrome-button',
+    ) as HTMLButtonElement;
+    resetUiFontBtn.disabled = usingSystemDefault && currentUiFamily === '';
+    actions.appendChild(resetUiFontBtn);
+
+    const sidebarSection = createSection('Folder Tree & Sidebar Typography');
+    const inheritedSidebarSize = Math.max(MIN_UI_FONT_SIZE, Math.round(displayedSize * 0.92));
+    const currentSidebarSize = settings.sidebarFontSize ?? 0;
+    const usingInheritedSidebarSize = currentSidebarSize <= 0;
+    const displayedSidebarSize = usingInheritedSidebarSize ? inheritedSidebarSize : currentSidebarSize;
+    const currentSidebarFamily = settings.sidebarFontFamily ?? '';
+
+    const sidebarFamilyOptions = sidebarFontFamilies.some(option => option.value === currentSidebarFamily)
+      ? sidebarFontFamilies
+      : [...sidebarFontFamilies, { value: currentSidebarFamily, label: currentSidebarFamily }];
+    sidebarSection.appendChild(createSelect('Folder Tree Font', sidebarFamilyOptions, currentSidebarFamily, value => {
+      void updateSetting('sidebarFontFamily', value);
+    }));
+
+    sidebarSection.appendChild(createNumberStepper(
+      'Folder Tree Font Size (px)',
+      displayedSidebarSize,
+      MIN_UI_FONT_SIZE,
+      MAX_UI_FONT_SIZE,
+      value => {
+        void updateSetting('sidebarFontSize', normalizeUiFontSize(value));
+      },
+    ));
+
+    createElement(
+      'div',
+      'markedit-settings-hint',
+      sidebarSection,
+      usingInheritedSidebarSize
+        ? `Following UI font size (${inheritedSidebarSize}px). Customize Folder Tree, Outline, Git, and Sidebar fonts independently.`
+        : `Custom Folder Tree font size (${currentSidebarSize}px).`,
+    );
+
+    const sidebarActions = createElement('div', 'markedit-settings-actions', sidebarSection);
+    const resetSidebarFontBtn = createButton(
+      `Follow UI Font (${inheritedSidebarSize}px)`,
+      () => {
+        void updateSetting('sidebarFontSize', 0);
+        if (currentSidebarFamily !== '') {
+          void updateSetting('sidebarFontFamily', '');
+        }
+      },
+      'markedit-chrome-button',
+    ) as HTMLButtonElement;
+    resetSidebarFontBtn.disabled = usingInheritedSidebarSize && currentSidebarFamily === '';
+    sidebarActions.appendChild(resetSidebarFontBtn);
   }
 
   /** Themes the Preview tab can style: built-in themes, installed extensions, then any other saved key. */

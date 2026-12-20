@@ -42,9 +42,219 @@ pub struct GitStashEntry {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitAuthorConfig {
+    pub user_name: String,
+    pub user_email: String,
+    pub has_local_name: bool,
+    pub has_local_email: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRemoteInfo {
+    pub name: String,
+    pub url: String,
+    pub host: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitTokenEntry {
+    pub host: String,
+    pub has_token: bool,
+    pub masked_preview: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitTokenVerifyResult {
+    pub ok: bool,
+    pub has_token: bool,
+    pub host: String,
+    pub login: Option<String>,
+    pub can_push: Option<bool>,
+    pub message: String,
+}
+
+pub fn verify_token(host: &str, token: Option<&str>, folder: Option<&str>) -> GitTokenVerifyResult {
+    let normalized_host = normalize_token_host(host).unwrap_or_else(|_| host.trim().to_lowercase());
+    let Some(tok) = token.map(str::trim).filter(|s| !s.is_empty()) else {
+        return GitTokenVerifyResult {
+            ok: false,
+            has_token: false,
+            host: normalized_host.clone(),
+            login: None,
+            can_push: None,
+            message: format!("No saved token found for {normalized_host}."),
+        };
+    };
+    let preview = masked_token_preview(tok);
+    if normalized_host != "github.com" {
+        return GitTokenVerifyResult {
+            ok: true,
+            has_token: true,
+            host: normalized_host.clone(),
+            login: None,
+            can_push: None,
+            message: format!("Token is saved for {normalized_host} ({preview})."),
+        };
+    }
+
+    let github_get = |url: &str| -> (u16, Option<serde_json::Value>) {
+        match ureq::get(url)
+            .set("Authorization", &format!("Bearer {tok}"))
+            .set("Accept", "application/vnd.github+json")
+            .set("User-Agent", "SuperMark")
+            .call()
+        {
+            Ok(resp) => {
+                let status = resp.status();
+                let json = resp
+                    .into_string()
+                    .ok()
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+                (status, json)
+            }
+            Err(ureq::Error::Status(code, resp)) => {
+                let json = resp
+                    .into_string()
+                    .ok()
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+                (code, json)
+            }
+            Err(_) => (0, None),
+        }
+    };
+
+    let (user_status, user_json) = github_get("https://api.github.com/user");
+    if user_status == 401 {
+        return GitTokenVerifyResult {
+            ok: false,
+            has_token: true,
+            host: normalized_host,
+            login: None,
+            can_push: Some(false),
+            message: format!("Saved token ({preview}) was rejected by GitHub (HTTP 401). Regenerate or re-enter your token."),
+        };
+    }
+    if user_status == 0 {
+        return GitTokenVerifyResult {
+            ok: false,
+            has_token: true,
+            host: normalized_host,
+            login: None,
+            can_push: None,
+            message: format!("Token is saved ({preview}), but could not reach api.github.com."),
+        };
+    }
+
+    let login = user_json
+        .as_ref()
+        .and_then(|v| v.get("login"))
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+
+    let repo_slug = folder
+        .filter(|f| !f.trim().is_empty())
+        .and_then(|f| remotes(f).ok())
+        .and_then(|list| {
+            let remote = list.iter().find(|r| r.name == "origin").or_else(|| list.first())?;
+            let norm = normalize_clone_url(&remote.url, Some("github")).ok()?;
+            let trimmed = norm.clone_url.trim_end_matches(".git");
+            let suffix = trimmed.strip_prefix("https://github.com/")?;
+            Some(suffix.to_string())
+        });
+
+    if let Some(slug) = repo_slug {
+        let (repo_status, repo_json) = github_get(&format!("https://api.github.com/repos/{slug}"));
+        if repo_status == 200 {
+            if let Some(can_push) = repo_json
+                .as_ref()
+                .and_then(|v| v.get("permissions"))
+                .and_then(|p| p.get("push"))
+                .and_then(|b| b.as_bool())
+            {
+                let who = login
+                    .as_deref()
+                    .map(|u| format!("@{u}"))
+                    .unwrap_or_else(|| "GitHub user".to_string());
+                if can_push {
+                    return GitTokenVerifyResult {
+                        ok: true,
+                        has_token: true,
+                        host: normalized_host,
+                        login,
+                        can_push: Some(true),
+                        message: format!("✓ Token valid ({who}, {preview}) — push access verified for {slug}."),
+                    };
+                }
+                return GitTokenVerifyResult {
+                    ok: false,
+                    has_token: true,
+                    host: normalized_host,
+                    login,
+                    can_push: Some(false),
+                    message: format!(
+                        "Token is saved ({who}, {preview}), but GitHub reports NO push permission for {slug}. Grant Repository access + Contents: Read and write in GitHub PAT settings."
+                    ),
+                };
+            }
+        }
+        if repo_status == 403 || repo_status == 404 {
+            return GitTokenVerifyResult {
+                ok: false,
+                has_token: true,
+                host: normalized_host,
+                login,
+                can_push: Some(false),
+                message: format!(
+                    "Token is saved ({preview}), but GitHub denied access to {slug} (HTTP {repo_status}). Add {slug} under Repository access with Contents: Read and write."
+                ),
+            };
+        }
+    }
+
+    let who = login
+        .as_deref()
+        .map(|u| format!("@{u}"))
+        .unwrap_or_else(|| "GitHub".to_string());
+    GitTokenVerifyResult {
+        ok: true,
+        has_token: true,
+        host: normalized_host,
+        login,
+        can_push: None,
+        message: format!("✓ Token saved and accepted by GitHub as {who} ({preview})."),
+    }
+}
+
+pub fn masked_token_preview(token: &str) -> String {
+    let known_prefixes = ["github_pat_", "ghp_", "gho_", "ghu_", "ghs_", "glpat-"];
+    for prefix in known_prefixes {
+        if token.starts_with(prefix) {
+            return format!("{prefix}•••• ({} chars)", token.len());
+        }
+    }
+    format!("•••• ({} chars)", token.len())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitConflictFile {
+    pub path: String,
+    pub content: String,
+}
+
 fn git_command(folder: &str) -> Command {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(folder);
+    cmd.arg("-c").arg("core.quotepath=false");
+    #[cfg(target_os = "macos")]
+    {
+        cmd.arg("-c").arg("core.precomposeunicode=true");
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -199,6 +409,110 @@ fn safe_repo_target(folder: &str, rel_path: &str) -> Result<PathBuf, String> {
         }
     }
     Ok(joined)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitFileHeadContent {
+    pub in_repo: bool,
+    pub tracked: bool,
+    pub content: Option<String>,
+}
+
+pub fn file_head_content(folder: Option<&str>, path: &str) -> GitFileHeadContent {
+    let trimmed_path = path.trim();
+    if trimmed_path.is_empty() {
+        return GitFileHeadContent {
+            in_repo: false,
+            tracked: false,
+            content: None,
+        };
+    }
+
+    let path_obj = Path::new(trimmed_path);
+    let probe_dir = folder
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| path_obj.parent().map(Path::to_path_buf));
+
+    let Some(probe_dir) = probe_dir else {
+        return GitFileHeadContent {
+            in_repo: false,
+            tracked: false,
+            content: None,
+        };
+    };
+    let probe_str = probe_dir.to_string_lossy().into_owned();
+    let Ok(top_raw) = run_git(&probe_str, &["rev-parse", "--show-toplevel"]) else {
+        return GitFileHeadContent {
+            in_repo: false,
+            tracked: false,
+            content: None,
+        };
+    };
+    let top_trimmed = top_raw.trim();
+    if top_trimmed.is_empty() {
+        return GitFileHeadContent {
+            in_repo: false,
+            tracked: false,
+            content: None,
+        };
+    }
+    let top_canon = fs::canonicalize(top_trimmed).unwrap_or_else(|_| PathBuf::from(top_trimmed));
+
+    let rel_path = if path_obj.is_absolute() {
+        let target_canon = fs::canonicalize(path_obj).unwrap_or_else(|_| path_obj.to_path_buf());
+        let Ok(stripped) = target_canon.strip_prefix(&top_canon) else {
+            return GitFileHeadContent {
+                in_repo: false,
+                tracked: false,
+                content: None,
+            };
+        };
+        stripped.to_string_lossy().replace('\\', "/")
+    } else {
+        trimmed_path.replace('\\', "/")
+    };
+
+    if rel_path.is_empty() {
+        return GitFileHeadContent {
+            in_repo: true,
+            tracked: false,
+            content: None,
+        };
+    }
+
+    let spec = format!("HEAD:{rel_path}");
+    let output = git_command(top_trimmed).args(["show", &spec]).output();
+    match output {
+        Ok(out) if out.status.success() => {
+            if out.stdout.len() > 2 * 1024 * 1024 || out.stdout.iter().take(4096).any(|&b| b == 0) {
+                return GitFileHeadContent {
+                    in_repo: true,
+                    tracked: true,
+                    content: None,
+                };
+            }
+            match String::from_utf8(out.stdout) {
+                Ok(text) => GitFileHeadContent {
+                    in_repo: true,
+                    tracked: true,
+                    content: Some(text),
+                },
+                Err(_) => GitFileHeadContent {
+                    in_repo: true,
+                    tracked: true,
+                    content: None,
+                },
+            }
+        }
+        _ => GitFileHeadContent {
+            in_repo: true,
+            tracked: false,
+            content: None,
+        },
+    }
 }
 
 pub fn diff(folder: &str, path: &str, staged: bool) -> Result<String, String> {
@@ -381,16 +695,103 @@ pub fn discard_all(folder: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn apply_http_token_auth(cmd: &mut Command, remote_url: Option<&str>, token: Option<&str>) {
+    let Some(tok) = token.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let Some(url) = remote_url.map(str::trim).filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return;
+    }
+    let host = extract_host_from_url(url).unwrap_or_default();
+    let provider = detect_provider_from_host(&host);
+    let auth_user = match provider {
+        "github" => "x-access-token",
+        "gitlab" => "oauth2",
+        "bitbucket" => "x-token-auth",
+        _ => "git",
+    };
+    let raw_cred = format!("{auth_user}:{tok}");
+    let encoded = base64::engine::general_purpose::STANDARD.encode(raw_cred);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    cmd.arg("-c")
+        .arg(format!("http.extraHeader=Authorization: Basic {encoded}"));
+}
+
+fn run_git_with_remote_auth(
+    folder: &str,
+    args: &[&str],
+    remote_url: Option<&str>,
+    token: Option<&str>,
+) -> Result<String, String> {
+    let mut cmd = git_command(folder);
+    apply_http_token_auth(&mut cmd, remote_url, token);
+    let out = cmd
+        .args(args)
+        .output()
+        .map_err(|e| format!("failed to run git: {}", e))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let raw = if stderr.is_empty() { stdout } else { stderr };
+        return Err(scrub_token(&raw, token));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+pub fn remote_url_for_current_branch(folder: &str) -> Option<String> {
+    let branch = run_git(folder, &["rev-parse", "--abbrev-ref", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && s != "HEAD");
+    if let Some(br) = branch {
+        let key = format!("branch.{br}.remote");
+        if let Ok(remote_name) = run_git(folder, &["config", "--get", &key]) {
+            let trimmed = remote_name.trim();
+            if !trimmed.is_empty() && trimmed != "." {
+                if let Ok(url) = run_git(folder, &["remote", "get-url", trimmed]) {
+                    let u = url.trim().to_string();
+                    if !u.is_empty() {
+                        return Some(u);
+                    }
+                }
+            }
+        }
+    }
+    run_git(folder, &["remote", "get-url", "origin"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
 pub fn fetch(folder: &str) -> Result<String, String> {
-    run_git(folder, &["fetch", "--prune"])
+    fetch_with_token(folder, None)
+}
+
+pub fn fetch_with_token(folder: &str, token: Option<&str>) -> Result<String, String> {
+    let remote_url = remote_url_for_current_branch(folder);
+    run_git_with_remote_auth(folder, &["fetch", "--prune"], remote_url.as_deref(), token)
 }
 
 pub fn pull(folder: &str) -> Result<String, String> {
-    run_git(folder, &["pull"])
+    pull_with_token(folder, None)
+}
+
+pub fn pull_with_token(folder: &str, token: Option<&str>) -> Result<String, String> {
+    let remote_url = remote_url_for_current_branch(folder);
+    run_git_with_remote_auth(folder, &["pull"], remote_url.as_deref(), token)
 }
 
 pub fn push(folder: &str) -> Result<String, String> {
-    match run_git(folder, &["push"]) {
+    push_with_token(folder, None)
+}
+
+pub fn push_with_token(folder: &str, token: Option<&str>) -> Result<String, String> {
+    let remote_url = remote_url_for_current_branch(folder);
+    match run_git_with_remote_auth(folder, &["push"], remote_url.as_deref(), token) {
         Ok(out) => Ok(out),
         Err(err) => {
             let lower = err.to_ascii_lowercase();
@@ -401,7 +802,12 @@ pub fn push(folder: &str) -> Result<String, String> {
                 if branch.is_empty() || branch == "HEAD" {
                     return Err(err);
                 }
-                return run_git(folder, &["push", "-u", "origin", &branch]);
+                return run_git_with_remote_auth(
+                    folder,
+                    &["push", "-u", "origin", &branch],
+                    remote_url.as_deref(),
+                    token,
+                );
             }
             Err(err)
         }
@@ -409,19 +815,358 @@ pub fn push(folder: &str) -> Result<String, String> {
 }
 
 pub fn sync(folder: &str) -> Result<String, String> {
+    sync_with_token(folder, None)
+}
+
+pub fn sync_with_token(folder: &str, token: Option<&str>) -> Result<String, String> {
     let st = status(folder)?;
+    let remote_url = remote_url_for_current_branch(folder);
     let mut notes = Vec::new();
     if st.upstream.is_some() {
-        let pulled = run_git(folder, &["pull", "--rebase"])?;
+        let pulled = run_git_with_remote_auth(
+            folder,
+            &["pull", "--rebase"],
+            remote_url.as_deref(),
+            token,
+        )?;
         if !pulled.trim().is_empty() {
             notes.push(pulled.trim().to_string());
         }
     }
-    let pushed = push(folder)?;
+    let pushed = push_with_token(folder, token)?;
     if !pushed.trim().is_empty() {
         notes.push(pushed.trim().to_string());
     }
     Ok(notes.join("\n"))
+}
+
+pub fn extract_host_from_url(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(rest) = trimmed.strip_prefix("git@") {
+        let (host_raw, _) = rest.split_once(':')?;
+        let host = host_raw.trim().to_lowercase();
+        return if host.is_empty() { None } else { Some(host) };
+    }
+    if let Some(scheme_end) = trimmed.find("://") {
+        let after = &trimmed[scheme_end + 3..];
+        let authority = after.split('/').next().unwrap_or(after);
+        let host_port = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+        let host = if host_port.starts_with('[') {
+            host_port
+                .trim_start_matches('[')
+                .split(']')
+                .next()
+                .unwrap_or("")
+        } else {
+            host_port.split(':').next().unwrap_or(host_port)
+        };
+        let clean = host.trim().to_lowercase();
+        return if clean.is_empty() { None } else { Some(clean) };
+    }
+    None
+}
+
+pub fn normalize_token_host(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Host name cannot be empty.".to_string());
+    }
+    let host = if let Some(extracted) = extract_host_from_url(trimmed) {
+        extracted
+    } else {
+        let authority = trimmed.split('/').next().unwrap_or(trimmed);
+        let host_port = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+        host_port.split(':').next().unwrap_or(host_port).trim().to_lowercase()
+    };
+    if host.is_empty()
+        || !host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        || host.starts_with('-')
+    {
+        return Err(format!("Invalid host name: '{raw}'."));
+    }
+    Ok(host)
+}
+
+pub fn get_config(folder: &str) -> Result<GitAuthorConfig, String> {
+    let local_name = run_git(folder, &["config", "--local", "--get", "user.name"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let local_email = run_git(folder, &["config", "--local", "--get", "user.email"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let effective_name = local_name.clone().unwrap_or_else(|| {
+        run_git(folder, &["config", "--get", "user.name"])
+            .ok()
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    });
+    let effective_email = local_email.clone().unwrap_or_else(|| {
+        run_git(folder, &["config", "--get", "user.email"])
+            .ok()
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default()
+    });
+
+    Ok(GitAuthorConfig {
+        user_name: effective_name,
+        user_email: effective_email,
+        has_local_name: local_name.is_some(),
+        has_local_email: local_email.is_some(),
+    })
+}
+
+pub fn set_config(
+    folder: &str,
+    user_name: &str,
+    user_email: &str,
+    save_as_default: bool,
+) -> Result<GitAuthorConfig, String> {
+    let name = user_name.trim();
+    let email = user_email.trim();
+    if name.is_empty() {
+        let _ = run_git(folder, &["config", "--local", "--unset", "user.name"]);
+    } else {
+        run_git(folder, &["config", "--local", "user.name", name])?;
+        if save_as_default {
+            let _ = run_git(folder, &["config", "--global", "user.name", name]);
+        }
+    }
+    if email.is_empty() {
+        let _ = run_git(folder, &["config", "--local", "--unset", "user.email"]);
+    } else {
+        run_git(folder, &["config", "--local", "user.email", email])?;
+        if save_as_default {
+            let _ = run_git(folder, &["config", "--global", "user.email", email]);
+        }
+    }
+    get_config(folder)
+}
+
+fn validate_remote_name(name: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('-')
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        return Err(format!("Invalid remote name: '{name}'."));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn validate_remote_url(raw_url: &str) -> Result<String, String> {
+    let trimmed = raw_url.trim();
+    if trimmed.is_empty() {
+        return Err("Remote URL cannot be empty.".to_string());
+    }
+    if trimmed.starts_with('-') {
+        return Err("Remote URL cannot start with '-'.".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Remote URL cannot contain whitespace.".to_string());
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("file:") || lower.starts_with("ext:") {
+        return Err("Only HTTPS, HTTP, and SSH Git remote URLs are supported.".to_string());
+    }
+    let valid_scheme = lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("ssh://")
+        || (trimmed.starts_with("git@") && trimmed.contains(':'));
+    if !valid_scheme {
+        return Err("Enter a full remote URL starting with https://, http://, ssh://, or git@.".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn remotes(folder: &str) -> Result<Vec<GitRemoteInfo>, String> {
+    if !is_repo(folder) {
+        return Ok(Vec::new());
+    }
+    let out = run_git(folder, &["remote"])?;
+    let mut list = Vec::new();
+    for line in out.lines() {
+        let name = line.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let url = run_git(folder, &["remote", "get-url", name])
+            .ok()
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let host = extract_host_from_url(&url);
+        list.push(GitRemoteInfo {
+            name: name.to_string(),
+            url,
+            host,
+        });
+    }
+    list.sort_by(|a, b| {
+        if a.name == "origin" && b.name != "origin" {
+            std::cmp::Ordering::Less
+        } else if b.name == "origin" && a.name != "origin" {
+            std::cmp::Ordering::Greater
+        } else {
+            a.name.cmp(&b.name)
+        }
+    });
+    Ok(list)
+}
+
+pub fn set_remote(folder: &str, name: &str, url: &str) -> Result<Vec<GitRemoteInfo>, String> {
+    let clean_name = validate_remote_name(name)?;
+    let clean_url = validate_remote_url(url)?;
+    let existing = remotes(folder)?;
+    if existing.iter().any(|r| r.name == clean_name) {
+        run_git(folder, &["remote", "set-url", &clean_name, &clean_url])?;
+    } else {
+        run_git(folder, &["remote", "add", &clean_name, &clean_url])?;
+    }
+    remotes(folder)
+}
+
+pub fn remove_remote(folder: &str, name: &str) -> Result<Vec<GitRemoteInfo>, String> {
+    let clean_name = validate_remote_name(name)?;
+    run_git(folder, &["remote", "remove", &clean_name])?;
+    remotes(folder)
+}
+
+pub fn conflict_read(folder: &str, path: &str) -> Result<GitConflictFile, String> {
+    let target = safe_repo_target(folder, path)?;
+    let content = fs::read_to_string(&target)
+        .map_err(|e| format!("Failed to read conflicted file '{path}': {e}"))?;
+    Ok(GitConflictFile {
+        path: path.to_string(),
+        content,
+    })
+}
+
+pub fn resolve_conflict_text(content: &str, strategy: &str) -> Result<(String, usize), String> {
+    if !matches!(strategy, "ours" | "theirs" | "both") {
+        return Err(format!("Unsupported conflict resolution strategy: '{strategy}'."));
+    }
+    let eol = if content.contains("\r\n") { "\r\n" } else { "\n" };
+    let normalized = content.replace("\r\n", "\n");
+    let has_trailing_newline = normalized.ends_with('\n');
+    let lines: Vec<&str> = if normalized.is_empty() {
+        Vec::new()
+    } else {
+        normalized.split('\n').collect()
+    };
+    let effective_lines = if has_trailing_newline && lines.last() == Some(&"") {
+        &lines[..lines.len() - 1]
+    } else {
+        &lines[..]
+    };
+
+    let mut out: Vec<&str> = Vec::with_capacity(effective_lines.len());
+    let mut i = 0usize;
+    let mut resolved_blocks = 0usize;
+
+    while i < effective_lines.len() {
+        if effective_lines[i].starts_with("<<<<<<<") {
+            let start = i;
+            i += 1;
+            let mut ours: Vec<&str> = Vec::new();
+            let mut theirs: Vec<&str> = Vec::new();
+            let mut in_base = false;
+            let mut in_theirs = false;
+            let mut closed = false;
+            while i < effective_lines.len() {
+                let line = effective_lines[i];
+                if !in_theirs && line.starts_with("|||||||") {
+                    in_base = true;
+                } else if !in_theirs && line.starts_with("=======") {
+                    in_base = false;
+                    in_theirs = true;
+                } else if in_theirs && line.starts_with(">>>>>>>") {
+                    closed = true;
+                    i += 1;
+                    break;
+                } else if in_theirs {
+                    theirs.push(line);
+                } else if !in_base {
+                    ours.push(line);
+                }
+                i += 1;
+            }
+            if closed {
+                resolved_blocks += 1;
+                match strategy {
+                    "ours" => out.extend(ours),
+                    "theirs" => out.extend(theirs),
+                    "both" => {
+                        out.extend(ours);
+                        out.extend(theirs);
+                    }
+                    _ => {}
+                }
+            } else {
+                // Unterminated marker: preserve untouched.
+                out.extend_from_slice(&effective_lines[start..i]);
+            }
+        } else {
+            out.push(effective_lines[i]);
+            i += 1;
+        }
+    }
+
+    let mut result = out.join(eol);
+    if has_trailing_newline && !result.is_empty() {
+        result.push_str(eol);
+    }
+    Ok((result, resolved_blocks))
+}
+
+pub fn resolve_conflict(
+    folder: &str,
+    path: &str,
+    strategy: &str,
+    content: Option<&str>,
+    should_stage: bool,
+) -> Result<String, String> {
+    let target = safe_repo_target(folder, path)?;
+    match strategy {
+        "manual" => {
+            let Some(new_content) = content else {
+                return Err("Resolved content is required for manual conflict resolution.".to_string());
+            };
+            fs::write(&target, new_content)
+                .map_err(|e| format!("Failed to write resolved file '{path}': {e}"))?;
+        }
+        "ours" | "theirs" | "both" => {
+            let current = fs::read_to_string(&target).unwrap_or_default();
+            let (resolved, count) = resolve_conflict_text(&current, strategy)?;
+            if count > 0 {
+                fs::write(&target, resolved)
+                    .map_err(|e| format!("Failed to write resolved file '{path}': {e}"))?;
+            } else if strategy == "ours" {
+                run_git(folder, &["checkout", "--ours", "--", path])?;
+            } else if strategy == "theirs" {
+                run_git(folder, &["checkout", "--theirs", "--", path])?;
+            } else if let Some(new_content) = content {
+                fs::write(&target, new_content)
+                    .map_err(|e| format!("Failed to write resolved file '{path}': {e}"))?;
+            }
+        }
+        other => {
+            return Err(format!("Unsupported conflict resolution strategy: '{other}'."));
+        }
+    }
+
+    if should_stage {
+        stage(folder, &[path.to_string()])?;
+    }
+    Ok(format!("Resolved '{path}' using {strategy}."))
 }
 
 pub fn stash_list(folder: &str) -> Result<Vec<GitStashEntry>, String> {
@@ -724,6 +1469,50 @@ pub fn default_clone_dir() -> PathBuf {
         .or_else(dirs::home_dir)
         .unwrap_or_else(std::env::temp_dir)
         .join("SuperMark-Repos")
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ClonedRepoSummary {
+    pub label: String,
+    pub url: String,
+    pub provider: String,
+    pub path: String,
+}
+
+pub fn list_cloned_repos() -> Vec<ClonedRepoSummary> {
+    let root = default_clone_dir();
+    let Ok(entries) = fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut results = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let path_str = path.to_string_lossy().into_owned();
+        if !is_repo(&path_str) {
+            continue;
+        }
+        let origin_url = run_git(&path_str, &["remote", "get-url", "origin"]).unwrap_or_default();
+        let host = extract_host_from_url(&origin_url).unwrap_or_default();
+        let provider = detect_provider_from_host(&host).to_string();
+        results.push(ClonedRepoSummary {
+            label: name.to_string(),
+            url: origin_url,
+            provider,
+            path: path_str,
+        });
+    }
+    results.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()));
+    results
 }
 
 pub fn find_default_markdown_file(dir: &Path) -> Option<String> {
@@ -1069,5 +1858,51 @@ mod git_tests {
         );
         assert!(!reuse);
         assert_eq!(next_target, parent.path().join("notes-2"));
+    }
+
+    #[test]
+    fn config_remotes_token_host_and_conflict_resolution_work() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        init_repo_helper(dir.path());
+
+        let updated = set_config(path, "Jane Doe", "jane@example.com", false).unwrap();
+        assert_eq!(updated.user_name, "Jane Doe");
+        assert_eq!(updated.user_email, "jane@example.com");
+        assert!(updated.has_local_name);
+        assert!(updated.has_local_email);
+
+        // Remotes CRUD + URL validation
+        let added = set_remote(path, "origin", "https://github.com/firegong/SuperMark.git").unwrap();
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].name, "origin");
+        assert_eq!(added[0].host.as_deref(), Some("github.com"));
+
+        let changed = set_remote(path, "origin", "https://gitlab.com/team/docs.git").unwrap();
+        assert_eq!(changed[0].url, "https://gitlab.com/team/docs.git");
+        assert_eq!(changed[0].host.as_deref(), Some("gitlab.com"));
+
+        assert!(set_remote(path, "origin", "file:///etc/passwd").is_err());
+        assert!(set_remote(path, "--evil", "https://github.com/a/b.git").is_err());
+
+        let after_rm = remove_remote(path, "origin").unwrap();
+        assert!(after_rm.is_empty());
+
+        // Host normalization
+        assert_eq!(normalize_token_host("https://GitHub.com/owner/repo.git").unwrap(), "github.com");
+        assert_eq!(normalize_token_host("git@gitlab.example.com:group/repo.git").unwrap(), "gitlab.example.com");
+        assert!(normalize_token_host("--bad").is_err());
+
+        // Conflict parsing & resolution (standard + diff3)
+        let conflicted = "head\n<<<<<<< HEAD\nours\n||||||| base\norig\n=======\ntheirs\n>>>>>>> main\ntail\n";
+        assert_eq!(resolve_conflict_text(conflicted, "ours").unwrap(), ("head\nours\ntail\n".to_string(), 1));
+        assert_eq!(resolve_conflict_text(conflicted, "theirs").unwrap(), ("head\ntheirs\ntail\n".to_string(), 1));
+        assert_eq!(resolve_conflict_text(conflicted, "both").unwrap(), ("head\nours\ntheirs\ntail\n".to_string(), 1));
+
+        fs::write(dir.path().join("conflict.md"), conflicted).unwrap();
+        let read_back = conflict_read(path, "conflict.md").unwrap();
+        assert!(read_back.content.contains("<<<<<<< HEAD"));
+        resolve_conflict(path, "conflict.md", "theirs", None, true).unwrap();
+        assert_eq!(fs::read_to_string(dir.path().join("conflict.md")).unwrap(), "head\ntheirs\ntail\n");
     }
 }

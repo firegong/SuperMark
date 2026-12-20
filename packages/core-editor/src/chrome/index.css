@@ -1,5 +1,14 @@
 :root,
 .markedit-chrome-root {
+  /* System display font family & scale for UI chrome (independent of editor font settings). */
+  --chrome-ui-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --chrome-ui-font-size: 1rem;
+  --chrome-ui-font-sm: 0.875rem;
+  --chrome-ui-font-xs: 0.8125rem;
+  --chrome-ui-font-caption: 0.75rem;
+  --chrome-scrollbar-thumb: rgba(0, 0, 0, 0.28);
+  --chrome-scrollbar-thumb-active: rgba(0, 0, 0, 0.48);
+
   /* Windows 11 acrylic/mica palette */
   --chrome-bg: rgba(250, 250, 250, 0.82);
   --chrome-bg-solid: #f3f3f3;
@@ -12,11 +21,34 @@
   --chrome-active: rgba(0, 0, 0, 0.08);
   --chrome-input-bg: rgba(255, 255, 255, 0.65);
   --chrome-shadow: 0 8px 32px rgba(0, 0, 0, 0.14);
+
+  /* Git semantic palette aligned with System Light & SuperMark theme */
+  --git-accent: var(--supermark-theme-accent, var(--chrome-accent));
+  --git-accent-fg: #ffffff;
+  --git-accent-soft: color-mix(in srgb, var(--git-accent) 12%, transparent);
+  --git-status-added: #1a7f37;
+  --git-status-modified: #9a6700;
+  --git-status-deleted: #cf222e;
+  --git-status-conflict: #cf222e;
+  --git-success-fg: #1a7f37;
+  --git-success-bg: rgba(26, 127, 55, 0.12);
+  --git-error-fg: #cf222e;
+  --git-error-bg: rgba(207, 34, 46, 0.1);
+  --git-error-border: rgba(207, 34, 46, 0.42);
+  --git-diff-add-bg: rgba(46, 160, 67, 0.16);
+  --git-diff-add-fg: #116329;
+  --git-diff-del-bg: rgba(248, 81, 73, 0.16);
+  --git-diff-del-fg: #82071e;
+  --git-diff-hunk-bg: color-mix(in srgb, var(--git-accent) 12%, transparent);
+  --git-diff-hunk-fg: var(--git-accent);
+  --git-code-bg: var(--supermark-theme-bg, var(--chrome-bg-solid));
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-appearance="light"]):not([data-theme-mode="light"]),
   :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-chrome-root {
+    --chrome-scrollbar-thumb: rgba(255, 255, 255, 0.3);
+    --chrome-scrollbar-thumb-active: rgba(255, 255, 255, 0.52);
     --chrome-bg: rgba(40, 40, 40, 0.88);
     --chrome-bg-solid: #202020;
     --chrome-border: rgba(255, 255, 255, 0.12);
@@ -28,6 +60,27 @@
     --chrome-active: rgba(255, 255, 255, 0.12);
     --chrome-input-bg: rgba(255, 255, 255, 0.08);
     --chrome-shadow: 0 8px 32px rgba(0, 0, 0, 0.36);
+
+    /* Git semantic palette aligned with System Dark & SuperMark Dark theme */
+    --git-accent: var(--supermark-theme-accent, var(--chrome-accent));
+    --git-accent-fg: #0d1117;
+    --git-accent-soft: color-mix(in srgb, var(--git-accent) 18%, transparent);
+    --git-status-added: #3fb950;
+    --git-status-modified: #d29922;
+    --git-status-deleted: #f85149;
+    --git-status-conflict: #ff7b72;
+    --git-success-fg: #7ee787;
+    --git-success-bg: rgba(63, 185, 80, 0.16);
+    --git-error-fg: #ff7b72;
+    --git-error-bg: rgba(248, 81, 73, 0.16);
+    --git-error-border: rgba(248, 81, 73, 0.48);
+    --git-diff-add-bg: rgba(46, 160, 67, 0.24);
+    --git-diff-add-fg: #aff5b4;
+    --git-diff-del-bg: rgba(248, 81, 73, 0.24);
+    --git-diff-del-fg: #ffdcd7;
+    --git-diff-hunk-bg: color-mix(in srgb, var(--git-accent) 18%, transparent);
+    --git-diff-hunk-fg: var(--git-accent);
+    --git-code-bg: var(--supermark-theme-bg, var(--chrome-bg-solid));
   }
 }
 
@@ -35,6 +88,8 @@
 :root[data-appearance="dark"] .markedit-chrome-root,
 :root[data-theme-mode="dark"],
 :root[data-theme-mode="dark"] .markedit-chrome-root {
+  --chrome-scrollbar-thumb: rgba(255, 255, 255, 0.3);
+  --chrome-scrollbar-thumb-active: rgba(255, 255, 255, 0.52);
   --chrome-bg: rgba(40, 40, 40, 0.92);
   --chrome-bg-solid: #202020;
   --chrome-border: rgba(255, 255, 255, 0.12);
@@ -46,6 +101,27 @@
   --chrome-active: rgba(255, 255, 255, 0.12);
   --chrome-input-bg: rgba(255, 255, 255, 0.08);
   --chrome-shadow: 0 8px 32px rgba(0, 0, 0, 0.42);
+
+  /* Git semantic palette aligned with System Dark & SuperMark Dark theme */
+  --git-accent: var(--supermark-theme-accent, var(--chrome-accent));
+  --git-accent-fg: #0d1117;
+  --git-accent-soft: color-mix(in srgb, var(--git-accent) 18%, transparent);
+  --git-status-added: #3fb950;
+  --git-status-modified: #d29922;
+  --git-status-deleted: #f85149;
+  --git-status-conflict: #ff7b72;
+  --git-success-fg: #7ee787;
+  --git-success-bg: rgba(63, 185, 80, 0.16);
+  --git-error-fg: #ff7b72;
+  --git-error-bg: rgba(248, 81, 73, 0.16);
+  --git-error-border: rgba(248, 81, 73, 0.48);
+  --git-diff-add-bg: rgba(46, 160, 67, 0.24);
+  --git-diff-add-fg: #aff5b4;
+  --git-diff-del-bg: rgba(248, 81, 73, 0.24);
+  --git-diff-del-fg: #ffdcd7;
+  --git-diff-hunk-bg: color-mix(in srgb, var(--git-accent) 18%, transparent);
+  --git-diff-hunk-fg: var(--git-accent);
+  --git-code-bg: var(--supermark-theme-bg, var(--chrome-bg-solid));
 }
 
 :root[data-reduce-transparency="true"] .markedit-chrome-panel,
@@ -63,9 +139,123 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
   z-index: 1000;
   pointer-events: none;
 
-  /* Font stacks with Hangul before generic families: see src/styling/fonts.ts */
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', system-ui, sans-serif;
+  font-family: var(--chrome-ui-font-family);
+  font-size: var(--chrome-ui-font-sm);
   color: var(--chrome-text);
+}
+
+/* Auto-hiding overlay scroll indicator (hidden at rest, visible while scrolling). */
+.markedit-has-overlay-scrollbar {
+  scrollbar-width: none !important;
+}
+
+:root .markedit-has-overlay-scrollbar::-webkit-scrollbar,
+.markedit-has-overlay-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.markedit-overlay-scrollbar {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  bottom: 4px;
+  width: 8px;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.markedit-overlay-scrollbar.is-visible {
+  opacity: 1;
+}
+
+.markedit-overlay-scrollbar-thumb {
+  width: 6px;
+  margin-left: 1px;
+  border-radius: 999px;
+  background: var(--chrome-scrollbar-thumb);
+  pointer-events: auto;
+  touch-action: none;
+  transition: background-color 120ms ease, width 120ms ease;
+}
+
+.markedit-overlay-scrollbar.is-dragging .markedit-overlay-scrollbar-thumb,
+.markedit-overlay-scrollbar-thumb:hover {
+  width: 8px;
+  margin-left: 0;
+  background: var(--chrome-scrollbar-thumb-active);
+}
+
+/* Git diff gutter markers alongside CodeMirror line numbers */
+.cm-git-diff-gutter {
+  width: 6px;
+  min-width: 6px;
+  padding: 0;
+  user-select: none;
+}
+
+.cm-gutters:not(:has(.cm-lineNumbers)):not(:has(.cm-git-diff-marker)) .cm-git-diff-gutter {
+  width: 0;
+  min-width: 0;
+}
+
+.cm-git-diff-gutter .cm-gutterElement {
+  padding: 0 !important;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  position: relative;
+}
+
+.cm-git-diff-marker {
+  width: 3px;
+  min-height: 100%;
+  border-radius: 1.5px;
+  box-sizing: border-box;
+}
+
+.cm-git-diff-marker.is-added {
+  background: var(--git-status-added, #1a7f37);
+}
+
+.cm-git-diff-marker.is-modified {
+  background: var(--git-status-modified, #9a6700);
+}
+
+.cm-git-diff-marker.is-deleted {
+  width: 0;
+  min-height: 0;
+  height: 0;
+  align-self: flex-end;
+  border-radius: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--git-status-deleted, #cf222e);
+  transform: translateY(2px);
+}
+
+/* System display font sizing overrides for UI chrome controls */
+.markedit-chrome-modal,
+.markedit-chrome-modal-dialog,
+.markedit-chrome-popover,
+.markedit-chrome-button,
+.markedit-chrome-input,
+.markedit-chrome-select,
+.markedit-settings-modal,
+.markedit-doc-tab {
+  font-size: var(--chrome-ui-font-sm);
+}
+
+.markedit-chrome-modal-title,
+.markedit-chrome-modal-header .markedit-chrome-modal-title {
+  font-size: var(--chrome-ui-font-size);
+}
+
+.markedit-status-bar {
+  font-size: var(--chrome-ui-font-xs);
 }
 
 .markedit-chrome-panel {
@@ -4473,8 +4663,8 @@ li.markedit-preview-task-item > p {
   flex: 0 0 auto;
   display: flex;
   align-items: flex-end;
-  height: 36px;
-  padding: 5px 8px 0;
+  height: 24px;
+  padding: 2px 6px 0;
   box-sizing: border-box;
   background: var(--chrome-tab-strip-bg, rgba(128, 128, 128, 0.08));
   border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.2));
@@ -4489,7 +4679,7 @@ li.markedit-preview-task-item > p {
   margin-bottom: -1px;
   display: flex;
   align-items: flex-end;
-  gap: 3px;
+  gap: 2px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -4503,17 +4693,17 @@ li.markedit-preview-task-item > p {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  max-width: 210px;
-  min-width: 90px;
-  padding: 0 10px 0 12px;
+  gap: 4px;
+  height: 20px;
+  max-width: 170px;
+  min-width: 72px;
+  padding: 0 7px 0 9px;
   margin-bottom: 1px;
   border: 1px solid transparent;
   border-bottom: none;
-  border-radius: 8px 8px 0 0;
+  border-radius: 6px 6px 0 0;
   color: var(--chrome-text-secondary, #777777);
-  font-size: 12px;
+  font-size: var(--chrome-ui-font-caption, 11px);
   cursor: pointer;
   flex-shrink: 0;
   box-sizing: border-box;
@@ -4524,8 +4714,8 @@ li.markedit-preview-task-item > p {
   content: '';
   position: absolute;
   right: -2px;
-  top: 7px;
-  bottom: 7px;
+  top: 4px;
+  bottom: 4px;
   width: 1px;
   background: var(--chrome-border, rgba(128, 128, 128, 0.22));
   pointer-events: none;
@@ -4550,13 +4740,13 @@ li.markedit-preview-task-item > p {
   font-weight: 600;
   border-color: var(--chrome-border, rgba(128, 128, 128, 0.22));
   border-bottom: 1px solid var(--chrome-bg-solid, #ffffff);
-  height: 31px;
+  height: 21px;
   margin-bottom: 0;
   z-index: 1;
 }
 
 .markedit-doc-tab-pin {
-  font-size: 10px;
+  font-size: 9px;
   line-height: 1;
 }
 
@@ -4569,7 +4759,7 @@ li.markedit-preview-task-item > p {
 }
 
 .markedit-doc-tab-dirty {
-  font-size: 9px;
+  font-size: 8px;
   color: var(--chrome-accent, #005fb8);
 }
 
@@ -4578,11 +4768,11 @@ li.markedit-preview-task-item > p {
   border: none;
   background: transparent;
   color: inherit;
-  font-size: 14px;
+  font-size: 12px;
   line-height: 1;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4598,14 +4788,14 @@ li.markedit-preview-task-item > p {
 .markedit-doc-tab-new-btn {
   appearance: none;
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
-  margin: 0 0 2px 4px;
+  width: 20px;
+  height: 20px;
+  margin: 0 0 1px 3px;
   border: none;
-  border-radius: 6px;
+  border-radius: 5px;
   background: transparent;
   color: var(--chrome-text-secondary, #777777);
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1;
   cursor: pointer;
   display: inline-flex;

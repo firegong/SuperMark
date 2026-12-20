@@ -88,6 +88,10 @@ declare global {
     openGitCloneModal(): void;
     openReferencePane(filePath?: string): Promise<void>;
     toggleReferencePane(): void;
+    setUiFontSize(size: number): void;
+    setUiFontFamily(family: string): void;
+    setSidebarFontSize(size: number): void;
+    setSidebarFontFamily(family: string): void;
     setFocusModeScope(scope: 'line' | 'sentence' | 'paragraph'): void;
     toggleMarkdownPreview(preferredMode?: 'split' | 'preview'): void;
     setMarkdownPreviewMode(mode: 'editor' | 'preview' | 'split'): void;

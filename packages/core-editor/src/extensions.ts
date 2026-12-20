@@ -27,6 +27,7 @@ import { selectedLinesDecoration } from './styling/nodes/selection';
 import { invisiblesExtension } from './styling/nodes/invisible';
 import { paragraphIndentStyle, lineIndentStyle } from './styling/nodes/indent';
 import { gutterExtensions } from './styling/nodes/gutter';
+import { gitDiffGutterExtension } from './chrome/gitDiffGutter';
 import { IndentBehavior } from './config';
 import { bundledLanguages } from './languages';
 import { streamCodeLanguages, streamLanguage } from './codeLanguages';
@@ -117,6 +118,7 @@ export function extensions(options: { lineBreak?: string }) {
     // Line behaviors
     lineEndings.of(options.lineBreak !== undefined ? EditorState.lineSeparator.of(options.lineBreak) : []),
     gutters.of(window.config.showLineNumbers ? gutterExtensions : []),
+    gitDiffGutterExtension(),
     lineWrapping.of(window.config.lineWrapping ? EditorView.lineWrapping : []),
     indentBehaviorExtension(),
 

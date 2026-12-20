@@ -1,6 +1,13 @@
 import { createElement } from './utils';
 import { isSupportedDocumentPath } from '../common/documentKind';
 import { setStatusBarGitBranch } from './statusBar';
+import { openGitSettingsModal, type GitSettingsSection } from './gitSettingsModal';
+import { notifyGitStateChanged } from './gitDiffGutter';
+import {
+  applyConflictResolutions,
+  parseConflictBlocks,
+  type ConflictResolutionChoice,
+} from './gitConflict';
 
 interface InvokeFn {
   (cmd: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -47,10 +54,121 @@ export type GitCommandAction =
   | 'fetch'
   | 'stashPush'
   | 'branchManager'
+  | 'settings'
   | 'initRepo'
   | 'undoLastCommit';
 
 const GIT_PANE_CONTAINER_ATTR = 'data-markedit-git-panel-host';
+
+export interface SimplifiedGitStatus {
+  symbol: 'A' | 'M' | 'D' | '!';
+  cssClass: 'A' | 'M' | 'D' | 'C';
+  label: string;
+}
+
+/**
+ * Collapses raw Git porcelain status codes (M/A/U/?/R/T/C/D) into four simple,
+ * high-signal indicators so file rows stay clean and scannable in narrow sidebars:
+ * - `A`: Added / New (merges Added + Untracked + Copied)
+ * - `M`: Modified (merges Modified + Renamed + Typechange)
+ * - `D`: Deleted
+ * - `!`: Merge Conflict
+ */
+export function simplifyGitStatus(
+  change: GitChange,
+  mode: 'staged' | 'changes' | 'merge',
+): SimplifiedGitStatus {
+  if (mode === 'merge' || change.conflicted === true) {
+    return { symbol: '!', cssClass: 'C', label: 'Merge Conflict' };
+  }
+  if (mode === 'changes' && change.untracked) {
+    return { symbol: 'A', cssClass: 'A', label: 'New (Untracked)' };
+  }
+  const raw = (mode === 'staged' ? change.index_status : change.worktree_status).toUpperCase();
+  if (raw === 'A' || raw === '?' || raw === 'U') {
+    return { symbol: 'A', cssClass: 'A', label: raw === 'A' ? 'Added' : 'New (Untracked)' };
+  }
+  if (raw === 'D') {
+    return { symbol: 'D', cssClass: 'D', label: 'Deleted' };
+  }
+  if (raw === 'R') {
+    return { symbol: 'M', cssClass: 'M', label: 'Renamed' };
+  }
+  if (raw === 'C') {
+    return { symbol: 'A', cssClass: 'A', label: 'Copied' };
+  }
+  return { symbol: 'M', cssClass: 'M', label: 'Modified' };
+}
+
+let activeRowMenuCleanup: (() => void) | null = null;
+
+function closeGitRowMenu(): void {
+  activeRowMenuCleanup?.();
+  activeRowMenuCleanup = null;
+}
+
+function openGitRowMenu(
+  anchor: HTMLElement,
+  entries: Array<{ label: string; danger?: boolean; onSelect: () => void }>,
+): void {
+  closeGitRowMenu();
+  const menu = createElement('div', 'markedit-chrome-panel markedit-chrome-context-menu markedit-git-row-menu');
+  menu.setAttribute('role', 'menu');
+
+  const cleanup = () => {
+    document.removeEventListener('pointerdown', onOutside, true);
+    document.removeEventListener('keydown', onKeyDown, true);
+    menu.remove();
+    if (activeRowMenuCleanup === cleanup) {
+      activeRowMenuCleanup = null;
+    }
+  };
+
+  const onOutside = (event: Event) => {
+    if (event.target instanceof Node && (menu.contains(event.target) || anchor.contains(event.target))) {
+      return;
+    }
+    cleanup();
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cleanup();
+    }
+  };
+
+  for (const entry of entries) {
+    const btn = createElement(
+      'button',
+      `markedit-chrome-context-item markedit-git-row-menu-item${entry.danger === true ? ' is-danger' : ''}`,
+      menu,
+      entry.label,
+    ) as HTMLButtonElement;
+    btn.type = 'button';
+    btn.setAttribute('role', 'menuitem');
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      cleanup();
+      entry.onSelect();
+    });
+  }
+
+  document.body.appendChild(menu);
+  const rect = anchor.getBoundingClientRect();
+  const menuRect = menu.getBoundingClientRect();
+  const left = Math.max(8, Math.min(window.innerWidth - menuRect.width - 8, rect.right - menuRect.width));
+  const top = rect.bottom + menuRect.height + 8 <= window.innerHeight
+    ? rect.bottom + 4
+    : Math.max(8, rect.top - menuRect.height - 4);
+  menu.style.left = `${left}px`;
+  menu.style.top = `${top}px`;
+
+  document.addEventListener('pointerdown', onOutside, true);
+  document.addEventListener('keydown', onKeyDown, true);
+  activeRowMenuCleanup = cleanup;
+}
 
 function invoke(): InvokeFn | undefined {
   return (window as unknown as { __TAURI_INTERNALS__?: { invoke?: InvokeFn } }).__TAURI_INTERNALS__?.invoke;
@@ -296,6 +414,241 @@ function openDiffModal(options: DiffModalOptions): void {
   closeBtn.type = 'button';
   closeBtn.addEventListener('click', close);
 
+  document.body.appendChild(backdrop);
+}
+
+interface ConflictModalOptions {
+  folder: string;
+  path: string;
+  initialContent: string;
+  onResolved: () => Promise<void>;
+}
+
+function openConflictResolverModal(options: ConflictModalOptions): void {
+  const existing = document.querySelector('.markedit-git-conflict-backdrop');
+  if (existing !== null) {
+    existing.remove();
+  }
+
+  const blocks = parseConflictBlocks(options.initialContent);
+  const choices = new Map<number, ConflictResolutionChoice>();
+
+  const backdrop = createElement('div', 'markedit-chrome-modal-backdrop markedit-git-conflict-backdrop');
+  const dialog = createElement('div', 'markedit-chrome-panel markedit-git-conflict-modal', backdrop);
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', `Resolve Merge Conflicts: ${options.path}`);
+
+  const close = () => {
+    document.removeEventListener('keydown', onKeyDown, true);
+    backdrop.remove();
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+  };
+  document.addEventListener('keydown', onKeyDown, true);
+  backdrop.addEventListener('click', (event) => {
+    if (event.target === backdrop) {
+      close();
+    }
+  });
+
+  const header = createElement('div', 'markedit-git-diff-header', dialog);
+  const titleWrap = createElement('div', 'markedit-git-diff-titlewrap', header);
+  createElement('span', 'markedit-git-diff-title', titleWrap, `Resolve Conflicts: ${options.path}`);
+  const summaryBadge = createElement(
+    'span',
+    'markedit-git-diff-badge',
+    titleWrap,
+    blocks.length > 0 ? `0 / ${blocks.length} resolved` : 'No markers',
+  );
+
+  const controls = createElement('div', 'markedit-git-diff-controls', header);
+
+  const errorBanner = createElement('div', 'markedit-git-modal-error', dialog);
+  errorBanner.hidden = true;
+
+  const body = createElement('div', 'markedit-git-conflict-body', dialog);
+
+  const applyStrategyDirectly = async (strategy: ConflictResolutionChoice) => {
+    const inv = invoke();
+    if (inv === undefined) return;
+    errorBanner.hidden = true;
+    try {
+      await inv('git_resolve_conflict', {
+        folder: options.folder,
+        path: options.path,
+        strategy,
+        stage: true,
+      });
+      close();
+      await options.onResolved();
+    } catch (err) {
+      errorBanner.textContent = String(err);
+      errorBanner.hidden = false;
+    }
+  };
+
+  const saveAndStageBtn = createElement(
+    'button',
+    'markedit-chrome-button markedit-chrome-action-button',
+    controls,
+    'Save & Stage',
+  ) as HTMLButtonElement;
+  saveAndStageBtn.type = 'button';
+
+  const updateSummary = () => {
+    if (blocks.length === 0) {
+      summaryBadge.textContent = 'No conflict markers';
+      saveAndStageBtn.hidden = true;
+      return;
+    }
+    summaryBadge.textContent = `${choices.size} / ${blocks.length} resolved`;
+    saveAndStageBtn.disabled = choices.size < blocks.length;
+  };
+
+  const choiceButtonsByBlock = new Map<number, Map<ConflictResolutionChoice, HTMLButtonElement>>();
+
+  const selectChoice = (blockIdx: number, choice: ConflictResolutionChoice) => {
+    choices.set(blockIdx, choice);
+    const map = choiceButtonsByBlock.get(blockIdx);
+    if (map !== undefined) {
+      for (const [key, btn] of map.entries()) {
+        btn.classList.toggle('is-active', key === choice);
+        btn.setAttribute('aria-pressed', key === choice ? 'true' : 'false');
+      }
+    }
+    updateSummary();
+  };
+
+  if (blocks.length > 0) {
+    const allCurrentBtn = createElement('button', 'markedit-chrome-button', controls, 'All Current') as HTMLButtonElement;
+    allCurrentBtn.type = 'button';
+    allCurrentBtn.addEventListener('click', () => {
+      for (const b of blocks) selectChoice(b.index, 'ours');
+    });
+
+    const allIncomingBtn = createElement('button', 'markedit-chrome-button', controls, 'All Incoming') as HTMLButtonElement;
+    allIncomingBtn.type = 'button';
+    allIncomingBtn.addEventListener('click', () => {
+      for (const b of blocks) selectChoice(b.index, 'theirs');
+    });
+
+    const allBothBtn = createElement('button', 'markedit-chrome-button', controls, 'All Both') as HTMLButtonElement;
+    allBothBtn.type = 'button';
+    allBothBtn.addEventListener('click', () => {
+      for (const b of blocks) selectChoice(b.index, 'both');
+    });
+
+    for (const block of blocks) {
+      const card = createElement('div', 'markedit-git-conflict-card', body);
+      const cardHead = createElement('div', 'markedit-git-conflict-card-head', card);
+      createElement(
+        'span',
+        'markedit-git-conflict-card-title',
+        cardHead,
+        `Conflict #${block.index + 1} (lines ${block.startLine + 1}–${block.endLine + 1})`,
+      );
+
+      const cardBtns = createElement('div', 'markedit-git-conflict-card-btns', cardHead);
+      const btnMap = new Map<ConflictResolutionChoice, HTMLButtonElement>();
+      const defs: Array<{ key: ConflictResolutionChoice; label: string }> = [
+        { key: 'ours', label: 'Accept Current' },
+        { key: 'theirs', label: 'Accept Incoming' },
+        { key: 'both', label: 'Accept Both' },
+      ];
+      for (const def of defs) {
+        const btn = createElement('button', 'markedit-git-action markedit-git-conflict-choice', cardBtns, def.label) as HTMLButtonElement;
+        btn.type = 'button';
+        btn.dataset.choice = def.key;
+        btn.addEventListener('click', () => selectChoice(block.index, def.key));
+        btnMap.set(def.key, btn);
+      }
+      choiceButtonsByBlock.set(block.index, btnMap);
+
+      const sides = createElement('div', 'markedit-git-conflict-sides', card);
+
+      const oursPane = createElement('div', 'markedit-git-conflict-side is-ours', sides);
+      createElement('div', 'markedit-git-conflict-side-label', oursPane, `Current (${block.oursLabel})`);
+      createElement('pre', 'markedit-git-conflict-code', oursPane, block.ours.length > 0 ? block.ours : '(empty)');
+
+      const theirsPane = createElement('div', 'markedit-git-conflict-side is-theirs', sides);
+      createElement('div', 'markedit-git-conflict-side-label', theirsPane, `Incoming (${block.theirsLabel})`);
+      createElement('pre', 'markedit-git-conflict-code', theirsPane, block.theirs.length > 0 ? block.theirs : '(empty)');
+    }
+
+    saveAndStageBtn.addEventListener('click', () => {
+      void (async () => {
+        const inv = invoke();
+        if (inv === undefined) return;
+        if (choices.size < blocks.length) {
+          errorBanner.textContent = 'Select a resolution for every conflict block first.';
+          errorBanner.hidden = false;
+          return;
+        }
+        errorBanner.hidden = true;
+        try {
+          const resolvedContent = applyConflictResolutions(options.initialContent, choices);
+          await inv('git_resolve_conflict', {
+            folder: options.folder,
+            path: options.path,
+            strategy: 'manual',
+            content: resolvedContent,
+            stage: true,
+          });
+          close();
+          await options.onResolved();
+        } catch (err) {
+          errorBanner.textContent = String(err);
+          errorBanner.hidden = false;
+        }
+      })();
+    });
+  } else {
+    const fallbackBox = createElement('div', 'markedit-git-conflict-fallback', body);
+    createElement(
+      'div',
+      'markedit-git-clone-subtitle',
+      fallbackBox,
+      'No inline conflict markers were found (for example, a binary or delete/modify conflict). Choose which version to keep:',
+    );
+    const fallbackActions = createElement('div', 'markedit-git-settings-row-actions', fallbackBox);
+    const keepOursBtn = createElement('button', 'markedit-chrome-button', fallbackActions, 'Keep Current (Ours)') as HTMLButtonElement;
+    keepOursBtn.type = 'button';
+    keepOursBtn.addEventListener('click', () => {
+      void applyStrategyDirectly('ours');
+    });
+    const keepTheirsBtn = createElement('button', 'markedit-chrome-button', fallbackActions, 'Take Incoming (Theirs)') as HTMLButtonElement;
+    keepTheirsBtn.type = 'button';
+    keepTheirsBtn.addEventListener('click', () => {
+      void applyStrategyDirectly('theirs');
+    });
+  }
+
+  const fullPath = joinRepoPath(options.folder, options.path);
+  if (isSupportedDocumentPath(fullPath)) {
+    const openBtn = createElement('button', 'markedit-chrome-button', controls, 'Open in Editor') as HTMLButtonElement;
+    openBtn.type = 'button';
+    openBtn.addEventListener('click', () => {
+      void (async () => {
+        const inv = invoke();
+        if (inv === undefined) return;
+        await inv('open_document', { path: fullPath });
+        close();
+      })();
+    });
+  }
+
+  const closeBtn = createElement('button', 'markedit-chrome-button', controls, 'Close') as HTMLButtonElement;
+  closeBtn.type = 'button';
+  closeBtn.addEventListener('click', close);
+
+  updateSummary();
   document.body.appendChild(backdrop);
 }
 
@@ -572,6 +925,14 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
         await openBranchManagerModal(folder, st.branch, refreshAfter);
         return;
       }
+      case 'settings': {
+        openGitSettingsModal({
+          folder,
+          initialSection: 'identity',
+          onChanged: refreshAfter,
+        });
+        return;
+      }
       case 'undoLastCommit': {
         const ok = await confirmDialog(
           'Undo Last Commit',
@@ -617,7 +978,94 @@ export function renderGit(container: HTMLElement): void {
   pushBtn.type = 'button';
   pushBtn.title = 'Push to Remote';
 
-  const statusLine = createElement('div', 'markedit-git-statusline', root);
+  const settingsBtn = createElement('button', 'markedit-git-toolbar-btn markedit-git-settings-btn', headerActions, '⚙') as HTMLButtonElement;
+  settingsBtn.type = 'button';
+  settingsBtn.title = 'Git Settings (Author, Remotes & Access Tokens)';
+  settingsBtn.setAttribute('aria-label', 'Git Settings');
+
+  const progressBar = createElement('div', 'markedit-git-progress', root);
+  progressBar.hidden = true;
+  createElement('span', 'markedit-git-spinner', progressBar);
+  const progressText = createElement('span', 'markedit-git-progress-text', progressBar);
+
+  const tokenBadgeBtn = createElement('button', 'markedit-git-token-badge', root) as HTMLButtonElement;
+  tokenBadgeBtn.type = 'button';
+  tokenBadgeBtn.hidden = true;
+  tokenBadgeBtn.addEventListener('click', () => {
+    const folder = currentFolderPath();
+    if (folder === null) return;
+    openGitSettingsModal({
+      folder,
+      initialSection: 'tokens',
+      onChanged: refresh,
+    });
+  });
+
+  const statusWrap = createElement('div', 'markedit-git-statuswrap', root);
+  const statusLine = createElement('div', 'markedit-git-statusline', statusWrap);
+  const statusActionBtn = createElement('button', 'markedit-git-action markedit-git-status-action', statusWrap) as HTMLButtonElement;
+  statusActionBtn.type = 'button';
+  statusActionBtn.hidden = true;
+  let statusActionHandler: (() => void) | null = null;
+  statusActionBtn.addEventListener('click', () => {
+    statusActionHandler?.();
+  });
+
+  const setStatusMessage = (
+    text: string,
+    kind: 'normal' | 'success' | 'error' = 'normal',
+    quickAction?: { label: string; section: GitSettingsSection },
+  ) => {
+    statusLine.textContent = text;
+    statusLine.className = `markedit-git-statusline${kind !== 'normal' ? ` is-${kind}` : ''}`;
+    const folder = currentFolderPath();
+    if (quickAction !== undefined && folder !== null) {
+      statusActionBtn.textContent = quickAction.label;
+      statusActionBtn.hidden = false;
+      statusActionHandler = () => {
+        openGitSettingsModal({
+          folder,
+          initialSection: quickAction.section,
+          onChanged: refresh,
+        });
+      };
+    } else {
+      statusActionBtn.hidden = true;
+      statusActionHandler = null;
+    }
+  };
+
+  const inferQuickActionForError = (errorText: string): { label: string; section: GitSettingsSection } | undefined => {
+    const lower = errorText.toLowerCase();
+    if (
+      lower.includes('authentication')
+      || lower.includes('credential')
+      || lower.includes('401')
+      || lower.includes('403')
+      || lower.includes('personal access token')
+      || lower.includes('could not read username')
+      || lower.includes('permission denied')
+    ) {
+      return { label: 'Configure Token…', section: 'tokens' };
+    }
+    if (
+      lower.includes("no remote 'origin'")
+      || lower.includes('no configured push destination')
+      || lower.includes('does not appear to be a git repository')
+      || lower.includes('no tracking information')
+    ) {
+      return { label: 'Configure Remote…', section: 'remotes' };
+    }
+    if (
+      lower.includes('user.name')
+      || lower.includes('user.email')
+      || lower.includes('author identity')
+      || lower.includes('tell me who you are')
+    ) {
+      return { label: 'Set Author…', section: 'identity' };
+    }
+    return undefined;
+  };
 
   const emptyBox = createElement('div', 'markedit-git-empty-box', root);
   const emptyText = createElement('div', 'markedit-git-empty', emptyBox, 'Open a folder to use Source Control (Git).');
@@ -704,6 +1152,41 @@ export function renderGit(container: HTMLElement): void {
   let lastStatus: GitStatus | null = null;
   let lastStashes: GitStashEntry[] = [];
   let lastCommits: GitCommitEntry[] = [];
+  let inFlightOperation: string | null = null;
+
+  function setBusyState(label: string | null): void {
+    inFlightOperation = label;
+    const busy = label !== null;
+    progressBar.hidden = !busy;
+    progressText.textContent = label ?? '';
+    syncBtn.disabled = busy;
+    fetchBtn.disabled = busy;
+    pullBtn.disabled = busy;
+    pushBtn.disabled = busy;
+    commitBtn.disabled = busy;
+    commitPushBtn.disabled = busy;
+  }
+
+  async function openConflictHelper(path: string): Promise<void> {
+    const inv = invoke();
+    const folder = currentFolderPath();
+    if (inv === undefined || folder === null) return;
+    try {
+      const data = (await inv('git_conflict_read', { folder, path })) as { path: string; content: string } | undefined;
+      const content = typeof data?.content === 'string' ? data.content : '';
+      openConflictResolverModal({
+        folder,
+        path,
+        initialContent: content,
+        onResolved: async () => {
+          await refresh();
+          setStatusMessage(`Resolved and staged "${path}".`, 'success');
+        },
+      });
+    } catch (err) {
+      setStatusMessage(`Conflict read error: ${String(err)}`, 'error');
+    }
+  }
 
   async function showFileDiff(path: string, staged: boolean): Promise<void> {
     const inv = invoke();
@@ -729,11 +1212,14 @@ export function renderGit(container: HTMLElement): void {
     items: GitChange[],
     mode: 'staged' | 'changes' | 'merge',
   ): void {
+    closeGitRowMenu();
     list.innerHTML = '';
     const folder = currentFolderPath();
     for (const c of items) {
       const item = createElement('div', 'markedit-git-item', list);
+      const statusInfo = simplifyGitStatus(c, mode);
       item.title = c.path;
+      item.dataset.path = c.path;
 
       const labelWrap = createElement('div', 'markedit-git-item-labelwrap', item);
       createElement('span', 'markedit-git-item-name', labelWrap, fileName(c.path));
@@ -742,19 +1228,20 @@ export function renderGit(container: HTMLElement): void {
         createElement('span', 'markedit-git-item-dir', labelWrap, parentDir);
       }
 
-      const statusText = mode === 'merge'
-        ? 'C'
-        : mode === 'staged'
-          ? c.index_status
-          : (c.untracked ? 'U' : c.worktree_status);
-      const stBadge = createElement('span', `markedit-git-item-status markedit-git-status-${statusText}`, item, statusText);
-      stBadge.setAttribute('aria-label', `Status ${statusText}`);
-
       const actions = createElement('div', 'markedit-git-item-actions', item);
-      if (mode === 'staged') {
-        const unstageBtn = createElement('button', 'markedit-git-action', actions, '−') as HTMLButtonElement;
+      if (mode === 'merge') {
+        const resolveBtn = createElement('button', 'markedit-git-action markedit-git-resolve-btn', actions, 'Resolve') as HTMLButtonElement;
+        resolveBtn.type = 'button';
+        resolveBtn.title = 'Open Merge Conflict Resolver';
+        resolveBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          void openConflictHelper(c.path);
+        });
+      } else if (mode === 'staged') {
+        const unstageBtn = createElement('button', 'markedit-git-icon-action', actions, '−') as HTMLButtonElement;
         unstageBtn.type = 'button';
         unstageBtn.title = 'Unstage Changes';
+        unstageBtn.setAttribute('aria-label', `Unstage ${c.path}`);
         unstageBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           void runRepoAction(async (inv, repoFolder) => {
@@ -762,62 +1249,94 @@ export function renderGit(container: HTMLElement): void {
           });
         });
       } else {
-        const stageBtn = createElement('button', 'markedit-git-action', actions, '+') as HTMLButtonElement;
+        const stageBtn = createElement('button', 'markedit-git-icon-action', actions, '+') as HTMLButtonElement;
         stageBtn.type = 'button';
-        stageBtn.title = mode === 'merge' ? 'Mark Resolved (Stage)' : 'Stage Changes';
+        stageBtn.title = 'Stage Changes';
+        stageBtn.setAttribute('aria-label', `Stage ${c.path}`);
         stageBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           void runRepoAction(async (inv, repoFolder) => {
             await inv('git_stage', { folder: repoFolder, paths: [c.path] });
           });
         });
-
-        const discardBtn = createElement('button', 'markedit-git-action', actions, '↩') as HTMLButtonElement;
-        discardBtn.type = 'button';
-        discardBtn.title = 'Discard Changes';
-        discardBtn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          void (async () => {
-            const ok = await confirmDialog(
-              'Discard Changes',
-              `Discard ${c.untracked ? 'untracked file' : 'changes in'} "${c.path}"? This cannot be undone.`,
-              'Discard',
-            );
-            if (!ok) return;
-            await runRepoAction(async (inv, repoFolder) => {
-              await inv('git_discard', { folder: repoFolder, paths: [c.path] });
-            });
-          })();
-        });
       }
 
-      const diffBtn = createElement('button', 'markedit-git-action', actions, 'Diff') as HTMLButtonElement;
-      diffBtn.type = 'button';
-      diffBtn.title = 'View Diff';
-      diffBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        void showFileDiff(c.path, mode === 'staged');
+      const menuEntries: Array<{ label: string; danger?: boolean; onSelect: () => void }> = [];
+      if (mode === 'merge') {
+        menuEntries.push({
+          label: 'Mark Resolved (Stage)',
+          onSelect: () => {
+            void runRepoAction(async (inv, repoFolder) => {
+              await inv('git_stage', { folder: repoFolder, paths: [c.path] });
+            });
+          },
+        });
+      }
+      menuEntries.push({
+        label: 'View Diff',
+        onSelect: () => {
+          void showFileDiff(c.path, mode === 'staged');
+        },
       });
-
       if (folder !== null) {
         const fullPath = joinRepoPath(folder, c.path);
         if (isSupportedDocumentPath(fullPath)) {
-          const openBtn = createElement('button', 'markedit-git-action', actions, 'Open') as HTMLButtonElement;
-          openBtn.type = 'button';
-          openBtn.title = 'Open File in Editor';
-          openBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            void (async () => {
-              const inv = invoke();
-              if (inv === undefined) return;
-              await inv('open_document', { path: fullPath });
-            })();
+          menuEntries.push({
+            label: 'Open File',
+            onSelect: () => {
+              void (async () => {
+                const inv = invoke();
+                if (inv === undefined) return;
+                await inv('open_document', { path: fullPath });
+              })();
+            },
           });
         }
       }
+      if (mode !== 'staged') {
+        menuEntries.push({
+          label: 'Discard Changes',
+          danger: true,
+          onSelect: () => {
+            void (async () => {
+              const ok = await confirmDialog(
+                'Discard Changes',
+                `Discard ${c.untracked ? 'untracked file' : 'changes in'} "${c.path}"? This cannot be undone.`,
+                'Discard',
+              );
+              if (!ok) return;
+              await runRepoAction(async (inv, repoFolder) => {
+                await inv('git_discard', { folder: repoFolder, paths: [c.path] });
+              });
+            })();
+          },
+        });
+      }
+
+      const moreBtn = createElement('button', 'markedit-git-icon-action markedit-git-more-btn', actions, '⋯') as HTMLButtonElement;
+      moreBtn.type = 'button';
+      moreBtn.title = 'More Actions';
+      moreBtn.setAttribute('aria-label', `More actions for ${c.path}`);
+      moreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openGitRowMenu(moreBtn, menuEntries);
+      });
+
+      const stBadge = createElement(
+        'span',
+        `markedit-git-item-status markedit-git-status-${statusInfo.cssClass}`,
+        item,
+        statusInfo.symbol,
+      );
+      stBadge.title = statusInfo.label;
+      stBadge.setAttribute('aria-label', statusInfo.label);
 
       item.addEventListener('click', () => {
-        void showFileDiff(c.path, mode === 'staged');
+        if (mode === 'merge') {
+          void openConflictHelper(c.path);
+        } else {
+          void showFileDiff(c.path, mode === 'staged');
+        }
       });
     }
   }
@@ -918,18 +1437,26 @@ export function renderGit(container: HTMLElement): void {
   async function runRepoAction(
     op: (inv: InvokeFn, repoFolder: string) => Promise<void>,
     statusFeedback?: string,
+    busyLabel?: string,
   ): Promise<void> {
     const inv = invoke();
     const folder = currentFolderPath();
     if (inv === undefined || folder === null) return;
+    if (inFlightOperation !== null) return;
+    if (busyLabel !== undefined && busyLabel.length > 0) {
+      setBusyState(busyLabel);
+    }
     try {
       await op(inv, folder);
+      setBusyState(null);
       await refresh();
       if (statusFeedback !== undefined && statusFeedback.length > 0) {
-        statusLine.textContent = statusFeedback;
+        setStatusMessage(statusFeedback, 'success');
       }
     } catch (err) {
-      statusLine.textContent = `Error: ${String(err)}`;
+      setBusyState(null);
+      const errText = String(err);
+      setStatusMessage(`Error: ${errText}`, 'error', inferQuickActionForError(errText));
     }
   }
 
@@ -939,6 +1466,7 @@ export function renderGit(container: HTMLElement): void {
     if (inv === undefined || folder === null) {
       header.style.display = 'none';
       repoBody.style.display = 'none';
+      tokenBadgeBtn.hidden = true;
       emptyBox.style.display = '';
       emptyText.textContent = 'Open a folder to use Source Control (Git).';
       initRepoBtn.hidden = true;
@@ -952,6 +1480,7 @@ export function renderGit(container: HTMLElement): void {
       if (!isRepo) {
         header.style.display = 'none';
         repoBody.style.display = 'none';
+        tokenBadgeBtn.hidden = true;
         emptyBox.style.display = '';
         emptyText.textContent = 'The opened folder is not a Git repository.';
         initRepoBtn.hidden = false;
@@ -986,15 +1515,17 @@ export function renderGit(container: HTMLElement): void {
       );
 
       if (st.changes.length === 0) {
-        statusLine.textContent = st.upstream !== null && st.upstream.length > 0
-          ? `Tracking ${st.upstream} · Working tree clean`
-          : 'Working tree clean';
+        setStatusMessage(
+          st.upstream !== null && st.upstream.length > 0
+            ? `Tracking ${st.upstream} · Working tree clean`
+            : 'Working tree clean',
+        );
       } else {
         const parts: string[] = [];
         if (conflicted.length > 0) parts.push(`${conflicted.length} conflict`);
         if (staged.length > 0) parts.push(`${staged.length} staged`);
         if (unstaged.length > 0) parts.push(`${unstaged.length} unstaged`);
-        statusLine.textContent = parts.join(' · ');
+        setStatusMessage(parts.join(' · '));
       }
 
       mergeSection.style.display = conflicted.length > 0 ? '' : 'none';
@@ -1025,6 +1556,64 @@ export function renderGit(container: HTMLElement): void {
         lastCommits = [];
       }
       renderCommitsList();
+      notifyGitStateChanged();
+
+      // Show persistent token status badge (survives app restarts) for the repository's remote host.
+      try {
+        const [remotesRaw, tokensRaw] = await Promise.all([
+          inv('git_remotes', { folder }).catch(() => []),
+          inv('git_list_tokens').catch(() => []),
+        ]);
+        const remotesList = Array.isArray(remotesRaw)
+          ? (remotesRaw as Array<{ name?: string; host?: string | null }>)
+          : [];
+        const tokensList = Array.isArray(tokensRaw)
+          ? (tokensRaw as Array<{ host?: string; hasToken?: boolean; maskedPreview?: string | null }>)
+          : [];
+        const originHost = (
+          remotesList.find((r) => r.name === 'origin')?.host
+          ?? remotesList[0]?.host
+          ?? ''
+        ).toLowerCase();
+        const matchedToken = originHost.length > 0
+          ? tokensList.find((t) => t.hasToken === true && (t.host ?? '').toLowerCase() === originHost)
+          : tokensList.find((t) => t.hasToken === true);
+        if (matchedToken !== undefined) {
+          const preview = typeof matchedToken.maskedPreview === 'string' && matchedToken.maskedPreview.length > 0
+            ? ` · ${matchedToken.maskedPreview}`
+            : '';
+          tokenBadgeBtn.textContent = `✓ Token saved (${matchedToken.host ?? originHost}${preview})`;
+          tokenBadgeBtn.className = 'markedit-git-token-badge is-saved';
+          tokenBadgeBtn.title = 'Personal Access Token is saved. Click to manage or test push permission.';
+          tokenBadgeBtn.hidden = false;
+        } else if (originHost.length > 0) {
+          tokenBadgeBtn.textContent = `No saved token for ${originHost} — tap to set`;
+          tokenBadgeBtn.className = 'markedit-git-token-badge is-missing';
+          tokenBadgeBtn.title = 'Click to add a Personal Access Token for HTTPS Push/Pull.';
+          tokenBadgeBtn.hidden = false;
+        } else {
+          tokenBadgeBtn.hidden = true;
+        }
+      } catch {
+        tokenBadgeBtn.hidden = true;
+      }
+
+      const normalizedFolder = folder.replace(/\\/g, '/');
+      if (normalizedFolder.includes('/.Trash/') || normalizedFolder.endsWith('/.Trash')) {
+        setStatusMessage(
+          'This folder is in Trash (.Trash). Open your cloned repository inside GitRepos instead.',
+          'error',
+        );
+      } else if (
+        lastCommits.length === 0
+        && (st.upstream === null || st.upstream.length === 0)
+        && unstaged.length > 0
+        && unstaged.every((c) => c.untracked)
+      ) {
+        setStatusMessage(
+          `Empty local repository (0 commits, no remote) · ${unstaged.length} untracked. If you cloned this repo, open the folder in GitRepos or re-clone via Open from Git.`,
+        );
+      }
     } catch (err) {
       statusLine.textContent = `Error: ${String(err)}`;
     }
@@ -1062,15 +1651,22 @@ export function renderGit(container: HTMLElement): void {
     }
 
     try {
+      if (andPush) {
+        setBusyState('Committing and pushing to remote…');
+      }
       await inv('git_commit', { folder, message: msg, amend, all: stageAll });
       commitInput.value = '';
       amendCheck.checked = false;
       if (andPush) {
         await inv('git_push', { folder });
       }
+      setBusyState(null);
       await refresh();
+      setStatusMessage(andPush ? 'Committed and pushed to remote.' : 'Committed changes.', 'success');
     } catch (err) {
-      statusLine.textContent = `Commit failed: ${String(err)}`;
+      setBusyState(null);
+      const errText = String(err);
+      setStatusMessage(`Commit failed: ${errText}`, 'error', inferQuickActionForError(errText));
     }
   }
 
@@ -1086,28 +1682,38 @@ export function renderGit(container: HTMLElement): void {
     void openBranchManagerModal(folder, lastStatus?.branch ?? 'HEAD', refresh);
   });
 
+  settingsBtn.addEventListener('click', () => {
+    const folder = currentFolderPath();
+    if (folder === null) return;
+    openGitSettingsModal({
+      folder,
+      initialSection: 'identity',
+      onChanged: refresh,
+    });
+  });
+
   syncBtn.addEventListener('click', () => {
     void runRepoAction(async (inv, repoFolder) => {
       await inv('git_sync', { folder: repoFolder });
-    }, 'Synchronized with remote.');
+    }, 'Synchronized with remote.', 'Synchronizing with remote…');
   });
 
   fetchBtn.addEventListener('click', () => {
     void runRepoAction(async (inv, repoFolder) => {
       await inv('git_fetch', { folder: repoFolder });
-    }, 'Fetched remote updates.');
+    }, 'Fetched remote updates.', 'Fetching from remote…');
   });
 
   pullBtn.addEventListener('click', () => {
     void runRepoAction(async (inv, repoFolder) => {
       await inv('git_pull', { folder: repoFolder });
-    }, 'Pulled from remote.');
+    }, 'Pulled from remote.', 'Pulling from remote…');
   });
 
   pushBtn.addEventListener('click', () => {
     void runRepoAction(async (inv, repoFolder) => {
       await inv('git_push', { folder: repoFolder });
-    }, 'Pushed to remote.');
+    }, 'Pushed to remote.', 'Pushing to remote…');
   });
 
   stageAllBtn.addEventListener('click', () => {

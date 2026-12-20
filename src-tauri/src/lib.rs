@@ -1040,6 +1040,46 @@ pub fn build_bootstrap_script() -> String {
     } else {
         "false"
     };
+    let system_font_size = settings::system_display_font_size();
+    let effective_ui_font = if user_settings.ui_font_size >= 10.0 && user_settings.ui_font_size <= 28.0 {
+        user_settings.ui_font_size.round()
+    } else {
+        system_font_size
+    };
+    let ui_font_sm = (effective_ui_font * 0.92).round().max(10.0);
+    let ui_font_xs = (effective_ui_font * 0.85).round().max(10.0);
+    let ui_font_caption = (effective_ui_font * 0.78).round().max(9.0);
+    let system_ui_stack = "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif";
+    let custom_ui_family = user_settings.ui_font_family.trim();
+    let effective_ui_family = if custom_ui_family.is_empty() {
+        system_ui_stack.to_string()
+    } else {
+        format!("{custom_ui_family}, {system_ui_stack}")
+    };
+    let ui_family_json = serde_json::to_string(&effective_ui_family)
+        .unwrap_or_else(|_| "\"system-ui, sans-serif\"".to_string());
+    let sidebar_size_js = if user_settings.sidebar_font_size >= 10.0 && user_settings.sidebar_font_size <= 28.0 {
+        let s = user_settings.sidebar_font_size.round();
+        let cap = (s * 0.82).round().max(9.0);
+        format!(
+            "document.documentElement.style.setProperty('--chrome-sidebar-font-size', '{s}px'); document.documentElement.style.setProperty('--chrome-sidebar-font-caption', '{cap}px');"
+        )
+    } else {
+        String::new()
+    };
+    let custom_sidebar_family = user_settings.sidebar_font_family.trim();
+    let sidebar_family_js = if custom_sidebar_family.is_empty() {
+        String::new()
+    } else {
+        let resolved = if custom_sidebar_family == "system-ui" {
+            system_ui_stack.to_string()
+        } else {
+            format!("{custom_sidebar_family}, {system_ui_stack}")
+        };
+        let encoded = serde_json::to_string(&resolved)
+            .unwrap_or_else(|_| "\"system-ui, sans-serif\"".to_string());
+        format!("document.documentElement.style.setProperty('--chrome-sidebar-font-family', {encoded});")
+    };
 
     format!(
         r#"
@@ -1048,6 +1088,7 @@ pub fn build_bootstrap_script() -> String {
         window.config = Object.assign({{}}, window.config, (function() {{ try {{ return {config_json}; }} catch (_) {{ return {{}}; }} }})());
         if (typeof window.config !== 'object' || window.config === null) {{ window.config = {{}}; }}
         if (!window.config.host) {{ window.config.host = 'mainApp'; }}
+        window.__SUPERMARK_SYSTEM_FONT_SIZE__ = {system_font_size};
         // MarkEdit.runtimeInfo(); webkitVersion is read from the WebView (api/methods.ts).
         window.config.runtimeInfo = {runtime_info_json};
         window.MarkEdit = window.MarkEdit || {{
@@ -1058,6 +1099,13 @@ pub fn build_bootstrap_script() -> String {
         if (typeof document !== 'undefined' && document.documentElement) {{
             document.documentElement.dataset.appearance = {appearance_json};
             document.documentElement.dataset.reduceTransparency = "{reduce_trans_str}";
+            document.documentElement.style.setProperty('--chrome-ui-font-family', {ui_family_json});
+            document.documentElement.style.setProperty('--chrome-ui-font-size', '{effective_ui_font}px');
+            document.documentElement.style.setProperty('--chrome-ui-font-sm', '{ui_font_sm}px');
+            document.documentElement.style.setProperty('--chrome-ui-font-xs', '{ui_font_xs}px');
+            document.documentElement.style.setProperty('--chrome-ui-font-caption', '{ui_font_caption}px');
+            {sidebar_size_js}
+            {sidebar_family_js}
         }}
         // Always route the bridge through Tauri IPC: on Windows WebView2 there is no
         // native window.webkit, and on macOS WKWebView Tauri does not register a
@@ -1308,6 +1356,11 @@ async fn git_diff(folder: String, path: String, staged: bool) -> Result<String, 
 }
 
 #[tauri::command]
+async fn git_file_head_content(folder: Option<String>, path: String) -> git::GitFileHeadContent {
+    git::file_head_content(folder.as_deref(), &path)
+}
+
+#[tauri::command]
 async fn git_stage(folder: String, paths: Vec<String>) -> Result<(), String> {
     git::stage(&folder, &paths)
 }
@@ -1375,32 +1428,185 @@ async fn git_merge_branch(folder: String, branch: String) -> Result<String, Stri
     git::merge_branch(&folder, &branch)
 }
 
+const GIT_TOKEN_SECRET_PREFIX: &str = "supermark.git.token.";
+
+fn saved_git_token_for_folder(doc_mgr: &DocumentManager, folder: &str) -> Option<String> {
+    let remote_url = git::remote_url_for_current_branch(folder)?;
+    let host = git::extract_host_from_url(&remote_url)?;
+    doc_mgr
+        .secrets()
+        .get(&format!("{GIT_TOKEN_SECRET_PREFIX}{host}"))
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+}
+
 #[tauri::command]
-async fn git_fetch(folder: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || git::fetch(&folder))
+async fn git_fetch(folder: String, doc_mgr: State<'_, DocumentManager>) -> Result<String, String> {
+    let token = saved_git_token_for_folder(&doc_mgr, &folder);
+    tauri::async_runtime::spawn_blocking(move || git::fetch_with_token(&folder, token.as_deref()))
         .await
         .map_err(|e| format!("git fetch failed: {e}"))?
 }
 
 #[tauri::command]
-async fn git_pull(folder: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || git::pull(&folder))
+async fn git_pull(folder: String, doc_mgr: State<'_, DocumentManager>) -> Result<String, String> {
+    let token = saved_git_token_for_folder(&doc_mgr, &folder);
+    tauri::async_runtime::spawn_blocking(move || git::pull_with_token(&folder, token.as_deref()))
         .await
         .map_err(|e| format!("git pull failed: {e}"))?
 }
 
 #[tauri::command]
-async fn git_push(folder: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || git::push(&folder))
+async fn git_push(folder: String, doc_mgr: State<'_, DocumentManager>) -> Result<String, String> {
+    let token = saved_git_token_for_folder(&doc_mgr, &folder);
+    tauri::async_runtime::spawn_blocking(move || git::push_with_token(&folder, token.as_deref()))
         .await
         .map_err(|e| format!("git push failed: {e}"))?
 }
 
 #[tauri::command]
-async fn git_sync(folder: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || git::sync(&folder))
+async fn git_sync(folder: String, doc_mgr: State<'_, DocumentManager>) -> Result<String, String> {
+    let token = saved_git_token_for_folder(&doc_mgr, &folder);
+    tauri::async_runtime::spawn_blocking(move || git::sync_with_token(&folder, token.as_deref()))
         .await
         .map_err(|e| format!("git sync failed: {e}"))?
+}
+
+#[tauri::command]
+async fn git_get_config(folder: String) -> Result<git::GitAuthorConfig, String> {
+    git::get_config(&folder)
+}
+
+#[tauri::command]
+async fn git_set_config(
+    folder: String,
+    user_name: String,
+    user_email: String,
+    save_as_default: Option<bool>,
+) -> Result<git::GitAuthorConfig, String> {
+    git::set_config(&folder, &user_name, &user_email, save_as_default.unwrap_or(false))
+}
+
+#[tauri::command]
+async fn git_remotes(folder: String) -> Result<Vec<git::GitRemoteInfo>, String> {
+    git::remotes(&folder)
+}
+
+#[tauri::command]
+async fn git_set_remote(
+    folder: String,
+    name: String,
+    url: String,
+) -> Result<Vec<git::GitRemoteInfo>, String> {
+    git::set_remote(&folder, &name, &url)
+}
+
+#[tauri::command]
+async fn git_remove_remote(folder: String, name: String) -> Result<Vec<git::GitRemoteInfo>, String> {
+    git::remove_remote(&folder, &name)
+}
+
+#[tauri::command]
+async fn git_list_tokens(doc_mgr: State<'_, DocumentManager>) -> Result<Vec<git::GitTokenEntry>, String> {
+    let mut entries: Vec<git::GitTokenEntry> = doc_mgr
+        .secrets()
+        .keys()
+        .into_iter()
+        .filter_map(|key| {
+            let host = key.strip_prefix(GIT_TOKEN_SECRET_PREFIX)?.trim().to_string();
+            if host.is_empty() {
+                return None;
+            }
+            let raw = doc_mgr.secrets().get(&key)?;
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(git::GitTokenEntry {
+                    host,
+                    has_token: true,
+                    masked_preview: Some(git::masked_token_preview(trimmed)),
+                })
+            }
+        })
+        .collect();
+    entries.sort_by(|a, b| a.host.cmp(&b.host));
+    Ok(entries)
+}
+
+#[tauri::command]
+async fn git_set_token(
+    host: String,
+    token: String,
+    doc_mgr: State<'_, DocumentManager>,
+) -> Result<git::GitTokenEntry, String> {
+    let normalized = git::normalize_token_host(&host)?;
+    let key = format!("{GIT_TOKEN_SECRET_PREFIX}{normalized}");
+    let trimmed = token.trim();
+    if trimmed.is_empty() {
+        doc_mgr.secrets().delete(&key);
+        return Ok(git::GitTokenEntry {
+            host: normalized,
+            has_token: false,
+            masked_preview: None,
+        });
+    }
+    if !doc_mgr.secrets().set(&key, trimmed) {
+        return Err("Failed to store Personal Access Token in secure storage.".to_string());
+    }
+    Ok(git::GitTokenEntry {
+        host: normalized,
+        has_token: true,
+        masked_preview: Some(git::masked_token_preview(trimmed)),
+    })
+}
+
+#[tauri::command]
+async fn git_delete_token(
+    host: String,
+    doc_mgr: State<'_, DocumentManager>,
+) -> Result<bool, String> {
+    let normalized = git::normalize_token_host(&host)?;
+    let key = format!("{GIT_TOKEN_SECRET_PREFIX}{normalized}");
+    Ok(doc_mgr.secrets().delete(&key))
+}
+
+#[tauri::command]
+async fn git_verify_token(
+    host: String,
+    folder: Option<String>,
+    doc_mgr: State<'_, DocumentManager>,
+) -> Result<git::GitTokenVerifyResult, String> {
+    let normalized = git::normalize_token_host(&host)?;
+    let key = format!("{GIT_TOKEN_SECRET_PREFIX}{normalized}");
+    let token = doc_mgr.secrets().get(&key);
+    tauri::async_runtime::spawn_blocking(move || {
+        git::verify_token(&normalized, token.as_deref(), folder.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Token verification failed: {e}"))
+}
+
+#[tauri::command]
+async fn git_conflict_read(folder: String, path: String) -> Result<git::GitConflictFile, String> {
+    git::conflict_read(&folder, &path)
+}
+
+#[tauri::command]
+async fn git_resolve_conflict(
+    folder: String,
+    path: String,
+    strategy: String,
+    content: Option<String>,
+    stage: Option<bool>,
+) -> Result<String, String> {
+    git::resolve_conflict(
+        &folder,
+        &path,
+        &strategy,
+        content.as_deref(),
+        stage.unwrap_or(true),
+    )
 }
 
 #[tauri::command]
@@ -1444,18 +1650,40 @@ fn git_default_clone_dir() -> String {
 }
 
 #[tauri::command]
+fn clear_workspace_folder() {}
+
+#[tauri::command]
+fn git_list_cloned_repos() -> Vec<git::ClonedRepoSummary> {
+    git::list_cloned_repos()
+}
+
+#[tauri::command]
 async fn git_clone_repo(
     url: String,
     branch: Option<String>,
     token: Option<String>,
     destination_parent: Option<String>,
     provider: Option<String>,
+    doc_mgr: State<'_, DocumentManager>,
 ) -> Result<git::GitCloneResult, String> {
+    let resolved_token = token
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .or_else(|| {
+            let normalized = git::normalize_clone_url(&url, provider.as_deref()).ok()?;
+            doc_mgr
+                .secrets()
+                .get(&format!("{GIT_TOKEN_SECRET_PREFIX}{}", normalized.host))
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty())
+        });
     tauri::async_runtime::spawn_blocking(move || {
         git::clone_repo(
             &url,
             branch.as_deref(),
-            token.as_deref(),
+            resolved_token.as_deref(),
             destination_parent.as_deref(),
             provider.as_deref(),
         )
@@ -2671,6 +2899,7 @@ pub fn run() {
             slide_preview_state_changed,
             git_status,
             git_diff,
+            git_file_head_content,
             git_stage,
             git_stage_all,
             git_unstage,
@@ -2689,6 +2918,17 @@ pub fn run() {
             git_pull,
             git_push,
             git_sync,
+            git_get_config,
+            git_set_config,
+            git_remotes,
+            git_set_remote,
+            git_remove_remote,
+            git_list_tokens,
+            git_set_token,
+            git_delete_token,
+            git_verify_token,
+            git_conflict_read,
+            git_resolve_conflict,
             git_stash_list,
             git_stash_push,
             git_stash_apply,
@@ -2697,6 +2937,8 @@ pub fn run() {
             git_log,
             git_commit_diff,
             git_default_clone_dir,
+            clear_workspace_folder,
+            git_list_cloned_repos,
             git_clone_repo,
             git_is_repo,
             extensions_bootstrap,

@@ -158,9 +158,20 @@ export function previewThemePreset(themeKey: string): PreviewThemePreset | undef
   return Object.prototype.hasOwnProperty.call(previewThemePresets, themeKey) ? previewThemePresets[themeKey] : undefined;
 }
 
-/** The `--pv-*` custom properties for a preset. */
-export function previewPresetVariables(preset: PreviewThemePreset): Record<string, string> {
+/** The `--pv-*` custom properties for a preset, optionally scaled to `baseFontSize` (px). */
+export function previewPresetVariables(
+  preset: PreviewThemePreset,
+  baseFontSize?: number,
+): Record<string, string> {
   const { colors, fonts, sizes } = preset;
+  const hasBase = typeof baseFontSize === 'number' && Number.isFinite(baseFontSize) && baseFontSize > 0;
+  const bodySize = hasBase ? baseFontSize : sizes.body;
+  const scale = hasBase ? baseFontSize / Math.max(1, sizes.body) : 1;
+  const formatPx = (value: number): string => {
+    const rounded = Math.round(value * 10) / 10;
+    return `${Number.isInteger(rounded) ? rounded.toFixed(0) : rounded}px`;
+  };
+
   const variables: Record<string, string> = {
     '--pv-font-body': fonts.body,
     '--pv-font-code': fonts.code,
@@ -188,16 +199,16 @@ export function previewPresetVariables(preset: PreviewThemePreset): Record<strin
   };
   for (const level of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const) {
     variables[`--pv-${level}`] = colors[level];
-    variables[`--pv-size-${level}`] = `${sizes[level]}px`;
+    variables[`--pv-size-${level}`] = formatPx(sizes[level] * scale);
   }
-  variables['--pv-size-body'] = `${sizes.body}px`;
+  variables['--pv-size-body'] = formatPx(bodySize);
 
   const layout = preset.tableLayout;
   if (layout !== undefined) {
     variables['--pv-table-display'] = layout.width === 'content' ? 'block' : 'table';
     variables['--pv-table-width'] = layout.width === 'content' ? 'max-content' : '100%';
     // Not `inherit`: as a custom property value it makes the variable itself inherit.
-    variables['--pv-table-font-size'] = layout.fontSize !== undefined ? `${layout.fontSize}px` : '1em';
+    variables['--pv-table-font-size'] = layout.fontSize !== undefined ? formatPx(layout.fontSize * scale) : '1em';
     variables['--pv-table-cell-padding'] = layout.cellPadding;
     variables['--pv-table-numbers'] = layout.tabularNumbers === true ? 'tabular-nums' : 'normal';
   }
@@ -205,12 +216,16 @@ export function previewPresetVariables(preset: PreviewThemePreset): Record<strin
 }
 
 /** CSS for a preset, scoped to `scope` (the preview pane, or the sample in Settings). */
-export function buildPreviewPresetCss(preset: PreviewThemePreset | undefined, scope: string): string {
+export function buildPreviewPresetCss(
+  preset: PreviewThemePreset | undefined,
+  scope: string,
+  baseFontSize?: number,
+): string {
   if (preset === undefined) {
     return '';
   }
 
-  const declarations = Object.entries(previewPresetVariables(preset))
+  const declarations = Object.entries(previewPresetVariables(preset, baseFontSize))
     .map(([name, value]) => `${name}: ${value};`)
     .join(' ');
   const rules = [`${scope} { ${declarations} }`];
