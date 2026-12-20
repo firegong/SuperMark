@@ -186,7 +186,7 @@ function ensureInitialTabFromEditor(): void {
     editorState: editor?.state ?? null,
     historySnapshot: editor !== null ? snapshotHistoryCleanState() : null,
     lineBreak: defaultLineBreak(),
-    lastAccessedAt: Date.now(),
+    lastAccessedAt: nextAccessedAt(),
   };
   tabs.push(tab);
   activeTabId = tab.id;
@@ -352,7 +352,7 @@ export function switchTab(tabId: string): boolean {
 
   captureActiveTabSnapshot();
   activeTabId = target.id;
-  target.lastAccessedAt = Date.now();
+  target.lastAccessedAt = nextAccessedAt();
   void applyTabToEditor(target);
   renderDocumentTabs();
   syncTabsToHost();
@@ -411,7 +411,7 @@ export async function openDocumentInTab(payload: TabOpenPayload): Promise<Docume
     editorState: createTabEditorState(normalized, lineBreak),
     historySnapshot: null,
     lineBreak,
-    lastAccessedAt: Date.now(),
+    lastAccessedAt: nextAccessedAt(),
   };
 
   if (isCleanEmptyUntitled) {
@@ -458,7 +458,7 @@ function buildUntitledTab(options?: {
     editorState,
     historySnapshot: null,
     lineBreak,
-    lastAccessedAt: Date.now(),
+    lastAccessedAt: nextAccessedAt(),
   };
 }
 
@@ -551,7 +551,7 @@ export async function closeTab(tabId: string, options: { force?: boolean } = {})
   if (activeTabId === target.id) {
     const chosen = [...tabs].sort((a, b) => b.lastAccessedAt - a.lastAccessedAt)[0];
     activeTabId = chosen.id;
-    chosen.lastAccessedAt = Date.now();
+    chosen.lastAccessedAt = nextAccessedAt();
     await applyTabToEditor(chosen);
   }
 
@@ -619,6 +619,14 @@ export function togglePinTab(tabId: string): void {
   sortTabsWithPinnedFirst();
   renderDocumentTabs();
   syncTabsToHost();
+}
+
+let accessClock = 0;
+
+/** Strictly increasing access time so rapid switches cannot tie and MRU order stays deterministic. */
+function nextAccessedAt(): number {
+  accessClock = Math.max(Date.now(), accessClock + 1);
+  return accessClock;
 }
 
 export function cycleTabMru(direction: 1 | -1 = 1): boolean {
