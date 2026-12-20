@@ -318,6 +318,13 @@ impl SecretStorageManager {
         guard.contains_key(key)
     }
 
+    pub fn keys(&self) -> Vec<String> {
+        let guard = self.cache.lock().expect("SecretStorage lock");
+        let mut keys: Vec<String> = guard.keys().cloned().collect();
+        keys.sort();
+        keys
+    }
+
     pub fn get(&self, key: &str) -> Option<String> {
         let guard = self.cache.lock().expect("SecretStorage lock");
         guard.get(key).cloned()

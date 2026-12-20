@@ -16,7 +16,14 @@ import { createPromptModal } from './promptModal';
 import { showContextMenu } from './contextMenu';
 import { setupEditorContextMenu } from './editorContextMenu';
 import { createExtensionsModal, ExtensionsManagerTab } from './extensionsModal';
-import { createSettingsModal, SettingsTab } from './settingsModal';
+import {
+  applySidebarFontFamily,
+  applySidebarFontSize,
+  applyUiFontFamily,
+  applyUiFontSize,
+  createSettingsModal,
+  SettingsTab,
+} from './settingsModal';
 import { createVersionHistoryModal } from './versionHistoryModal';
 import { createTemplateModal } from './templateModal';
 import { createGraphModal } from './graphModal';
@@ -48,8 +55,11 @@ import {
   exportMarkdownPng,
   exportMarkdownJpg,
   exportMarkdownHtml,
+  captureViewportCenterLine,
+  scrollEditorToLine,
   MarkdownPreviewMode,
 } from './markdownPreview';
+import { attachOverlayScrollIndicator } from './scrollIndicator';
 import { isEditorLivePreview, setEditorLivePreview, setLivePreviewElements, type LivePreviewElements } from './liveEditorPreview';
 import { setThemeExtension, registerTheme } from './themeExtensions';
 import { setThemeModeInPair, toggleThemeInPair, type ThemePair } from './themePairs';
@@ -471,8 +481,12 @@ export function initChromeUI(): void {
       togglePreviewSyncScroll();
     },
     setEditorLivePreview(enabled) {
+      const centerLine = captureViewportCenterLine();
       setEditorLivePreview(enabled);
       document.body.classList.toggle('markedit-mode-hybrid', getMarkdownPreviewMode() === 'editor' && enabled);
+      if (getMarkdownPreviewMode() !== 'preview') {
+        scrollEditorToLine(centerLine, 'center', { select: false, focus: false });
+      }
       publishViewState();
     },
     setLivePreviewElements(elements) {
@@ -501,9 +515,13 @@ export function initChromeUI(): void {
       setCodeExecutionEnabled(enabled);
     },
     toggleEditorLivePreview() {
+      const centerLine = captureViewportCenterLine();
       const next = !isEditorLivePreview();
       setEditorLivePreview(next);
       document.body.classList.toggle('markedit-mode-hybrid', getMarkdownPreviewMode() === 'editor' && next);
+      if (getMarkdownPreviewMode() !== 'preview') {
+        scrollEditorToLine(centerLine, 'center', { select: false, focus: false });
+      }
       publishViewState();
     },
     copyPreviewHtml() {
@@ -527,6 +545,18 @@ export function initChromeUI(): void {
     setDiagramRendering(mode) {
       setDiagramRendering(mode);
       refreshMarkdownPreview();
+    },
+    setUiFontSize(size) {
+      applyUiFontSize(size);
+    },
+    setUiFontFamily(family) {
+      applyUiFontFamily(family);
+    },
+    setSidebarFontSize(size) {
+      applySidebarFontSize(size);
+    },
+    setSidebarFontFamily(family) {
+      applySidebarFontFamily(family);
     },
   };
 
@@ -572,6 +602,18 @@ export function initChromeUI(): void {
     document.documentElement.dataset.reduceTransparency = String(reduced);
     document.body.classList.toggle('markedit-reduce-transparency', reduced);
   }
+  const savedUiFontSize = savedSettings?.uiFontSize ?? savedSettings?.['window.uiFontSize'];
+  if (typeof savedUiFontSize === 'number' && Number.isFinite(savedUiFontSize)) {
+    applyUiFontSize(savedUiFontSize);
+  }
+  const savedUiFontFamily = savedSettings?.uiFontFamily ?? savedSettings?.['window.uiFontFamily'];
+  applyUiFontFamily(typeof savedUiFontFamily === 'string' ? savedUiFontFamily : '');
+  const savedSidebarFontSize = savedSettings?.sidebarFontSize ?? savedSettings?.['window.sidebarFontSize'];
+  if (typeof savedSidebarFontSize === 'number' && Number.isFinite(savedSidebarFontSize)) {
+    applySidebarFontSize(savedSidebarFontSize);
+  }
+  const savedSidebarFontFamily = savedSettings?.sidebarFontFamily ?? savedSettings?.['window.sidebarFontFamily'];
+  applySidebarFontFamily(typeof savedSidebarFontFamily === 'string' ? savedSidebarFontFamily : '');
   initPreviewThemeStyles(savedSettings?.previewThemeStyles ?? savedSettings?.['preview.themeStyles']);
   // Preview code blocks use the code languages extensions add to the editor.
   setUserCodeLanguages(userCodeLanguages);
@@ -599,6 +641,15 @@ export function initChromeUI(): void {
   markEdit.markDiagramFailed = markDiagramFailed;
   markEdit.setMarkdownRenderer = (id: string) => chromeUI.setMarkdownRenderer(id);
   markEdit.registerTheme = registerTheme;
+
+  const attachEditorScrollIndicator = () => {
+    const scroller = (window as unknown as { editor?: { scrollDOM?: HTMLElement } }).editor?.scrollDOM;
+    if (scroller !== undefined) {
+      attachOverlayScrollIndicator(scroller);
+    }
+  };
+  attachEditorScrollIndicator();
+  window.addEventListener('markedit-editor-reset', attachEditorScrollIndicator);
 
   // Re-initialising (tests, editor resets) must not stack listeners: a toggle shortcut handled
   // twice would cancel itself.

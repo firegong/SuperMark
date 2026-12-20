@@ -225,6 +225,11 @@ export function parseAndNormalizeGitRepoInput(
   };
 }
 
+function isTrashedPath(path: string): boolean {
+  const normalized = path.replace(/\\/g, '/');
+  return normalized.includes('/.Trash/') || normalized.endsWith('/.Trash');
+}
+
 function loadRecentGitRepos(): RecentGitRepo[] {
   try {
     const raw = localStorage.getItem(RECENT_GIT_REPOS_KEY);
@@ -236,6 +241,7 @@ function loadRecentGitRepos(): RecentGitRepo[] {
       && item !== null
       && typeof (item as RecentGitRepo).label === 'string'
       && typeof (item as RecentGitRepo).path === 'string'
+      && !isTrashedPath((item as RecentGitRepo).path)
     )).slice(0, MAX_RECENT_GIT_REPOS);
   } catch {
     return [];
@@ -244,12 +250,51 @@ function loadRecentGitRepos(): RecentGitRepo[] {
 
 function saveRecentGitRepo(entry: RecentGitRepo): void {
   try {
+    if (isTrashedPath(entry.path)) return;
     const existing = loadRecentGitRepos().filter(item => item.path !== entry.path);
     const next = [entry, ...existing].slice(0, MAX_RECENT_GIT_REPOS);
     localStorage.setItem(RECENT_GIT_REPOS_KEY, JSON.stringify(next));
   } catch {
     // ignore storage errors
   }
+}
+
+function unwrapSecretValue(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length === 0) {
+    return null;
+  }
+  if (raw.startsWith('{') && raw.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(raw) as { value?: unknown };
+      if (typeof parsed.value === 'string' && parsed.value.length > 0) {
+        return parsed.value;
+      }
+      if (parsed.value === null || parsed.value === undefined) {
+        return null;
+      }
+    } catch {
+      // treat as raw token
+    }
+  }
+  return raw;
+}
+
+async function hasSavedTokenForHost(host: string): Promise<boolean> {
+  const inv = invoke();
+  if (inv !== undefined) {
+    try {
+      const list = await inv('git_list_tokens');
+      if (Array.isArray(list)) {
+        const lower = host.toLowerCase();
+        if (list.some((item) => typeof item === 'object' && item !== null && (item as { host?: string }).host?.toLowerCase() === lower)) {
+          return true;
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+  return (await readSecretToken(host)) !== null;
 }
 
 async function readSecretToken(host: string): Promise<string | null> {
@@ -259,8 +304,8 @@ async function readSecretToken(host: string): Promise<string | null> {
       nativeModules?: { secretStorage?: { get?: (args: { key: string }) => Promise<unknown> } };
     }).nativeModules?.secretStorage;
     if (nativeSecret?.get !== undefined) {
-      const value = await nativeSecret.get({ key });
-      if (typeof value === 'string' && value.length > 0) {
+      const value = unwrapSecretValue(await nativeSecret.get({ key }));
+      if (value !== null) {
         return value;
       }
     }
@@ -276,12 +321,12 @@ async function readSecretToken(host: string): Promise<string | null> {
       };
     }).webkit?.messageHandlers?.bridge;
     if (bridge !== undefined) {
-      const value = await bridge.postMessage({
+      const value = unwrapSecretValue(await bridge.postMessage({
         moduleName: 'secretStorage',
         methodName: 'get',
         parameters: JSON.stringify({ key }),
-      });
-      if (typeof value === 'string' && value.length > 0) {
+      }));
+      if (value !== null) {
         return value;
       }
     }
@@ -292,6 +337,17 @@ async function readSecretToken(host: string): Promise<string | null> {
 }
 
 async function writeSecretToken(host: string, token: string): Promise<void> {
+  const inv = invoke();
+  if (inv !== undefined) {
+    try {
+      const res = await inv('git_set_token', { host, token });
+      if (res !== undefined) {
+        return;
+      }
+    } catch {
+      // fall through to legacy secretStorage bridge
+    }
+  }
   const key = `${SECRET_KEY_PREFIX}${host}`;
   try {
     const nativeSecret = (window as unknown as {
@@ -368,7 +424,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
     'markedit-git-clone-subtitle',
     dialog,
     isIPadHost()
-      ? 'Download a repository archive over HTTPS into your local SuperMark folder.'
+      ? 'Clone a Git repository over HTTPS into your local SuperMark folder (supports Commit, Pull, and Push).'
       : 'Clone a repository from GitHub, GitLab, Bitbucket, Codeberg, or any Git server.',
   );
 
@@ -411,6 +467,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
   const rememberRow = createElement('label', 'markedit-git-clone-checkbox-row', form);
   const rememberCheckbox = createElement('input', '', rememberRow) as HTMLInputElement;
   rememberCheckbox.type = 'checkbox';
+  rememberCheckbox.checked = true;
   const rememberText = createElement('span', '', rememberRow, 'Remember token in secure storage');
 
   const savedTokenHint = createElement('div', 'markedit-git-clone-hint', form);
@@ -458,7 +515,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
     'button',
     'markedit-chrome-button markedit-chrome-action-button',
     footer,
-    isIPadHost() ? 'Fetch & Open' : 'Clone & Open',
+    'Clone & Open',
   ) as HTMLButtonElement;
   submitBtn.type = 'submit';
 
@@ -499,8 +556,8 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
       return;
     }
     rememberText.textContent = `Remember token for ${host}`;
-    const saved = await readSecretToken(host);
-    if (saved !== null) {
+    const hasSaved = await hasSavedTokenForHost(host);
+    if (hasSaved) {
       savedHostWithToken = host;
       savedTokenHint.textContent = `Saved token found for ${host}. Leave blank to reuse it.`;
       savedTokenHint.hidden = false;
@@ -528,13 +585,29 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
     void refreshSavedTokenHint();
   });
 
-  // Recent repositories section
-  const recents = loadRecentGitRepos();
-  if (recents.length > 0) {
-    const recentWrap = createElement('div', 'markedit-git-clone-recents', dialog);
-    createElement('div', 'markedit-git-clone-recents-title', recentWrap, 'Recent Git Repositories');
-    for (const item of recents) {
-      const row = createElement('div', 'markedit-git-clone-recent-row', recentWrap);
+  // Recent & locally cloned repositories section
+  const recentWrap = createElement('div', 'markedit-git-clone-recents', dialog);
+  recentWrap.hidden = true;
+  createElement('div', 'markedit-git-clone-recents-title', recentWrap, 'Cloned & Recent Repositories');
+  const recentList = createElement('div', 'markedit-git-clone-recents-list', recentWrap);
+
+  const renderRecents = (items: RecentGitRepo[]) => {
+    recentList.innerHTML = '';
+    const unique: RecentGitRepo[] = [];
+    const seen = new Set<string>();
+    for (const item of items) {
+      if (isTrashedPath(item.path) || seen.has(item.path)) continue;
+      seen.add(item.path);
+      unique.push(item);
+      if (unique.length >= MAX_RECENT_GIT_REPOS) break;
+    }
+    if (unique.length === 0) {
+      recentWrap.hidden = true;
+      return;
+    }
+    recentWrap.hidden = false;
+    for (const item of unique) {
+      const row = createElement('div', 'markedit-git-clone-recent-row', recentList);
       const info = createElement('div', 'markedit-git-clone-recent-info', row);
       createElement('div', 'markedit-git-clone-recent-label', info, item.label);
       createElement('div', 'markedit-git-clone-recent-path', info, item.path);
@@ -546,7 +619,9 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
         void options.onCloned?.(item.path, null);
       });
     }
-  }
+  };
+
+  renderRecents(loadRecentGitRepos());
 
   const setBusy = (next: boolean, message = '') => {
     busy = next;
@@ -588,7 +663,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
     }
 
     void (async () => {
-      setBusy(true, isIPadHost() ? 'Fetching repository archive…' : 'Cloning repository…');
+      setBusy(true, 'Cloning repository…');
       try {
         const typedToken = tokenInput.value.trim();
         let effectiveToken: string | null = typedToken.length > 0 ? typedToken : null;
@@ -639,7 +714,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
     })();
   });
 
-  // Load default destination folder & token status asynchronously
+  // Load default destination folder, locally cloned repos & token status asynchronously
   void (async () => {
     const inv = invoke();
     if (inv !== undefined) {
@@ -651,6 +726,21 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
         }
       } catch {
         // leave empty
+      }
+      try {
+        const discovered = await inv('git_list_cloned_repos');
+        if (Array.isArray(discovered) && discovered.length > 0) {
+          const validDiscovered = discovered.filter((item): item is RecentGitRepo => (
+            typeof item === 'object'
+            && item !== null
+            && typeof (item as RecentGitRepo).label === 'string'
+            && typeof (item as RecentGitRepo).path === 'string'
+            && !isTrashedPath((item as RecentGitRepo).path)
+          ));
+          renderRecents([...validDiscovered, ...loadRecentGitRepos()]);
+        }
+      } catch {
+        // optional host command
       }
     }
     await refreshSavedTokenHint();

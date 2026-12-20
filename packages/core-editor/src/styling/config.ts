@@ -88,6 +88,8 @@ export function setFontFace(fontFace: WebFontFace) {
 }
 
 export function setFontSize(fontSize: number) {
+  (window.config as { fontSize?: number }).fontSize = fontSize;
+
   if (styleSheets.fontSize === undefined) {
     const h = (level: number): string => {
       const cls = `.cm-md-heading${level}`;
@@ -113,6 +115,8 @@ export function setFontSize(fontSize: number) {
     const headingLevel = parseInt(match === null ? '0' : match[0]);
     style.fontSize = `${calculateFontSize(fontSize, headingLevel)}px`;
   });
+
+  window.dispatchEvent(new Event('editor-font-size-changed'));
 }
 
 export function setShowLineNumbers(enabled: boolean) {
@@ -236,6 +240,12 @@ function isDarkBackgroundHex(color: string): boolean {
 
 function setEditorColors(colors: EditorColors) {
   document.documentElement.dataset.themeMode = isDarkBackgroundHex(colors.background) ? 'dark' : 'light';
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--supermark-theme-accent', colors.accent);
+  rootStyle.setProperty('--supermark-theme-bg', colors.background);
+  rootStyle.setProperty('--supermark-theme-text', colors.text);
+  rootStyle.setProperty('--supermark-theme-muted', colors.comment);
+
   if (styleSheets.accentColor === undefined) {
     styleSheets.accentColor = createStyleSheet('.cm-md-header:not(.cm-md-quote) {}');
   }

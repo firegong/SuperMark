@@ -98,4 +98,23 @@ describe('Preview theme presets', () => {
     applyPreviewThemeStyles();
     expect(document.getElementById('markedit-preview-theme-preset')?.textContent).toContain('--pv-h1: #74c0fc;');
   });
+
+  test('preview body and heading sizes scale dynamically with configured editor fontSize', () => {
+    const preset = previewThemePreset('supermark-light') ?? previewThemePresets['supermark-light'];
+    const scaled = previewPresetVariables(preset, 20);
+    expect(scaled['--pv-size-body']).toBe('20px');
+    expect(scaled['--pv-size-h1']).toBe('40px');
+    expect(scaled['--pv-size-h2']).toBe('30px');
+    expect(scaled['--pv-size-h3']).toBe('25px');
+
+    const config: { theme?: string; themeExtension?: string; fontSize?: number } = {
+      theme: 'supermark-light',
+      themeExtension: '',
+      fontSize: 22,
+    };
+    (window as unknown as { config: typeof config }).config = config;
+    applyPreviewThemeStyles();
+    expect(document.getElementById('markedit-preview-theme-preset')?.textContent).toContain('--pv-size-body: 22px;');
+    expect(document.getElementById('markedit-preview-theme-preset')?.textContent).toContain('--pv-size-h1: 44px;');
+  });
 });

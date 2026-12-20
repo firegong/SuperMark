@@ -260,6 +260,18 @@ pub struct UserSettings {
     /// blurred layers loses ClearType and looks rough.
     #[serde(rename = "window.reduceTransparency")]
     pub reduce_transparency: bool,
+    /// Custom UI chrome font size in px (`0.0` = follow OS system display font size).
+    #[serde(rename = "window.uiFontSize", default)]
+    pub ui_font_size: f64,
+    /// Custom UI chrome font family (`""` = OS system UI font).
+    #[serde(rename = "window.uiFontFamily", default)]
+    pub ui_font_family: String,
+    /// Custom Folder Tree / Sidebar font size in px (`0.0` = follow UI font size).
+    #[serde(rename = "window.sidebarFontSize", default)]
+    pub sidebar_font_size: f64,
+    /// Custom Folder Tree / Sidebar font family (`""` = follow UI font family).
+    #[serde(rename = "window.sidebarFontFamily", default)]
+    pub sidebar_font_family: String,
 
     #[serde(rename = "keyboard.keybindings")]
     #[serde(default)]
@@ -318,7 +330,26 @@ pub struct UserSettings {
 ///    to the SuperMark pair.
 /// 5: Non-SuperMark built-in themes are retired in favor of theme extensions; migrate any
 ///    previously selected retired built-in theme pair to SuperMark.
-pub const SETTINGS_REVISION: u32 = 5;
+/// 6: Default font size matches the system display root font size (16.0px on desktop); migrate
+///    untouched legacy 15.0px default once.
+pub const SETTINGS_REVISION: u32 = 6;
+
+/// Default editor font size matching the system display baseline (fallback 16.0px).
+pub const DEFAULT_FONT_SIZE: f64 = 16.0;
+
+/// Resolves the OS display/system UI body font size in CSS px/pt.
+/// On macOS this reads AppKit's system font size (which reflects Display/Accessibility settings);
+/// on other desktop platforms it defaults to 16.0px (standard 1rem browser baseline).
+pub fn system_display_font_size() -> f64 {
+    #[cfg(target_os = "macos")]
+    {
+        let pt = objc2_app_kit::NSFont::systemFontSize();
+        if pt.is_finite() && pt > 0.0 {
+            return pt.clamp(11.0, 32.0);
+        }
+    }
+    DEFAULT_FONT_SIZE
+}
 
 /// Default editor font, bundled with the editor.
 pub const DEFAULT_FONT_FAMILY: &str = "D2Coding";
@@ -368,6 +399,9 @@ fn migrate_settings(settings: &mut UserSettings, stored: &serde_json::Map<String
             settings.dark_theme = "supermark-dark".to_string();
         }
     }
+    if revision < 6 && (settings.font_size - 15.0).abs() < f64::EPSILON {
+        settings.font_size = system_display_font_size();
+    }
     settings.settings_revision = SETTINGS_REVISION;
 }
 
@@ -376,7 +410,7 @@ impl Default for UserSettings {
         Self {
             // Bundled with the editor (dist/fonts): Hangul is exactly two columns wide.
             font_family: DEFAULT_FONT_FAMILY.to_string(),
-            font_size: 15.0,
+            font_size: system_display_font_size(),
             light_theme: "supermark-light".to_string(),
             dark_theme: "supermark-dark".to_string(),
             theme_extension: String::new(),
@@ -412,6 +446,10 @@ impl Default for UserSettings {
             check_for_updates: true,
             skipped_update_version: String::new(),
             reduce_transparency: true,
+            ui_font_size: 0.0,
+            ui_font_family: String::new(),
+            sidebar_font_size: 0.0,
+            sidebar_font_family: String::new(),
             keybindings: "{}".to_string(),
             markdown_renderer: "extended".to_string(),
             diagram_server: "https://kroki.io".to_string(),
@@ -563,6 +601,10 @@ impl UserSettings {
                 "reduceTransparency".to_string(),
                 json!(self.reduce_transparency),
             );
+            obj.insert("uiFontSize".to_string(), json!(self.ui_font_size));
+            obj.insert("uiFontFamily".to_string(), json!(self.ui_font_family));
+            obj.insert("sidebarFontSize".to_string(), json!(self.sidebar_font_size));
+            obj.insert("sidebarFontFamily".to_string(), json!(self.sidebar_font_family));
             obj.insert(
                 "markdownRenderer".to_string(),
                 json!(self.markdown_renderer),
@@ -649,6 +691,10 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         "general.checkForUpdates" | "checkForUpdates" => Some("general.checkForUpdates"),
         "general.skippedUpdateVersion" | "skippedUpdateVersion" => Some("general.skippedUpdateVersion"),
         "window.reduceTransparency" | "reduceTransparency" => Some("window.reduceTransparency"),
+        "window.uiFontSize" | "uiFontSize" => Some("window.uiFontSize"),
+        "window.uiFontFamily" | "uiFontFamily" => Some("window.uiFontFamily"),
+        "window.sidebarFontSize" | "sidebarFontSize" => Some("window.sidebarFontSize"),
+        "window.sidebarFontFamily" | "sidebarFontFamily" => Some("window.sidebarFontFamily"),
         "editor.autosave" | "autosave" => Some("editor.autosave"),
         "editor.autoArrows" | "autoArrows" => Some("editor.autoArrows"),
         "editor.arrowReplacements" | "arrowReplacements" => Some("editor.arrowReplacements"),
@@ -904,6 +950,12 @@ impl SettingsManager {
         } else {
             "false"
         };
+        let ui_font_size = settings.ui_font_size;
+        let ui_font_family_json = serde_json::to_string(&settings.ui_font_family)
+            .unwrap_or_else(|_| "\"\"".to_string());
+        let sidebar_font_size = settings.sidebar_font_size;
+        let sidebar_font_family_json = serde_json::to_string(&settings.sidebar_font_family)
+            .unwrap_or_else(|_| "\"\"".to_string());
 
         format!(
             r#"(function() {{
@@ -920,6 +972,10 @@ impl SettingsManager {
     document.documentElement.dataset.appearance = {appearance_json};
     document.documentElement.dataset.reduceTransparency = "{reduce_trans_str}";
   }}
+  window.chromeUI?.setUiFontSize?.({ui_font_size});
+  window.chromeUI?.setUiFontFamily?.({ui_font_family_json});
+  window.chromeUI?.setSidebarFontSize?.({sidebar_font_size});
+  window.chromeUI?.setSidebarFontFamily?.({sidebar_font_family_json});
   const c = window.webModules?.config;
   if (c) {{
     c.setTheme?.({theme_arg});
@@ -1159,10 +1215,13 @@ mod tests {
 
         // Turned off again by the user: saved with the current revision, so it stays off.
         let chosen = mgr
-            .update_user_settings(&json!({ "reduceTransparency": false }))
+            .update_user_settings(&json!({ "reduceTransparency": false, "uiFontSize": 18.0 }))
             .expect("turn transparency back on");
         assert!(!chosen.reduce_transparency);
+        assert_eq!(chosen.ui_font_size, 18.0);
         assert!(!mgr.load_user_settings().reduce_transparency);
+        assert_eq!(mgr.load_user_settings().ui_font_size, 18.0);
+        assert!(mgr.build_live_sync_js(&chosen).contains("setUiFontSize?.(18)"));
     }
 
     #[test]
