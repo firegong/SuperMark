@@ -395,15 +395,18 @@ function registerDefaultTabs(): void {
           void openFromGitServer();
         },
       });
+      const isIPad = (window as unknown as { __SUPERMARK_IPAD__?: boolean }).__SUPERMARK_IPAD__ === true;
       if (currentFolderTree !== null) {
-        actions.push({
-          id: 'daily-note',
-          title: 'Daily Notes Calendar (Ctrl+Alt+D for Today)',
-          iconSvg: ICONS.calendar,
-          onClick: () => {
-            window.chromeUI?.openDailyCalendarModal();
-          },
-        });
+        if (!isIPad) {
+          actions.push({
+            id: 'daily-note',
+            title: 'Daily Notes Calendar (Ctrl+Alt+D for Today)',
+            iconSvg: ICONS.calendar,
+            onClick: () => {
+              window.chromeUI?.openDailyCalendarModal();
+            },
+          });
+        }
         actions.push({
           id: 'new-file',
           title: 'New File',
@@ -412,21 +415,23 @@ function registerDefaultTabs(): void {
             void createNewFile();
           },
         });
-        actions.push({
-          id: 'collapse-all',
-          title: 'Collapse All',
-          iconSvg: ICONS.collapseAll,
-          onClick: () => {
-            expandedPaths.clear();
-            if (currentFolderPath !== null) {
-              expandedPaths.add(currentFolderPath);
-            }
-            if (sidebarContentEl !== null && currentFolderTree !== null) {
-              const pane = getOrCreatePane('files');
-              renderFolderTree(currentFolderTree, pane);
-            }
-          },
-        });
+        if (!isIPad) {
+          actions.push({
+            id: 'collapse-all',
+            title: 'Collapse All',
+            iconSvg: ICONS.collapseAll,
+            onClick: () => {
+              expandedPaths.clear();
+              if (currentFolderPath !== null) {
+                expandedPaths.add(currentFolderPath);
+              }
+              if (sidebarContentEl !== null && currentFolderTree !== null) {
+                const pane = getOrCreatePane('files');
+                renderFolderTree(currentFolderTree, pane);
+              }
+            },
+          });
+        }
         actions.push({
           id: 'refresh-folder',
           title: 'Refresh Explorer',
@@ -721,6 +726,7 @@ function updateHeaderActions(tabDef: SidebarTabDefinition): void {
   for (const action of actions) {
     const btn = document.createElement('button');
     btn.className = 'markedit-sidebar-icon-btn';
+    btn.dataset.actionId = action.id;
     btn.title = action.title;
     btn.setAttribute('aria-label', action.title);
     btn.innerHTML = action.iconSvg;

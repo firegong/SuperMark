@@ -132,6 +132,7 @@ fn handle_core_module(
 ) -> Result<(Value, Option<String>), String> {
     match method {
         "notifyWindowDidLoad" => {
+            doc_mgr.mark_window_loaded(window_label);
             // macOS double-click: if the OS handed over a document before this
             // window loaded, open it into this session now so its content is
             // returned to the frontend instead of an empty document.
@@ -141,6 +142,7 @@ fn handle_core_module(
                     Ok::<(), String>(())
                 });
             }
+            let pending_folder = doc_mgr.take_one_pending_open_folder();
             let (initial_text, pending_restore, path, encoding, line_endings) =
                 doc_mgr.with_session(window_label, |s| {
                     (
@@ -153,8 +155,9 @@ fn handle_core_module(
                 });
             let extensions = doc_mgr.extensions().extension_bootstrap();
             crate::diagnostics::log(&format!(
-                "window {window_label} loaded: document {:?} ({} chars), {} extension script(s), {} style(s)",
+                "window {window_label} loaded: document {:?}, folder {:?} ({} chars), {} extension script(s), {} style(s)",
                 path,
+                pending_folder,
                 initial_text.chars().count(),
                 extensions.scripts.len(),
                 extensions.styles.len()
@@ -168,6 +171,7 @@ fn handle_core_module(
                     "restoreText": pending_restore,
                     "extensions": extensions,
                     "filePath": path.map(|p| p.to_string_lossy().into_owned()),
+                    "folderPath": pending_folder.map(|p| p.to_string_lossy().into_owned()),
                     "encoding": encoding,
                     "lineEndings": line_endings,
                 }),

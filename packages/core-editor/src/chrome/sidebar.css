@@ -7,8 +7,9 @@
 .markedit-sidebar-container {
   display: flex;
   flex-direction: row;
-  height: 100vh;
-  width: 100vw;
+  height: 100%;
+  width: 100%;
+  max-width: 100%;
   overflow: hidden;
   background: var(--chrome-bg-solid, #f3f3f3);
   font-family: var(--chrome-ui-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif);

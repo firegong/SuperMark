@@ -60,6 +60,8 @@ export interface HostDocument {
   extensions?: ExtensionBootstrap;
   /** Absolute path of the document on disk, if it has been saved. */
   filePath?: string | null;
+  /** Absolute path of a folder passed via OS context menu / CLI to open in the sidebar. */
+  folderPath?: string | null;
   encoding?: string;
   lineEndings?: string;
 }
@@ -199,6 +201,11 @@ export async function loadHostDocument(reply: unknown): Promise<void> {
   }
 
   await restoreSessionTabs();
+
+  if (typeof document.folderPath === 'string' && document.folderPath.length > 0) {
+    const openFolderHook = (window as unknown as { __markeditOpenFolder?: (path: string) => void }).__markeditOpenFolder;
+    openFolderHook?.(document.folderPath);
+  }
 
   try {
     notifyAppReady();

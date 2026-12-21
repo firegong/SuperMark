@@ -7,7 +7,7 @@ use crate::extensions::ExtensionManager;
 use chardetng::EncodingDetector;
 use encoding_rs::{Encoding, UTF_16BE, UTF_16LE, UTF_8};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -67,6 +67,12 @@ pub const SUPPORTED_BASENAMES: &[&str] = &[
     ".gitignore", ".gitattributes", ".editorconfig", ".env",
     ".bashrc", ".zshrc", ".bash_profile", ".profile",
 ];
+
+/// True when `path` is a normal directory (not a `.textbundle` document package) that should be
+/// opened in SuperMark's Explorer sidebar rather than loaded as a single file.
+pub fn is_openable_folder_path(path: &Path) -> bool {
+    path.is_dir() && !is_textbundle_path(path)
+}
 
 /// True when `path` is a Markdown, TextBundle/TextPack, plain-text, or source-code file that
 /// SuperMark can safely load as a document.
@@ -507,6 +513,8 @@ pub struct DocumentManager {
     /// Files handed over by macOS via `RunEvent::Opened` before the main window
     /// (see `setup`); they are opened into it instead of creating a second window.
     pending_opens: Mutex<Vec<PathBuf>>,
+    pending_open_folders: Mutex<Vec<PathBuf>>,
+    loaded_windows: Mutex<HashSet<String>>,
     user_menu_items: Mutex<Vec<crate::bridge::generated::MenuItem>>,
     app_data_dir: PathBuf,
     versions: VersionManager,
@@ -553,6 +561,8 @@ impl DocumentManager {
             extensions,
             secrets,
             pending_opens: Mutex::new(Vec::new()),
+            pending_open_folders: Mutex::new(Vec::new()),
+            loaded_windows: Mutex::new(HashSet::new()),
         }
     }
 
@@ -685,6 +695,49 @@ impl DocumentManager {
                     Some(guard.remove(0))
                 }
             })
+    }
+
+    /// Queues a folder handed over from Finder, Explorer, or CLI before the window frontend is
+    /// mounted so `notifyWindowDidLoad` opens it in the sidebar once ready.
+    pub fn push_pending_open_folder(&self, path: PathBuf) {
+        if let Ok(mut guard) = self.pending_open_folders.lock() {
+            if !guard.contains(&path) {
+                guard.push(path);
+            }
+        }
+    }
+
+    /// Takes a single pending folder open (if any) without draining the queue.
+    pub fn take_one_pending_open_folder(&self) -> Option<PathBuf> {
+        self.pending_open_folders
+            .lock()
+            .ok()
+            .and_then(|mut guard| {
+                if guard.is_empty() {
+                    None
+                } else {
+                    Some(guard.remove(0))
+                }
+            })
+    }
+
+    pub fn mark_window_loaded(&self, label: &str) {
+        if let Ok(mut guard) = self.loaded_windows.lock() {
+            guard.insert(label.to_string());
+        }
+    }
+
+    pub fn unmark_window_loaded(&self, label: &str) {
+        if let Ok(mut guard) = self.loaded_windows.lock() {
+            guard.remove(label);
+        }
+    }
+
+    pub fn is_window_loaded(&self, label: &str) -> bool {
+        self.loaded_windows
+            .lock()
+            .map(|guard| guard.contains(label))
+            .unwrap_or(false)
     }
 
     pub fn push_recent(&self, path: PathBuf) {
@@ -1265,5 +1318,32 @@ mod tests {
         assert_eq!(restored.0[0].pinned, true);
         assert_eq!(restored.0[1].path.as_deref(), Some(f2.as_path()));
         assert_eq!(restored.1.as_deref(), Some("t2"));
+    }
+
+    #[test]
+    fn classifies_openable_folders_and_queues_pending_folder_opens() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let regular_dir = tmp.path().join("notes");
+        let bundle_dir = tmp.path().join("doc.textbundle");
+        let file_path = tmp.path().join("readme.md");
+        fs::create_dir_all(&regular_dir).unwrap();
+        fs::create_dir_all(&bundle_dir).unwrap();
+        fs::write(&file_path, "# Hi").unwrap();
+
+        assert!(is_openable_folder_path(&regular_dir));
+        assert!(!is_openable_folder_path(&bundle_dir));
+        assert!(!is_openable_folder_path(&file_path));
+
+        let mgr = DocumentManager::with_data_dir(tmp.path().to_path_buf());
+        assert!(!mgr.is_window_loaded("main"));
+        mgr.mark_window_loaded("main");
+        assert!(mgr.is_window_loaded("main"));
+        mgr.unmark_window_loaded("main");
+        assert!(!mgr.is_window_loaded("main"));
+
+        mgr.push_pending_open_folder(regular_dir.clone());
+        mgr.push_pending_open_folder(regular_dir.clone());
+        assert_eq!(mgr.take_one_pending_open_folder(), Some(regular_dir));
+        assert_eq!(mgr.take_one_pending_open_folder(), None);
     }
 }

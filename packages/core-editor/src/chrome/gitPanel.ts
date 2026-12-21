@@ -1,5 +1,8 @@
 import { createElement } from './utils';
 import { isSupportedDocumentPath } from '../common/documentKind';
+import { getDocumentPath } from '../common/documentPath';
+import { getEditorText, resetEditor } from '../core';
+import { isContentDirty, markContentClean } from '../modules/history';
 import { setStatusBarGitBranch } from './statusBar';
 import { openGitSettingsModal, type GitSettingsSection } from './gitSettingsModal';
 import { notifyGitStateChanged } from './gitDiffGutter';
@@ -486,6 +489,7 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
         strategy,
         stage: true,
       });
+      await reloadOpenDocumentIfInsideRepo(inv, options.folder);
       close();
       await options.onResolved();
     } catch (err) {
@@ -601,6 +605,7 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
             content: resolvedContent,
             stage: true,
           });
+          await reloadOpenDocumentIfInsideRepo(inv, options.folder);
           close();
           await options.onResolved();
         } catch (err) {
@@ -757,6 +762,7 @@ async function openBranchManagerModal(
           void (async () => {
             try {
               await inv('git_checkout', { folder, branch: branchName });
+              await reloadOpenDocumentIfInsideRepo(inv, folder);
               close();
               await onChanged();
             } catch (err) {
@@ -772,6 +778,7 @@ async function openBranchManagerModal(
           void (async () => {
             try {
               await inv('git_merge_branch', { folder, branch: branchName });
+              await reloadOpenDocumentIfInsideRepo(inv, folder);
               close();
               await onChanged();
             } catch (err) {
@@ -838,6 +845,71 @@ function getMountedGitPanelRefresh(): (() => Promise<void>) | undefined {
   return (host as unknown as { __refreshGit?: () => Promise<void> }).__refreshGit;
 }
 
+function isPathInsideFolder(filePath: string, folder: string): boolean {
+  const normFile = filePath.replace(/\\/g, '/').toLowerCase();
+  const normFolder = folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return normFolder.length > 0 && (normFile === normFolder || normFile.startsWith(`${normFolder}/`));
+}
+
+/**
+ * Flushes unsaved editor edits to disk if the currently open file lives inside `folder`.
+ * Prevents "nothing to commit, working tree clean" when committing right after editing
+ * (especially on iPadOS where touch editing relies on auto-save).
+ */
+async function flushDirtyDocumentForGit(inv: InvokeFn, folder: string): Promise<boolean> {
+  const docPath = getDocumentPath();
+  if (docPath === null || docPath.length === 0 || !isPathInsideFolder(docPath, folder)) {
+    return false;
+  }
+  if (!isContentDirty()) {
+    return false;
+  }
+  try {
+    const text = getEditorText();
+    await inv('save_document_content', { text, saveAs: false, silent: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Reloads the currently open document from disk if it belongs to `folder` and its on-disk content
+ * differs from the editor buffer. Called after Git operations that modify the working tree
+ * (discard, pull, sync, checkout, merge, stash, conflict resolution) so the editor never shows
+ * stale text or accidentally overwrites updated files on the next auto-save.
+ */
+async function reloadOpenDocumentIfInsideRepo(inv: InvokeFn, folder: string): Promise<boolean> {
+  const docPath = getDocumentPath();
+  if (docPath === null || docPath.length === 0 || !isPathInsideFolder(docPath, folder)) {
+    return false;
+  }
+  try {
+    const raw = await inv('read_tab_file', { path: docPath });
+    if (typeof raw !== 'object' || raw === null) {
+      return false;
+    }
+    const reply = raw as { text?: unknown };
+    if (typeof reply.text !== 'string') {
+      return false;
+    }
+    let currentText: string;
+    try {
+      currentText = getEditorText();
+    } catch {
+      return false;
+    }
+    if (reply.text !== currentText) {
+      await resetEditor(reply.text, undefined, false);
+      markContentClean();
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /** Dispatch a VS Code-style Git command from the Command Palette or shortcuts. */
 export async function executeGitCommand(action: GitCommandAction): Promise<void> {
   const inv = invoke();
@@ -880,6 +952,7 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
 
     switch (action) {
       case 'stageAll':
+        await flushDirtyDocumentForGit(inv, folder);
         await inv('git_stage_all', { folder });
         break;
       case 'unstageAll':
@@ -888,6 +961,7 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
       case 'commit': {
         const msg = await promptDialog('Git Commit', 'Commit message');
         if (msg === undefined || msg.trim().length === 0) return;
+        await flushDirtyDocumentForGit(inv, folder);
         const st = (await inv('git_status', { folder })) as GitStatus;
         const hasStaged = st.changes.some((c) => c.index_status !== '.' && c.index_status !== '?' && c.conflicted !== true);
         let stageAll = false;
@@ -899,14 +973,19 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
           );
           if (!stageAll) return;
         }
-        await inv('git_commit', { folder, message: msg.trim(), amend: false, all: stageAll });
+        if (stageAll) {
+          await inv('git_stage_all', { folder });
+        }
+        await inv('git_commit', { folder, message: msg.trim(), amend: false, all: false });
         break;
       }
       case 'sync':
         await inv('git_sync', { folder });
+        await reloadOpenDocumentIfInsideRepo(inv, folder);
         break;
       case 'pull':
         await inv('git_pull', { folder });
+        await reloadOpenDocumentIfInsideRepo(inv, folder);
         break;
       case 'push':
         await inv('git_push', { folder });
@@ -917,7 +996,9 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
       case 'stashPush': {
         const msg = await promptDialog('Stash Changes (optional message)', 'Stash description');
         if (msg === undefined) return;
+        await flushDirtyDocumentForGit(inv, folder);
         await inv('git_stash_push', { folder, message: msg.trim().length > 0 ? msg.trim() : null });
+        await reloadOpenDocumentIfInsideRepo(inv, folder);
         break;
       }
       case 'branchManager': {
@@ -1307,6 +1388,7 @@ export function renderGit(container: HTMLElement): void {
               if (!ok) return;
               await runRepoAction(async (inv, repoFolder) => {
                 await inv('git_discard', { folder: repoFolder, paths: [c.path] });
+                await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
               });
             })();
           },
@@ -1366,6 +1448,7 @@ export function renderGit(container: HTMLElement): void {
         e.stopPropagation();
         void runRepoAction(async (inv, repoFolder) => {
           await inv('git_stash_pop', { folder: repoFolder, reference: entry.reference });
+          await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
         });
       });
 
@@ -1376,6 +1459,7 @@ export function renderGit(container: HTMLElement): void {
         e.stopPropagation();
         void runRepoAction(async (inv, repoFolder) => {
           await inv('git_stash_apply', { folder: repoFolder, reference: entry.reference });
+          await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
         });
       });
 
@@ -1492,6 +1576,10 @@ export function renderGit(container: HTMLElement): void {
       emptyBox.style.display = 'none';
       header.style.display = '';
       repoBody.style.display = '';
+
+      if ((window as unknown as { __SUPERMARK_IPAD__?: boolean }).__SUPERMARK_IPAD__ === true) {
+        await flushDirtyDocumentForGit(inv, folder);
+      }
 
       const st = (await inv('git_status', { folder })) as GitStatus;
       lastStatus = st;
@@ -1626,6 +1714,15 @@ export function renderGit(container: HTMLElement): void {
     if (inv === undefined || folder === null || msg.length === 0) return;
 
     const amend = amendCheck.checked;
+    const flushed = await flushDirtyDocumentForGit(inv, folder);
+    if (flushed) {
+      try {
+        lastStatus = (await inv('git_status', { folder })) as GitStatus;
+      } catch {
+        // Keep previous lastStatus if status refresh fails.
+      }
+    }
+
     const conflictedCount = lastStatus?.changes.filter((c) => c.conflicted === true).length ?? 0;
     if (conflictedCount > 0) {
       await notifyInfo('Merge Conflicts Pending', 'Resolve and stage all Merge Changes before committing.');
@@ -1654,7 +1751,10 @@ export function renderGit(container: HTMLElement): void {
       if (andPush) {
         setBusyState('Committing and pushing to remote…');
       }
-      await inv('git_commit', { folder, message: msg, amend, all: stageAll });
+      if (stageAll) {
+        await inv('git_stage_all', { folder });
+      }
+      await inv('git_commit', { folder, message: msg, amend, all: false });
       commitInput.value = '';
       amendCheck.checked = false;
       if (andPush) {
@@ -1695,6 +1795,7 @@ export function renderGit(container: HTMLElement): void {
   syncBtn.addEventListener('click', () => {
     void runRepoAction(async (inv, repoFolder) => {
       await inv('git_sync', { folder: repoFolder });
+      await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
     }, 'Synchronized with remote.', 'Synchronizing with remote…');
   });
 
@@ -1707,6 +1808,7 @@ export function renderGit(container: HTMLElement): void {
   pullBtn.addEventListener('click', () => {
     void runRepoAction(async (inv, repoFolder) => {
       await inv('git_pull', { folder: repoFolder });
+      await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
     }, 'Pulled from remote.', 'Pulling from remote…');
   });
 
@@ -1718,6 +1820,7 @@ export function renderGit(container: HTMLElement): void {
 
   stageAllBtn.addEventListener('click', () => {
     void runRepoAction(async (inv, repoFolder) => {
+      await flushDirtyDocumentForGit(inv, repoFolder);
       await inv('git_stage_all', { folder: repoFolder });
     });
   });
@@ -1738,6 +1841,7 @@ export function renderGit(container: HTMLElement): void {
       if (!ok) return;
       await runRepoAction(async (inv, repoFolder) => {
         await inv('git_discard_all', { folder: repoFolder });
+        await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
       });
     })();
   });
@@ -1781,7 +1885,9 @@ export function renderGit(container: HTMLElement): void {
       const msg = await promptDialog('Stash Changes (optional message)', 'Stash description');
       if (msg === undefined) return;
       await runRepoAction(async (inv, repoFolder) => {
+        await flushDirtyDocumentForGit(inv, repoFolder);
         await inv('git_stash_push', { folder: repoFolder, message: msg.trim().length > 0 ? msg.trim() : null });
+        await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
       }, 'Saved changes to stash.');
     })();
   });
@@ -1790,6 +1896,32 @@ export function renderGit(container: HTMLElement): void {
     commitsExpanded = !commitsExpanded;
     renderCommitsList();
   });
+
+  // Auto-refresh the mounted Git panel when a document inside the workspace is saved
+  // (e.g. via iPad auto-save on idle/background or Cmd+S).
+  let saveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  const onDocumentSaved = () => {
+    if (!container.isConnected) {
+      window.removeEventListener('markedit-document-saved', onDocumentSaved);
+      if (saveRefreshTimer !== null) {
+        clearTimeout(saveRefreshTimer);
+        saveRefreshTimer = null;
+      }
+      return;
+    }
+    if (saveRefreshTimer !== null) {
+      clearTimeout(saveRefreshTimer);
+    }
+    saveRefreshTimer = setTimeout(() => {
+      saveRefreshTimer = null;
+      if (container.isConnected) {
+        void refresh();
+      } else {
+        window.removeEventListener('markedit-document-saved', onDocumentSaved);
+      }
+    }, 350);
+  };
+  window.addEventListener('markedit-document-saved', onDocumentSaved);
 
   // Initial load
   void refresh();
