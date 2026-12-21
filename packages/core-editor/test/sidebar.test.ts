@@ -266,4 +266,31 @@ describe('VS Code Style Sidebar & Layout', () => {
     chrome.setMarkdownPreviewMode('editor');
     expect(chrome.getMarkdownPreviewMode()).toBe('editor');
   });
+
+  test('omits daily-note and collapse-all icons in Explorer header on iPad', async () => {
+    const win = window as unknown as { __SUPERMARK_IPAD__?: boolean };
+    win.__SUPERMARK_IPAD__ = true;
+    try {
+      const sampleTree: FolderNode = {
+        name: 'Vault',
+        path: '/Vault',
+        is_dir: true,
+        children: [{ name: 'note.md', path: '/Vault/note.md', is_dir: false, children: [] }],
+      };
+      mockInvoke.mockImplementation(async (cmd) => (cmd === 'list_folder_tree' ? sampleTree : []));
+
+      await openFolder('/Vault');
+      setActiveTab('files', true);
+
+      const actionIds = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('.markedit-sidebar-actions .markedit-sidebar-icon-btn'),
+      ).map(btn => btn.dataset.actionId);
+
+      expect(actionIds).not.toContain('daily-note');
+      expect(actionIds).not.toContain('collapse-all');
+      expect(actionIds).toEqual(['open-folder', 'open-git-repo', 'new-file', 'refresh-folder', 'close-sidebar']);
+    } finally {
+      delete win.__SUPERMARK_IPAD__;
+    }
+  });
 });

@@ -5,6 +5,9 @@ import { initSidebar, openFolder } from '../src/chrome/sidebar';
 import { initStatusBar, setStatusBarGitBranch } from '../src/chrome/statusBar';
 import { executeGitCommand, renderGit, simplifyGitStatus } from '../src/chrome/gitPanel';
 import { applyConflictResolutions, parseConflictBlocks } from '../src/chrome/gitConflict';
+import { setDocumentPath } from '../src/common/documentPath';
+import { getEditorText } from '../src/core';
+import { markContentClean, restoreHistoryCleanState } from '../src/modules/history';
 
 async function flushUi(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 30));
@@ -587,5 +590,107 @@ describe('Git Source Control Panel & Status Bar', () => {
     await flushUi();
     expect(mockInvoke).toHaveBeenCalledWith('open_document', { path: '/Repo/notes/a.md' });
     expect(document.querySelector('.markedit-git-row-menu')).toBeNull();
+  });
+
+  test('flushes dirty editor before commit, stages all when confirmed, and reloads open buffer after discard/pull', async () => {
+    const callOrder: string[] = [];
+    setDocumentPath('/Repo/notes/a.md');
+    editor.setUp('# Original');
+    markContentClean();
+
+    // Simulate user editing the open file in the editor (dirty buffer).
+    window.editor.dispatch({
+      changes: { from: 0, to: window.editor.state.doc.length, insert: '# Edited in app' },
+    });
+    restoreHistoryCleanState({ savedUndoDepth: 0, explicitlyMoved: false });
+
+    statusPayload = {
+      branch: 'main',
+      upstream: 'origin/main',
+      ahead: 0,
+      behind: 0,
+      changes: [
+        { path: 'notes/a.md', index_status: '.', worktree_status: 'M', untracked: false, conflicted: false },
+      ],
+      is_repo: true,
+    };
+
+    let diskContent = '# Original';
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      callOrder.push(cmd);
+      if (cmd === 'git_is_repo') return true;
+      if (cmd === 'git_status') return statusPayload;
+      if (cmd === 'git_stash_list') return [];
+      if (cmd === 'git_log') return [];
+      if (cmd === 'git_remotes') return [];
+      if (cmd === 'git_list_tokens') return [];
+      if (cmd === 'save_document_content') {
+        diskContent = String(args?.text ?? '');
+        markContentClean();
+        return true;
+      }
+      if (cmd === 'git_discard_all' || cmd === 'git_pull') {
+        diskContent = cmd === 'git_pull' ? '# Pulled from remote' : '# Restored HEAD';
+        return 'ok';
+      }
+      if (cmd === 'read_tab_file') {
+        return { text: diskContent, filePath: '/Repo/notes/a.md', encoding: 'UTF-8', lineEndings: '\n' };
+      }
+      return 'ok';
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderGit(container);
+    await flushUi();
+
+    // 1. Commit with only unstaged changes -> confirm "Stage All & Commit" -> flush save, stage_all, commit(all: false)
+    const textarea = container.querySelector<HTMLTextAreaElement>('.markedit-git-commitmsg');
+    const commitBtn = container.querySelector<HTMLButtonElement>('.markedit-git-commitbtn');
+    if (textarea !== null) {
+      textarea.value = 'save and commit';
+    }
+    commitBtn?.click();
+    await flushUi();
+
+    const confirmBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.markedit-chrome-modal button'))
+      .find((b) => b.textContent === 'Stage All & Commit');
+    expect(confirmBtn).not.toBeUndefined();
+    confirmBtn?.click();
+    await flushUi();
+
+    expect(diskContent).toBe('# Edited in app');
+    const saveIdx = callOrder.indexOf('save_document_content');
+    const stageIdx = callOrder.indexOf('git_stage_all');
+    const commitIdx = callOrder.indexOf('git_commit');
+    expect(saveIdx).toBeGreaterThanOrEqual(0);
+    expect(stageIdx).toBeGreaterThan(saveIdx);
+    expect(commitIdx).toBeGreaterThan(stageIdx);
+    expect(mockInvoke).toHaveBeenCalledWith('git_commit', {
+      folder: '/Repo',
+      message: 'save and commit',
+      amend: false,
+      all: false,
+    });
+
+    // 2. Pull updates disk -> editor reloads automatically via read_tab_file
+    const pullBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => b.textContent === '↓ Pull');
+    pullBtn?.click();
+    await flushUi();
+    expect(getEditorText()).toBe('# Pulled from remote');
+
+    // 3. Discard All restores HEAD -> confirm -> editor reloads automatically
+    const discardAllBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => b.textContent === '↩ All');
+    discardAllBtn?.click();
+    await flushUi();
+    const confirmDiscard = Array.from(document.querySelectorAll<HTMLButtonElement>('.markedit-chrome-modal button'))
+      .find((b) => b.textContent === 'Discard All');
+    confirmDiscard?.click();
+    await flushUi();
+    expect(getEditorText()).toBe('# Restored HEAD');
+
+    setDocumentPath(null);
   });
 });

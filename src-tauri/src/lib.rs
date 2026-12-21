@@ -14,6 +14,7 @@ pub mod menu;
 pub mod links;
 pub mod pandoc;
 pub mod pdf;
+pub mod platform_integration;
 pub mod settings;
 pub mod search;
 pub mod templates;
@@ -2624,7 +2625,7 @@ pub fn run() {
             let _ = main_window.set_focus();
             let _ = doc_mgr.extensions().ensure_directories();
 
-            // Check CLI arguments for initial file paths (e.g. double-click in Windows Explorer)
+            // Check CLI arguments for initial file or folder paths (e.g. Finder / Explorer right-click)
             let cli_paths: Vec<PathBuf> = std::env::args()
                 .skip(1)
                 .filter(|arg| !arg.starts_with('-'))
@@ -2632,13 +2633,22 @@ pub fn run() {
                 .filter(|p| p.exists())
                 .collect();
 
+            let (cli_folders, cli_files): (Vec<PathBuf>, Vec<PathBuf>) = cli_paths
+                .into_iter()
+                .partition(|p| crate::document::is_openable_folder_path(p));
+
             diagnostics::log(&format!(
-                "startup: args {:?}, files to open {:?}",
+                "startup: args {:?}, folders {:?}, files {:?}",
                 std::env::args().skip(1).collect::<Vec<_>>(),
-                cli_paths
+                cli_folders,
+                cli_files
             ));
 
-            if let Some(first_path) = cli_paths.first() {
+            for folder in &cli_folders {
+                doc_mgr.push_pending_open_folder(folder.clone());
+            }
+
+            if let Some(first_path) = cli_files.first() {
                 let (title, load_error) = doc_mgr.with_session("main", |s| {
                     let error = s.load_from_path(first_path).err();
                     (s.display_title(), error)
@@ -2651,10 +2661,13 @@ pub fn run() {
                 if let Some(main_win) = app.get_webview_window("main") {
                     let _ = main_win.set_title(&title);
                 }
-                for extra_path in cli_paths.iter().skip(1) {
+                for extra_path in cli_files.iter().skip(1) {
                     let _ = create_editor_window(app_handle, Some(extra_path.clone()));
                 }
                 // Unsaved work from a crash goes into windows of its own.
+                recover_unsaved_work(app_handle, false);
+            } else if !cli_folders.is_empty() {
+                // Opened a folder directly from Finder / Explorer: keep the window focused on the folder.
                 recover_unsaved_work(app_handle, false);
             } else if SettingsManager::new().load_user_settings().startup_behavior == "lastSession" {
                 // Reopen the previous windows, including unsaved changes kept as backups.
@@ -2664,6 +2677,9 @@ pub fn run() {
                 recover_unsaved_work(app_handle, true);
             }
             persist_last_session(app_handle, None);
+
+            // Register Finder Quick Action (macOS) / Explorer folder context menu (Windows).
+            std::thread::spawn(platform_integration::ensure_folder_context_menu_registered);
 
             // Look for a new release a little after startup (release builds; Settings → General).
             if !cfg!(debug_assertions) && SettingsManager::new().load_user_settings().check_for_updates {
@@ -2811,6 +2827,9 @@ pub fn run() {
                 }
             }
             if let WindowEvent::Destroyed = event {
+                window
+                    .state::<DocumentManager>()
+                    .unmark_window_loaded(window.label());
                 if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
                     drag_drop::revoke_for_window(&webview);
                 }

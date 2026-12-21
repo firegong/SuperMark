@@ -1905,6 +1905,42 @@ pub fn open_in_shell(target: &str) {
     }
 }
 
+/// Opens a folder in SuperMark's Explorer sidebar (identical to File -> Open Folder).
+/// If no window has finished mounting its frontend yet, queues the folder for `notifyWindowDidLoad`.
+pub fn open_folder_path<R: Runtime>(
+    app: &AppHandle<R>,
+    path: PathBuf,
+    preferred_label: Option<&str>,
+) {
+    if !path.is_dir() {
+        return;
+    }
+
+    let doc_mgr = app.state::<DocumentManager>();
+    let target = preferred_label
+        .and_then(|label| app.get_webview_window(label))
+        .or_else(|| focused_webview(app))
+        .or_else(|| app.get_webview_window("main"));
+
+    if let Some(webview) = target {
+        let label = webview.label().to_string();
+        if doc_mgr.is_window_loaded(&label) {
+            let path_json = serde_json::to_string(&path.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| "null".to_string());
+            let _ = webview.unminimize();
+            let _ = webview.set_focus();
+            let _ = webview.eval(&format!("window.__markeditOpenFolder?.({path_json});"));
+            crate::diagnostics::log(&format!(
+                "opened folder {} in window {label}",
+                path.display()
+            ));
+            return;
+        }
+    }
+
+    doc_mgr.push_pending_open_folder(path);
+}
+
 pub fn open_document_path<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
     open_document_path_from(app, path, None);
 }
@@ -1916,6 +1952,11 @@ pub fn open_document_path_from<R: Runtime>(
     path: PathBuf,
     preferred_label: Option<&str>,
 ) {
+    if crate::document::is_openable_folder_path(&path) {
+        open_folder_path(app, path, preferred_label);
+        return;
+    }
+
     // Already open: bring that window forward instead of opening the file twice.
     let doc_mgr = app.state::<DocumentManager>();
     if let Some(window) = doc_mgr

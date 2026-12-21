@@ -2225,7 +2225,7 @@ body > .markedit-mode-split #editor {
   left: 0;
   top: 0;
   bottom: 0;
-  height: 100vh;
+  height: 100%;
 }
 
 body.markedit-mode-preview #editor {
@@ -2253,7 +2253,7 @@ body > .markedit-markdown-preview-pane {
   top: 0;
   right: 0;
   bottom: 0;
-  height: 100vh;
+  height: 100%;
   z-index: 50;
 }
 
@@ -2264,7 +2264,7 @@ body > .markedit-markdown-preview-pane {
 
 body > .markedit-mode-preview .markedit-markdown-preview-pane {
   left: 0;
-  width: 100vw;
+  width: 100%;
 }
 
 /* PDF export: the preview normally scrolls inside a fixed-height pane, so the host would capture
@@ -3231,6 +3231,89 @@ li.markedit-preview-task-item > p {
   background: var(--chrome-active);
   font-size: 0.85em;
   font-weight: 600;
+}
+
+.cm-live-supermark-block.markedit-preview-body {
+  position: relative;
+  flex: none;
+  padding: 0;
+  overflow: visible;
+  background: transparent;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: 1.55;
+  white-space: normal;
+  cursor: text;
+}
+
+.cm-live-supermark-block.markedit-preview-body > * {
+  max-width: 100%;
+}
+
+.cm-live-callout-block,
+.cm-live-div-block {
+  margin: 6px 0;
+}
+
+.cm-live-supermark-block.markedit-preview-body .markedit-preview-alert,
+.cm-live-supermark-block.markedit-preview-body .msm-div,
+.cm-live-supermark-block.markedit-preview-body .msm-tabset {
+  margin: 2px 0;
+}
+
+.cm-live-supermark-block.markedit-preview-body .markedit-preview-table,
+.cm-live-supermark-block.markedit-preview-body table.cm-live-table {
+  margin: 2px 0;
+  font-size: 0.94em;
+  width: auto;
+  max-width: 100%;
+}
+
+.cm-live-supermark-block.markedit-preview-body .msm-caption {
+  margin: 4px 0 6px;
+}
+
+.cm-live-block-edit-btn {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.cm-live-supermark-block:hover .cm-live-block-edit-btn,
+.cm-live-block-edit-btn:focus {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cm-live-checkbox-ext {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.cm-live-highlight {
+  background: var(--preview-mark-bg, rgba(255, 213, 79, 0.42));
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 2px;
+}
+
+.cm-live-sup {
+  font-size: 0.78em;
+  vertical-align: super;
+  line-height: 0;
+}
+
+.cm-live-sub {
+  font-size: 0.78em;
+  vertical-align: sub;
+  line-height: 0;
 }
 
 /* SuperMarkdown renderer */
