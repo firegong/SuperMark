@@ -599,19 +599,26 @@ body.is-col-resizing * {
 }
 
 .markedit-search-input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
+  width: 0;
 }
 
 .markedit-search-toggles {
   display: flex;
-  gap: 4px;
+  align-items: stretch;
+  gap: 2px;
+  flex: 0 0 76px;
+  width: 76px;
+  box-sizing: border-box;
 }
 
 .markedit-search-toggle {
-  padding: 2px 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 2px 0;
   font-size: 11px;
-  min-width: 28px;
+  text-align: center;
 }
 
 .markedit-search-toggle-active {
@@ -620,8 +627,13 @@ body.is-col-resizing * {
 }
 
 .markedit-search-action {
-  padding: 2px 8px;
-  font-size: 12px;
+  flex: 0 0 76px;
+  width: 76px;
+  box-sizing: border-box;
+  padding: 2px 4px;
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .markedit-search-status {
@@ -964,6 +976,263 @@ body.is-col-resizing * {
   color: var(--chrome-text-secondary);
   padding: 10px 6px;
   text-align: center;
+}
+
+/* Git Graph (VS Code-style Source Control Graph) */
+.markedit-git-graph-section {
+  --git-graph-lane-0: var(--git-accent, var(--chrome-accent, #3794ff));
+  --git-graph-lane-1: #b180d7;
+  --git-graph-lane-2: #3fb950;
+  --git-graph-lane-3: #d29922;
+  --git-graph-lane-4: #f85149;
+  --git-graph-lane-5: #2bc3d8;
+  --git-graph-lane-6: #ec6cb9;
+  --git-graph-lane-7: #e3874f;
+}
+.markedit-git-graph-list {
+  display: flex;
+  flex-direction: column;
+}
+.markedit-git-graph-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 6px 0 0;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 100ms ease;
+}
+.markedit-git-graph-row:hover {
+  background: var(--chrome-hover);
+}
+.markedit-git-graph-row.is-selected {
+  background: var(--chrome-active, rgba(0, 95, 184, 0.14));
+}
+.markedit-git-graph-svg-wrap {
+  flex: 0 0 auto;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+}
+.markedit-git-graph-svg {
+  display: block;
+}
+.markedit-git-graph-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 3px 0;
+  gap: 1px;
+}
+.markedit-git-graph-topline {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.markedit-git-graph-subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--chrome-text);
+  font-weight: 500;
+}
+.markedit-git-graph-row.is-head .markedit-git-graph-subject {
+  font-weight: 650;
+}
+.markedit-git-graph-refs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+}
+.markedit-git-graph-ref {
+  display: inline-flex;
+  align-items: center;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: var(--chrome-hover);
+  color: var(--chrome-text);
+}
+.markedit-git-graph-ref.is-head {
+  background: var(--git-accent, var(--chrome-accent, #007acc));
+  color: #fff;
+}
+.markedit-git-graph-ref.is-branch {
+  border-color: var(--git-accent, var(--chrome-accent, #3794ff));
+  color: var(--git-accent, var(--chrome-accent, #3794ff));
+  background: color-mix(in srgb, var(--git-accent, var(--chrome-accent, #3794ff)) 12%, transparent);
+}
+.markedit-git-graph-ref.is-remote {
+  border-color: var(--chrome-border);
+  color: var(--chrome-text-secondary);
+  background: transparent;
+}
+.markedit-git-graph-ref.is-tag {
+  border-color: #d29922;
+  color: #d29922;
+  background: color-mix(in srgb, #d29922 12%, transparent);
+}
+.markedit-git-graph-ref.is-overflow {
+  color: var(--chrome-text-secondary);
+  border-color: var(--chrome-border);
+  background: transparent;
+  flex: 0 0 auto;
+}
+.markedit-git-graph-meta {
+  font-size: 10px;
+  color: var(--chrome-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.markedit-git-graph-detail {
+  margin: 2px 4px 6px 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--chrome-border);
+  background: var(--chrome-input-bg, var(--chrome-bg-solid));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--chrome-ui-font-caption, 11px);
+}
+.markedit-git-graph-detail-subject {
+  font-weight: 600;
+  color: var(--chrome-text);
+  word-break: break-word;
+}
+.markedit-git-graph-detail-body {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--chrome-text-secondary);
+}
+.markedit-git-graph-detail-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--chrome-text-secondary);
+  word-break: break-all;
+}
+.markedit-git-graph-detail-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.markedit-git-graph-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.markedit-git-graph-stats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--chrome-text-secondary);
+  font-weight: 600;
+}
+.markedit-git-graph-stats-add {
+  color: var(--git-status-added, #3fb950);
+}
+.markedit-git-graph-stats-del {
+  color: var(--git-status-deleted, #f85149);
+}
+.markedit-git-graph-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.markedit-git-graph-file-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.markedit-git-graph-file-row:hover {
+  background: var(--chrome-hover);
+}
+.markedit-git-graph-file-status {
+  flex: 0 0 auto;
+  width: 14px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 10px;
+}
+.markedit-git-graph-file-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--chrome-text);
+}
+.markedit-git-graph-loadmore {
+  margin-top: 6px;
+  align-self: stretch;
+  justify-content: center;
+}
+.markedit-git-graph-modal-backdrop {
+  z-index: 10015;
+}
+.markedit-git-graph-modal {
+  width: min(980px, 94vw);
+  height: min(82vh, 780px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  margin: 16px;
+  font-family: var(--chrome-ui-font-family);
+  color: var(--chrome-text);
+}
+.markedit-git-graph-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  padding: 4px;
+}
+.markedit-git-graph-modal .markedit-git-graph-refs {
+  max-width: none;
+}
+.markedit-git-graph-modal .markedit-git-graph-ref {
+  max-width: 180px;
+}
+@media (hover: none), (pointer: coarse) {
+  .markedit-git-graph-row {
+    min-height: 36px;
+  }
+  .markedit-git-graph-file-row {
+    min-height: 32px;
+  }
+  .markedit-git-graph-scope-btn,
+  .markedit-git-graph-expand-btn {
+    min-height: 28px;
+    padding: 2px 8px;
+  }
 }
 
 /* Git Branch Manager Modal & In-App Diff Viewer */

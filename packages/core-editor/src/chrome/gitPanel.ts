@@ -11,6 +11,15 @@ import {
   parseConflictBlocks,
   type ConflictResolutionChoice,
 } from './gitConflict';
+import {
+  computeGitGraphLayout,
+  renderGraphCellSvg,
+  synthesizeLinearGraphFromLog,
+  type GitCommitDetail,
+  type GitGraphCommit,
+  type GitGraphRef,
+  type GitGraphResponse,
+} from './gitGraph';
 
 interface InvokeFn {
   (cmd: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -1221,6 +1230,31 @@ export function renderGit(container: HTMLElement): void {
   const stashList = createElement('div', 'markedit-git-list', stashSection);
   stashList.hidden = true;
 
+  // Graph (VS Code-style Source Control Graph) Collapsible Section
+  let graphExpanded = true;
+  let graphScope: 'all' | 'current' = 'all';
+  let graphCommits: GitGraphCommit[] = [];
+  let graphHasMore = false;
+  let selectedGraphHash: string | null = null;
+  const commitDetailCache = new Map<string, GitCommitDetail>();
+  let activeGraphModalRerender: (() => void) | null = null;
+
+  const graphSection = createElement('div', 'markedit-git-section markedit-git-graph-section', repoBody);
+  const graphHeader = createElement('div', 'markedit-git-section-header', graphSection);
+  const graphToggleBtn = createElement('button', 'markedit-git-collapse-btn', graphHeader, '▾ Graph') as HTMLButtonElement;
+  graphToggleBtn.type = 'button';
+  const graphHeaderActions = createElement('div', 'markedit-git-section-actions', graphHeader);
+  const graphScopeBtn = createElement('button', 'markedit-git-action markedit-git-graph-scope-btn', graphHeaderActions, 'All') as HTMLButtonElement;
+  graphScopeBtn.type = 'button';
+  graphScopeBtn.title = 'Toggle All Branches vs Current Branch';
+  const graphRefreshBtn = createElement('button', 'markedit-git-action markedit-git-graph-refresh-btn', graphHeaderActions, '↻') as HTMLButtonElement;
+  graphRefreshBtn.type = 'button';
+  graphRefreshBtn.title = 'Refresh Graph';
+  const graphExpandBtn = createElement('button', 'markedit-git-action markedit-git-graph-expand-btn', graphHeaderActions, '⤢') as HTMLButtonElement;
+  graphExpandBtn.type = 'button';
+  graphExpandBtn.title = 'Open Expanded Graph View';
+  const graphList = createElement('div', 'markedit-git-graph-list', graphSection);
+
   // Commits History Collapsible Section
   let commitsExpanded = false;
   const commitsSection = createElement('div', 'markedit-git-section', repoBody);
@@ -1479,6 +1513,411 @@ export function renderGit(container: HTMLElement): void {
     }
   }
 
+  function fileStatusClass(status: string): string {
+    const ch = status.toUpperCase();
+    if (ch === 'A' || ch === 'C') return 'A';
+    if (ch === 'D') return 'D';
+    return 'M';
+  }
+
+  function renderRefPills(parent: HTMLElement, refs: GitGraphRef[], maxInline: number | null): void {
+    if (refs.length === 0) return;
+    const shown = maxInline !== null && refs.length > maxInline ? refs.slice(0, maxInline) : refs;
+    for (const ref of shown) {
+      const kindCls = ref.kind === 'head'
+        ? 'is-head'
+        : ref.kind === 'branch'
+          ? 'is-branch'
+          : ref.kind === 'remote'
+            ? 'is-remote'
+            : 'is-tag';
+      const pill = createElement('span', `markedit-git-graph-ref ${kindCls}`, parent, ref.name);
+      pill.title = ref.fullName;
+    }
+    if (maxInline !== null && refs.length > maxInline) {
+      const hidden = refs.slice(maxInline);
+      const overflow = createElement('span', 'markedit-git-graph-ref is-overflow', parent, `+${hidden.length}`);
+      overflow.title = hidden.map((r) => r.name).join(', ');
+    }
+  }
+
+  async function openCommitFileDiff(hash: string, shortHash: string, subject: string, path?: string): Promise<void> {
+    const inv = invoke();
+    const folder = currentFolderPath();
+    if (inv === undefined || folder === null) return;
+    try {
+      const args: Record<string, unknown> = { folder, hash };
+      if (path !== undefined && path.length > 0) {
+        args.path = path;
+      }
+      const diffText = (await inv('git_commit_diff', args)) as string;
+      openDiffModal({
+        folder,
+        commitHash: hash,
+        titleText: path !== undefined ? `${shortHash}: ${path}` : `${shortHash}: ${subject}`,
+        initialDiff: diffText,
+      });
+    } catch (err) {
+      setStatusMessage(`Commit diff error: ${String(err)}`, 'error');
+    }
+  }
+
+  function buildCommitDetailDrawer(commit: GitGraphCommit, rerenderAll: () => void): HTMLElement {
+    const drawer = createElement('div', 'markedit-git-graph-detail');
+    drawer.dataset.detailHash = commit.hash;
+
+    createElement('div', 'markedit-git-graph-detail-subject', drawer, commit.subject);
+
+    const bodyEl = createElement('pre', 'markedit-git-graph-detail-body', drawer);
+    bodyEl.hidden = commit.body.length === 0;
+    bodyEl.textContent = commit.body;
+
+    const meta = createElement('div', 'markedit-git-graph-detail-meta', drawer);
+    const authorLine = commit.authorEmail.length > 0
+      ? `${commit.author} <${commit.authorEmail}> · ${commit.date}`
+      : `${commit.author} · ${commit.date}`;
+    createElement('div', '', meta, authorLine);
+    createElement('div', '', meta, `Commit: ${commit.hash}`);
+    if (commit.parents.length > 0) {
+      createElement(
+        'div',
+        '',
+        meta,
+        `Parents: ${commit.parents.map((p) => p.slice(0, 7)).join(', ')}`,
+      );
+    }
+
+    if (commit.refs.length > 0) {
+      const refsWrap = createElement('div', 'markedit-git-graph-detail-refs', drawer);
+      renderRefPills(refsWrap, commit.refs, null);
+    }
+
+    const actions = createElement('div', 'markedit-git-graph-detail-actions', drawer);
+    const viewDiffBtn = createElement('button', 'markedit-git-action', actions, 'View Diff') as HTMLButtonElement;
+    viewDiffBtn.type = 'button';
+    viewDiffBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void openCommitFileDiff(commit.hash, commit.shortHash, commit.subject);
+    });
+
+    const copyBtn = createElement('button', 'markedit-git-action', actions, 'Copy SHA') as HTMLButtonElement;
+    copyBtn.type = 'button';
+    copyBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void (async () => {
+        try {
+          await navigator.clipboard.writeText(commit.hash);
+          copyBtn.textContent = 'Copied';
+          setTimeout(() => {
+            copyBtn.textContent = 'Copy SHA';
+          }, 1200);
+        } catch {
+          setStatusMessage(commit.hash, 'normal');
+        }
+      })();
+    });
+
+    const createBranchBtn = createElement('button', 'markedit-git-action', actions, 'Create Branch…') as HTMLButtonElement;
+    createBranchBtn.type = 'button';
+    createBranchBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void (async () => {
+        const name = await promptDialog('Create Branch at Commit', `New branch from ${commit.shortHash}`);
+        if (name === undefined || name.trim().length === 0) return;
+        await runRepoAction(async (inv, repoFolder) => {
+          await inv('git_create_branch', {
+            folder: repoFolder,
+            name: name.trim(),
+            switchTo: true,
+            startPoint: commit.hash,
+          });
+          await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
+        }, `Created and switched to "${name.trim()}".`);
+      })();
+    });
+
+    const otherLocalBranch = commit.refs.find((r) => r.kind === 'branch' && !r.isCurrent);
+    if (otherLocalBranch !== undefined) {
+      const checkoutBtn = createElement('button', 'markedit-git-action', actions, `Checkout ${otherLocalBranch.name}`) as HTMLButtonElement;
+      checkoutBtn.type = 'button';
+      checkoutBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void runRepoAction(async (inv, repoFolder) => {
+          await inv('git_checkout', { folder: repoFolder, branch: otherLocalBranch.name });
+          await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
+        }, `Switched to "${otherLocalBranch.name}".`);
+      });
+    }
+
+    const statsEl = createElement('div', 'markedit-git-graph-stats', drawer);
+    const filesEl = createElement('div', 'markedit-git-graph-files', drawer);
+
+    const populateDetail = (detail: GitCommitDetail) => {
+      if (detail.body.length > 0) {
+        bodyEl.textContent = detail.body;
+        bodyEl.hidden = false;
+      }
+      statsEl.innerHTML = '';
+      createElement('span', '', statsEl, `${detail.files.length} file(s) changed`);
+      createElement('span', 'markedit-git-graph-stats-add', statsEl, `+${detail.insertions}`);
+      createElement('span', 'markedit-git-graph-stats-del', statsEl, `-${detail.deletions}`);
+
+      filesEl.innerHTML = '';
+      for (const file of detail.files) {
+        const frow = createElement('div', 'markedit-git-graph-file-row', filesEl);
+        frow.title = file.oldPath !== null && file.oldPath !== undefined
+          ? `${file.oldPath} → ${file.path}`
+          : file.path;
+        const badge = createElement(
+          'span',
+          `markedit-git-graph-file-status markedit-git-status-${fileStatusClass(file.status)}`,
+          frow,
+          file.status,
+        );
+        badge.setAttribute('aria-label', file.status);
+        createElement('span', 'markedit-git-graph-file-path', frow, file.path);
+        frow.addEventListener('click', (e) => {
+          e.stopPropagation();
+          void openCommitFileDiff(commit.hash, commit.shortHash, commit.subject, file.path);
+        });
+      }
+    };
+
+    const cached = commitDetailCache.get(commit.hash);
+    if (cached !== undefined) {
+      populateDetail(cached);
+    } else {
+      statsEl.textContent = 'Loading commit details…';
+      const inv = invoke();
+      const folder = currentFolderPath();
+      if (inv !== undefined && folder !== null) {
+        void (async () => {
+          try {
+            const raw = await inv('git_commit_detail', { folder, hash: commit.hash });
+            if (typeof raw === 'object' && raw !== null && Array.isArray((raw as Partial<GitCommitDetail>).files)) {
+              const detail = raw as GitCommitDetail;
+              commitDetailCache.set(commit.hash, detail);
+              if (drawer.isConnected && selectedGraphHash === commit.hash) {
+                populateDetail(detail);
+              }
+            } else if (drawer.isConnected) {
+              statsEl.textContent = 'Click "View Diff" to inspect changes.';
+            }
+          } catch {
+            if (drawer.isConnected) {
+              statsEl.textContent = 'Click "View Diff" to inspect changes.';
+            }
+          }
+        })();
+      }
+    }
+
+    drawer.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    // Expose rerender reference only to keep signature explicit for callers.
+    void rerenderAll;
+    return drawer;
+  }
+
+  function renderGraphRowsInto(target: HTMLElement, maxInlineRefs: number | null, rerenderAll: () => void): void {
+    target.innerHTML = '';
+    if (graphCommits.length === 0) {
+      createElement('div', 'markedit-git-empty', target, 'No commits yet.');
+      return;
+    }
+
+    const layout = computeGitGraphLayout(graphCommits);
+    for (const rowLayout of layout.rows) {
+      const commit = rowLayout.commit;
+      const isSelected = selectedGraphHash === commit.hash;
+      const row = createElement(
+        'div',
+        `markedit-git-graph-row${commit.isHead ? ' is-head' : ''}${isSelected ? ' is-selected' : ''}`,
+        target,
+      );
+      row.dataset.hash = commit.hash;
+      row.title = `${commit.shortHash} — ${commit.subject}\n${commit.author} · ${commit.date}`;
+
+      const svgWrap = createElement('div', 'markedit-git-graph-svg-wrap', row);
+      svgWrap.appendChild(renderGraphCellSvg(rowLayout, layout.maxLanes, 32));
+
+      const content = createElement('div', 'markedit-git-graph-content', row);
+      const topline = createElement('div', 'markedit-git-graph-topline', content);
+      createElement('span', 'markedit-git-graph-subject', topline, commit.subject);
+      if (commit.refs.length > 0) {
+        const refsWrap = createElement('div', 'markedit-git-graph-refs', topline);
+        renderRefPills(refsWrap, commit.refs, maxInlineRefs);
+      }
+      createElement(
+        'div',
+        'markedit-git-graph-meta',
+        content,
+        `${commit.shortHash} · ${commit.author} · ${commit.date}`,
+      );
+
+      row.addEventListener('click', () => {
+        selectedGraphHash = selectedGraphHash === commit.hash ? null : commit.hash;
+        rerenderAll();
+      });
+
+      if (isSelected) {
+        target.appendChild(buildCommitDetailDrawer(commit, rerenderAll));
+      }
+    }
+
+    if (graphHasMore) {
+      const loadMoreBtn = createElement(
+        'button',
+        'markedit-chrome-button markedit-git-graph-loadmore',
+        target,
+        'Load More…',
+      ) as HTMLButtonElement;
+      loadMoreBtn.type = 'button';
+      loadMoreBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void loadGraph(false);
+      });
+    }
+  }
+
+  function renderGraphList(): void {
+    graphToggleBtn.textContent = `${graphExpanded ? '▾' : '▸'} Graph${graphCommits.length > 0 ? ` (${graphCommits.length})` : ''}`;
+    graphScopeBtn.textContent = graphScope === 'all' ? 'All' : 'Current';
+    graphList.hidden = !graphExpanded;
+    if (graphExpanded) {
+      renderGraphRowsInto(graphList, 2, renderGraphList);
+    }
+    activeGraphModalRerender?.();
+  }
+
+  async function loadGraph(reset: boolean): Promise<void> {
+    const inv = invoke();
+    const folder = currentFolderPath();
+    if (inv === undefined || folder === null) {
+      graphCommits = [];
+      graphHasMore = false;
+      renderGraphList();
+      return;
+    }
+
+    if (reset) {
+      commitDetailCache.clear();
+    }
+
+    try {
+      const raw = await inv('git_graph', {
+        folder,
+        limit: 50,
+        skip: reset ? 0 : graphCommits.length,
+        scope: graphScope,
+      });
+      if (typeof raw === 'object' && raw !== null && Array.isArray((raw as Partial<GitGraphResponse>).commits)) {
+        const res = raw as GitGraphResponse;
+        if (reset) {
+          graphCommits = res.commits;
+        } else {
+          const seen = new Set(graphCommits.map((c) => c.hash));
+          for (const commit of res.commits) {
+            if (!seen.has(commit.hash)) {
+              graphCommits.push(commit);
+              seen.add(commit.hash);
+            }
+          }
+        }
+        graphHasMore = res.hasMore;
+      } else if (reset) {
+        const fallback = synthesizeLinearGraphFromLog(lastCommits, lastStatus?.branch ?? 'HEAD');
+        graphCommits = fallback.commits;
+        graphHasMore = fallback.hasMore;
+      }
+    } catch {
+      if (reset) {
+        const fallback = synthesizeLinearGraphFromLog(lastCommits, lastStatus?.branch ?? 'HEAD');
+        graphCommits = fallback.commits;
+        graphHasMore = fallback.hasMore;
+      }
+    }
+    renderGraphList();
+  }
+
+  function openExpandedGraphModal(): void {
+    const existing = document.querySelector('.markedit-git-graph-modal-backdrop');
+    if (existing !== null) {
+      existing.remove();
+    }
+
+    const backdrop = createElement('div', 'markedit-chrome-modal-backdrop markedit-git-graph-modal-backdrop');
+    const dialog = createElement('div', 'markedit-chrome-panel markedit-git-graph-modal markedit-git-graph-section', backdrop);
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-label', 'Git Graph');
+
+    const close = () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      activeGraphModalRerender = null;
+      backdrop.remove();
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    backdrop.addEventListener('click', (event) => {
+      if (event.target === backdrop) {
+        close();
+      }
+    });
+
+    const modalHeader = createElement('div', 'markedit-git-diff-header', dialog);
+    const titleWrap = createElement('div', 'markedit-git-diff-titlewrap', modalHeader);
+    createElement('span', 'markedit-git-diff-title', titleWrap, 'Git Graph');
+    const countBadge = createElement('span', 'markedit-git-diff-badge', titleWrap, `${graphCommits.length} commits`);
+
+    const controls = createElement('div', 'markedit-git-diff-controls', modalHeader);
+    const modalScopeBtn = createElement(
+      'button',
+      'markedit-chrome-button markedit-git-graph-scope-btn',
+      controls,
+      graphScope === 'all' ? 'All' : 'Current',
+    ) as HTMLButtonElement;
+    modalScopeBtn.type = 'button';
+    modalScopeBtn.addEventListener('click', () => {
+      graphScope = graphScope === 'all' ? 'current' : 'all';
+      modalScopeBtn.textContent = graphScope === 'all' ? 'All' : 'Current';
+      void loadGraph(true);
+    });
+
+    const modalRefreshBtn = createElement('button', 'markedit-chrome-button', controls, '↻ Refresh') as HTMLButtonElement;
+    modalRefreshBtn.type = 'button';
+    modalRefreshBtn.addEventListener('click', () => {
+      void loadGraph(true);
+    });
+
+    const closeBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', controls, 'Close') as HTMLButtonElement;
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', close);
+
+    const modalBody = createElement('div', 'markedit-git-graph-modal-body', dialog);
+
+    const renderModalBody = () => {
+      countBadge.textContent = `${graphCommits.length} commits`;
+      modalScopeBtn.textContent = graphScope === 'all' ? 'All' : 'Current';
+      renderGraphRowsInto(modalBody, null, () => {
+        renderGraphList();
+      });
+    };
+    activeGraphModalRerender = renderModalBody;
+    renderModalBody();
+
+    document.body.appendChild(backdrop);
+  }
+
   function renderCommitsList(): void {
     commitsToggleBtn.textContent = `${commitsExpanded ? '▾' : '▸'} Commits${lastCommits.length > 0 ? ` (${lastCommits.length})` : ''}`;
     commitsList.hidden = !commitsExpanded;
@@ -1644,6 +2083,7 @@ export function renderGit(container: HTMLElement): void {
         lastCommits = [];
       }
       renderCommitsList();
+      await loadGraph(true);
       notifyGitStateChanged();
 
       // Show persistent token status badge (survives app restarts) for the repository's remote host.
@@ -1890,6 +2330,24 @@ export function renderGit(container: HTMLElement): void {
         await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
       }, 'Saved changes to stash.');
     })();
+  });
+
+  graphToggleBtn.addEventListener('click', () => {
+    graphExpanded = !graphExpanded;
+    renderGraphList();
+  });
+
+  graphScopeBtn.addEventListener('click', () => {
+    graphScope = graphScope === 'all' ? 'current' : 'all';
+    void loadGraph(true);
+  });
+
+  graphRefreshBtn.addEventListener('click', () => {
+    void loadGraph(true);
+  });
+
+  graphExpandBtn.addEventListener('click', () => {
+    openExpandedGraphModal();
   });
 
   commitsToggleBtn.addEventListener('click', () => {

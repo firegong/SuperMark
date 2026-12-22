@@ -12,7 +12,7 @@ import {
   type ImageExportModalController,
   type ImagePrepareResult,
 } from './imageExportModal';
-import { isEditorLivePreview } from './liveEditorPreview';
+import { isEditorLivePreview, reconfigureLivePreviewForDocument } from './liveEditorPreview';
 import { attachOverlayScrollIndicator } from './scrollIndicator';
 import {
   buildAnchors,
@@ -1854,6 +1854,13 @@ function ensureResizer(): HTMLElement | null {
     event.preventDefault();
   });
 
+  resizer.addEventListener('touchstart', event => {
+    if (event.touches.length > 0) {
+      previewState.isDragging = true;
+      event.preventDefault();
+    }
+  }, { passive: false });
+
   return resizer;
 }
 
@@ -1872,6 +1879,7 @@ function getEditorContainer(): HTMLElement | null {
 function applyLayout(): void {
   const body = document.body;
   const editor = getEditorContainer();
+  const wasSplit = body.classList.contains('markedit-mode-split');
 
   body.classList.remove('markedit-mode-hybrid', 'markedit-mode-split', 'markedit-mode-preview');
   removeResizer();
@@ -1887,6 +1895,10 @@ function applyLayout(): void {
 
     if (previewState.pane !== null) {
       previewState.pane.style.display = 'none';
+    }
+
+    if (wasSplit) {
+      reconfigureLivePreviewForDocument();
     }
 
     return;
@@ -1905,6 +1917,10 @@ function applyLayout(): void {
   }
 
   body.classList.add(previewState.mode === 'split' ? 'markedit-mode-split' : 'markedit-mode-preview');
+
+  if (wasSplit !== (previewState.mode === 'split')) {
+    reconfigureLivePreviewForDocument();
+  }
 
   if (previewState.mode === 'split') {
     const resizer = ensureResizer();
@@ -2139,20 +2155,41 @@ function setupGlobalListeners(): void {
     window.addEventListener(name, noteInput, { capture: true, passive: true });
   }
 
+  const updateSplitFromClientX = (clientX: number) => {
+    const mainArea = document.getElementById('markedit-main-area');
+    const bounds = mainArea?.getBoundingClientRect() ?? { left: 0, width: window.innerWidth };
+    const relativeX = clientX - bounds.left;
+    const ratio = Math.max(0.15, Math.min(0.85, relativeX / Math.max(1, bounds.width)));
+    previewState.splitRatio = ratio;
+    applyLayout();
+  };
+
   window.addEventListener('mousemove', event => {
     if (!previewState.isDragging) {
       return;
     }
 
-    const mainArea = document.getElementById('markedit-main-area');
-    const bounds = mainArea?.getBoundingClientRect() ?? { left: 0, width: window.innerWidth };
-    const relativeX = event.clientX - bounds.left;
-    const ratio = Math.max(0.15, Math.min(0.85, relativeX / Math.max(1, bounds.width)));
-    previewState.splitRatio = ratio;
-    applyLayout();
+    updateSplitFromClientX(event.clientX);
   });
 
+  window.addEventListener('touchmove', event => {
+    if (!previewState.isDragging || event.touches.length === 0) {
+      return;
+    }
+
+    updateSplitFromClientX(event.touches[0].clientX);
+    event.preventDefault();
+  }, { passive: false });
+
   window.addEventListener('mouseup', () => {
+    previewState.isDragging = false;
+  });
+
+  window.addEventListener('touchend', () => {
+    previewState.isDragging = false;
+  });
+
+  window.addEventListener('touchcancel', () => {
     previewState.isDragging = false;
   });
 
