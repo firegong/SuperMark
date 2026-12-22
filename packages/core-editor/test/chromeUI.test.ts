@@ -1444,14 +1444,18 @@ describe('Native View menu state', () => {
     expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
     expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'editor', livePreview: true });
 
-    // Switching to Split View or Preview opens the preview pane cleanly.
+    // Switching to Split View opens the preview pane and suspends inline live preview widgets in the editor.
     (window.chromeUI as ChromeUI).setMarkdownPreviewMode('split');
     await tick();
     expect((window.chromeUI as ChromeUI).getMarkdownPreviewMode()).toBe('split');
+    expect(document.body.classList.contains('markedit-mode-split')).toBe(true);
+    expect(view.dom.querySelector('.cm-live-table')).toBeNull();
     expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'split', livePreview: true });
 
     (window.chromeUI as ChromeUI).setMarkdownPreviewMode('editor');
     await tick();
+    expect(document.body.classList.contains('markedit-mode-hybrid')).toBe(true);
+    expect(view.dom.querySelector('.cm-live-table')).not.toBeNull();
 
     // toggleEditorLivePreview toggles inline Hybrid View on and off without changing View mode.
     (window.chromeUI as ChromeUI).toggleEditorLivePreview();

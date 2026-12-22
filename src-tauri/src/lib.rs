@@ -1411,8 +1411,9 @@ async fn git_create_branch(
     folder: String,
     name: String,
     switch_to: Option<bool>,
+    start_point: Option<String>,
 ) -> Result<(), String> {
-    git::create_branch(&folder, &name, switch_to.unwrap_or(true))
+    git::create_branch(&folder, &name, switch_to.unwrap_or(true), start_point.as_deref())
 }
 
 #[tauri::command]
@@ -1641,8 +1642,32 @@ async fn git_log(folder: String, limit: Option<usize>) -> Result<Vec<git::GitCom
 }
 
 #[tauri::command]
-async fn git_commit_diff(folder: String, hash: String) -> Result<String, String> {
-    git::commit_diff(&folder, &hash)
+async fn git_commit_diff(
+    folder: String,
+    hash: String,
+    path: Option<String>,
+) -> Result<String, String> {
+    git::commit_diff(&folder, &hash, path.as_deref())
+}
+
+#[tauri::command]
+async fn git_graph(
+    folder: String,
+    limit: Option<usize>,
+    skip: Option<usize>,
+    scope: Option<String>,
+) -> Result<git::GitGraphResponse, String> {
+    git::graph(
+        &folder,
+        limit.unwrap_or(50),
+        skip.unwrap_or(0),
+        scope.as_deref().unwrap_or("all"),
+    )
+}
+
+#[tauri::command]
+async fn git_commit_detail(folder: String, hash: String) -> Result<git::GitCommitDetail, String> {
+    git::commit_detail(&folder, &hash)
 }
 
 #[tauri::command]
@@ -2954,6 +2979,8 @@ pub fn run() {
             git_stash_pop,
             git_stash_drop,
             git_log,
+            git_graph,
+            git_commit_detail,
             git_commit_diff,
             git_default_clone_dir,
             clear_workspace_folder,

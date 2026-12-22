@@ -127,9 +127,14 @@ export function renderSearch(container: HTMLElement): void {
         caseSensitive,
         wholeWord,
         useRegex,
-      })) as SearchResult;
+      })) as Partial<SearchResult> | null | undefined;
       if (currentQuery !== q) return;
-      renderResults(res);
+      const files = Array.isArray(res?.files) ? res.files : [];
+      const totalMatches = typeof res?.total_matches === 'number'
+        ? res.total_matches
+        : files.reduce((sum, f) => sum + f.matches.length, 0);
+      const filesSearched = typeof res?.files_searched === 'number' ? res.files_searched : files.length;
+      renderResults({ files, total_matches: totalMatches, files_searched: filesSearched });
     } catch (err) {
       status.textContent = `Error: ${String(err)}`;
     }

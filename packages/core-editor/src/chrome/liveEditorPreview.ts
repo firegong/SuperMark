@@ -1855,7 +1855,8 @@ function configuredLivePreview(): boolean {
 }
 
 function activeLivePreviewExtension(): Extension {
-  return configuredLivePreview() && isMarkdownFilePath(getDocumentPath())
+  const isSplitMode = typeof document !== 'undefined' && document.body.classList.contains('markedit-mode-split');
+  return configuredLivePreview() && !isSplitMode && isMarkdownFilePath(getDocumentPath())
     ? createLivePreviewExtension()
     : [];
 }

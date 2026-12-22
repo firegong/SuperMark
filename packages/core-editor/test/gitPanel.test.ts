@@ -693,4 +693,173 @@ describe('Git Source Control Panel & Status Bar', () => {
 
     setDocumentPath(null);
   });
+
+  test('renders VS Code-style Graph section, scope toggle, detail drawer, branch-from-commit, load more, and expanded modal', async () => {
+    const page1 = {
+      commits: [
+        {
+          hash: 'merge000111222',
+          shortHash: 'merge00',
+          parents: ['main000111222', 'feat000111222'],
+          author: 'Alice',
+          authorEmail: 'alice@example.com',
+          timestamp: 1_700_000_300,
+          date: '2m ago',
+          subject: 'Merge feat/graph into main',
+          body: 'Combine graph feature',
+          refs: [
+            { name: 'main', fullName: 'refs/heads/main', kind: 'head', isCurrent: true },
+            { name: 'origin/main', fullName: 'refs/remotes/origin/main', kind: 'remote', isCurrent: false },
+            { name: 'v1.0.0', fullName: 'refs/tags/v1.0.0', kind: 'tag', isCurrent: false },
+          ],
+          isHead: true,
+        },
+        {
+          hash: 'feat000111222',
+          shortHash: 'feat000',
+          parents: ['main000111222'],
+          author: 'Bob',
+          authorEmail: 'bob@example.com',
+          timestamp: 1_700_000_200,
+          date: '5m ago',
+          subject: 'Add graph view',
+          body: '',
+          refs: [
+            { name: 'feat/graph', fullName: 'refs/heads/feat/graph', kind: 'branch', isCurrent: false },
+          ],
+          isHead: false,
+        },
+      ],
+      headHash: 'merge000111222',
+      currentBranch: 'main',
+      hasMore: true,
+      totalReturned: 2,
+    };
+
+    const page2 = {
+      commits: [
+        {
+          hash: 'main000111222',
+          shortHash: 'main000',
+          parents: [],
+          author: 'Alice',
+          authorEmail: 'alice@example.com',
+          timestamp: 1_700_000_100,
+          date: '10m ago',
+          subject: 'Initial repo commit',
+          body: '',
+          refs: [],
+          isHead: false,
+        },
+      ],
+      headHash: 'merge000111222',
+      currentBranch: 'main',
+      hasMore: false,
+      totalReturned: 1,
+    };
+
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      switch (cmd) {
+        case 'git_is_repo':
+          return true;
+        case 'git_status':
+          return statusPayload;
+        case 'git_stash_list':
+          return [];
+        case 'git_log':
+          return commitsPayload;
+        case 'git_remotes':
+          return [];
+        case 'git_list_tokens':
+          return [];
+        case 'git_graph':
+          return (args?.skip === 2) ? page2 : page1;
+        case 'git_commit_detail':
+          return {
+            hash: String(args?.hash ?? ''),
+            shortHash: String(args?.hash ?? '').slice(0, 7),
+            parents: ['main000111222'],
+            author: 'Bob',
+            authorEmail: 'bob@example.com',
+            timestamp: 1_700_000_200,
+            date: '5m ago',
+            subject: 'Add graph view',
+            body: 'Full body text',
+            insertions: 12,
+            deletions: 3,
+            files: [{ path: 'notes/graph.md', oldPath: null, status: 'A' }],
+          };
+        case 'git_commit_diff':
+          return `diff --git a/${String(args?.path ?? 'all')} b/${String(args?.path ?? 'all')}\n+graph line\n`;
+        case 'git_create_branch':
+        case 'git_checkout':
+          return 'ok';
+        default:
+          return undefined;
+      }
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderGit(container);
+    await flushUi();
+
+    expect(container.querySelectorAll('.markedit-git-graph-row').length).toBe(2);
+    expect(container.querySelectorAll('.markedit-git-graph-svg').length).toBe(2);
+    expect(container.textContent).toContain('main');
+    expect(container.textContent).toContain('origin/main');
+    expect(container.textContent).toContain('+1');
+
+    // Toggle scope All -> Current
+    const scopeBtn = container.querySelector<HTMLButtonElement>('.markedit-git-graph-scope-btn');
+    scopeBtn?.click();
+    await flushUi();
+    expect(mockInvoke).toHaveBeenCalledWith('git_graph', expect.objectContaining({
+      folder: '/Repo',
+      scope: 'current',
+    }));
+
+    // Load More appends commit via skip=2
+    const loadMoreBtn = container.querySelector<HTMLButtonElement>('.markedit-git-graph-loadmore');
+    loadMoreBtn?.click();
+    await flushUi();
+    expect(mockInvoke).toHaveBeenCalledWith('git_graph', expect.objectContaining({
+      folder: '/Repo',
+      skip: 2,
+    }));
+    expect(container.querySelectorAll('.markedit-git-graph-row').length).toBe(3);
+
+    // Click feature commit row to open detail drawer & load stats/files
+    const featRow = container.querySelector<HTMLElement>('.markedit-git-graph-row[data-hash="feat000111222"]');
+    featRow?.click();
+    await flushUi();
+    expect(mockInvoke).toHaveBeenCalledWith('git_commit_detail', {
+      folder: '/Repo',
+      hash: 'feat000111222',
+    });
+    const drawer = container.querySelector('.markedit-git-graph-detail');
+    expect(drawer?.textContent).toContain('1 file(s) changed');
+    expect(drawer?.textContent).toContain('+12');
+    expect(drawer?.textContent).toContain('-3');
+    expect(drawer?.textContent).toContain('notes/graph.md');
+
+    // Click changed file -> git_commit_diff filtered by path
+    const fileRow = drawer?.querySelector<HTMLElement>('.markedit-git-graph-file-row');
+    fileRow?.click();
+    await flushUi();
+    expect(mockInvoke).toHaveBeenCalledWith('git_commit_diff', {
+      folder: '/Repo',
+      hash: 'feat000111222',
+      path: 'notes/graph.md',
+    });
+    document.querySelector('.markedit-git-diff-backdrop')?.remove();
+
+    // Open expanded Graph modal
+    const expandBtn = container.querySelector<HTMLButtonElement>('.markedit-git-graph-expand-btn');
+    expandBtn?.click();
+    await flushUi();
+    const modal = document.querySelector('.markedit-git-graph-modal');
+    expect(modal).not.toBeNull();
+    expect(modal?.textContent).toContain('v1.0.0');
+  });
 });

@@ -36,6 +36,66 @@ pub struct GitCommitEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct GitGraphRef {
+    pub name: String,
+    pub full_name: String,
+    pub kind: String,
+    pub is_current: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitGraphCommit {
+    pub hash: String,
+    pub short_hash: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    pub author_email: String,
+    pub timestamp: i64,
+    pub date: String,
+    pub subject: String,
+    pub body: String,
+    pub refs: Vec<GitGraphRef>,
+    pub is_head: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitGraphResponse {
+    pub commits: Vec<GitGraphCommit>,
+    pub head_hash: Option<String>,
+    pub current_branch: String,
+    pub has_more: bool,
+    pub total_returned: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitFileChange {
+    pub path: String,
+    pub old_path: Option<String>,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitDetail {
+    pub hash: String,
+    pub short_hash: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    pub author_email: String,
+    pub timestamp: i64,
+    pub date: String,
+    pub subject: String,
+    pub body: String,
+    pub insertions: usize,
+    pub deletions: usize,
+    pub files: Vec<GitCommitFileChange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct GitStashEntry {
     pub index: usize,
     pub reference: String,
@@ -634,15 +694,35 @@ pub fn checkout(folder: &str, branch: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn create_branch(folder: &str, name: &str, switch_to: bool) -> Result<(), String> {
+pub fn create_branch(
+    folder: &str,
+    name: &str,
+    switch_to: bool,
+    start_point: Option<&str>,
+) -> Result<(), String> {
     let clean = name.trim();
     if clean.is_empty() || clean.contains(char::is_whitespace) {
         return Err("Invalid branch name.".to_string());
     }
+    let clean_start = start_point.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(sp) = clean_start {
+        if !sp
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.'))
+        {
+            return Err("Invalid start point.".to_string());
+        }
+    }
     if switch_to {
-        run_git(folder, &["checkout", "-b", clean])?;
+        match clean_start {
+            Some(sp) => run_git(folder, &["checkout", "-b", clean, sp])?,
+            None => run_git(folder, &["checkout", "-b", clean])?,
+        };
     } else {
-        run_git(folder, &["branch", clean])?;
+        match clean_start {
+            Some(sp) => run_git(folder, &["branch", clean, sp])?,
+            None => run_git(folder, &["branch", clean])?,
+        };
     }
     Ok(())
 }
@@ -1246,12 +1326,337 @@ pub fn log(folder: &str, limit: usize) -> Result<Vec<GitCommitEntry>, String> {
     Ok(entries)
 }
 
-pub fn commit_diff(folder: &str, hash: &str) -> Result<String, String> {
+pub fn commit_diff(folder: &str, hash: &str, path: Option<&str>) -> Result<String, String> {
     let clean = hash.trim();
     if clean.is_empty() || !clean.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err("Invalid commit hash.".to_string());
     }
+    if let Some(raw_path) = path.map(str::trim).filter(|s| !s.is_empty()) {
+        if raw_path.starts_with('-')
+            || raw_path.split(['/', '\\']).any(|seg| seg == "..")
+        {
+            return Err("Invalid file path.".to_string());
+        }
+        return run_git(folder, &["show", "--stat", "-p", clean, "--", raw_path]);
+    }
     run_git(folder, &["show", "--stat", "-p", clean])
+}
+
+pub fn graph(
+    folder: &str,
+    limit: usize,
+    skip: usize,
+    scope: &str,
+) -> Result<GitGraphResponse, String> {
+    if !is_repo(folder) {
+        return Ok(GitGraphResponse {
+            commits: Vec::new(),
+            head_hash: None,
+            current_branch: "HEAD".to_string(),
+            has_more: false,
+            total_returned: 0,
+        });
+    }
+
+    let head_hash = run_git(folder, &["rev-parse", "--verify", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let head_ref_name = run_git(folder, &["symbolic-ref", "-q", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let current_branch = head_ref_name
+        .as_deref()
+        .map(|r| r.strip_prefix("refs/heads/").unwrap_or(r).to_string())
+        .unwrap_or_else(|| "HEAD".to_string());
+
+    let mut refs_by_hash: std::collections::HashMap<String, Vec<GitGraphRef>> =
+        std::collections::HashMap::new();
+    let mut has_current_branch_ref = false;
+
+    if let Ok(refs_out) = run_git(
+        folder,
+        &[
+            "for-each-ref",
+            "--format=%(refname)\x1f%(refname:short)\x1f%(*objectname)\x1f%(objectname)\x1f%(symref)",
+        ],
+    ) {
+        for line in refs_out.lines() {
+            let parts: Vec<&str> = line.split('\x1f').collect();
+            if parts.len() < 5 {
+                continue;
+            }
+            let full_name = parts[0];
+            let short_name = parts[1];
+            let peeled = parts[2];
+            let obj_hash = parts[3];
+            let symref = parts[4];
+
+            if !symref.is_empty() && full_name.ends_with("/HEAD") {
+                continue;
+            }
+            let target_hash = if !peeled.is_empty() { peeled } else { obj_hash };
+            if target_hash.is_empty() {
+                continue;
+            }
+
+            let (kind, is_current) = if full_name.starts_with("refs/heads/") {
+                if head_ref_name.as_deref() == Some(full_name) {
+                    has_current_branch_ref = true;
+                    ("head", true)
+                } else {
+                    ("branch", false)
+                }
+            } else if full_name.starts_with("refs/remotes/") {
+                ("remote", false)
+            } else if full_name.starts_with("refs/tags/") {
+                ("tag", false)
+            } else {
+                continue;
+            };
+
+            refs_by_hash
+                .entry(target_hash.to_string())
+                .or_default()
+                .push(GitGraphRef {
+                    name: short_name.to_string(),
+                    full_name: full_name.to_string(),
+                    kind: kind.to_string(),
+                    is_current,
+                });
+        }
+    }
+
+    if let Some(ref hh) = head_hash {
+        if !has_current_branch_ref {
+            refs_by_hash.entry(hh.clone()).or_default().insert(
+                0,
+                GitGraphRef {
+                    name: "HEAD".to_string(),
+                    full_name: "HEAD".to_string(),
+                    kind: "head".to_string(),
+                    is_current: true,
+                },
+            );
+        }
+    }
+
+    let kind_priority = |k: &str| match k {
+        "head" => 0,
+        "branch" => 1,
+        "remote" => 2,
+        "tag" => 3,
+        _ => 4,
+    };
+    for list in refs_by_hash.values_mut() {
+        list.sort_by(|a, b| {
+            kind_priority(&a.kind)
+                .cmp(&kind_priority(&b.kind))
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+    }
+
+    let clamped_limit = limit.clamp(1, 200);
+    let fetch_count = clamped_limit + 1;
+    let fetch_str = fetch_count.to_string();
+    let skip_str = skip.to_string();
+
+    let mut args: Vec<String> = vec![
+        "log".to_string(),
+        "--topo-order".to_string(),
+        "--date-order".to_string(),
+        "-n".to_string(),
+        fetch_str,
+        "--skip".to_string(),
+        skip_str,
+        "--format=%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%ar%x1f%s%x1f%b".to_string(),
+    ];
+
+    if scope.eq_ignore_ascii_case("current") {
+        if head_hash.is_none() {
+            return Ok(GitGraphResponse {
+                commits: Vec::new(),
+                head_hash,
+                current_branch,
+                has_more: false,
+                total_returned: 0,
+            });
+        }
+        args.push("HEAD".to_string());
+        if let Ok(upstream) = run_git(
+            folder,
+            &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+        ) {
+            let trimmed = upstream.trim();
+            if !trimmed.is_empty() {
+                args.push(trimmed.to_string());
+            }
+        }
+    } else {
+        args.push("--all".to_string());
+    }
+
+    let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = match run_git(folder, &arg_refs) {
+        Ok(text) => text,
+        Err(err) => {
+            if err.contains("does not have any commits yet")
+                || err.contains("bad default revision")
+                || err.contains("your current branch")
+            {
+                return Ok(GitGraphResponse {
+                    commits: Vec::new(),
+                    head_hash,
+                    current_branch,
+                    has_more: false,
+                    total_returned: 0,
+                });
+            }
+            return Err(err);
+        }
+    };
+
+    let mut commits = Vec::new();
+    for record in out.split('\x1e') {
+        if record.is_empty() {
+            continue;
+        }
+        let parts: Vec<&str> = record.splitn(9, '\x1f').collect();
+        if parts.len() < 9 {
+            continue;
+        }
+        let hash = parts[0].trim().to_string();
+        let parents: Vec<String> = parts[2]
+            .split_whitespace()
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .collect();
+        let timestamp = parts[5].trim().parse::<i64>().unwrap_or(0);
+        let is_head = head_hash.as_deref() == Some(hash.as_str());
+        let refs = refs_by_hash.remove(&hash).unwrap_or_default();
+        commits.push(GitGraphCommit {
+            hash,
+            short_hash: parts[1].trim().to_string(),
+            parents,
+            author: parts[3].to_string(),
+            author_email: parts[4].to_string(),
+            timestamp,
+            date: parts[6].to_string(),
+            subject: parts[7].to_string(),
+            body: parts[8].trim().to_string(),
+            refs,
+            is_head,
+        });
+    }
+
+    let has_more = commits.len() > clamped_limit;
+    if has_more {
+        commits.truncate(clamped_limit);
+    }
+    let total_returned = commits.len();
+
+    Ok(GitGraphResponse {
+        commits,
+        head_hash,
+        current_branch,
+        has_more,
+        total_returned,
+    })
+}
+
+pub fn commit_detail(folder: &str, hash: &str) -> Result<GitCommitDetail, String> {
+    let clean = hash.trim();
+    if clean.is_empty() || !clean.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return Err("Invalid commit hash.".to_string());
+    }
+
+    let meta_out = run_git(
+        folder,
+        &[
+            "show",
+            "-s",
+            "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%ar%x1f%s%x1f%b",
+            clean,
+        ],
+    )?;
+    let parts: Vec<&str> = meta_out.splitn(9, '\x1f').collect();
+    if parts.len() < 9 {
+        return Err("Failed to parse commit details.".to_string());
+    }
+
+    let full_hash = parts[0].trim().to_string();
+    let short_hash = parts[1].trim().to_string();
+    let parents: Vec<String> = parts[2]
+        .split_whitespace()
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .collect();
+    let timestamp = parts[5].trim().parse::<i64>().unwrap_or(0);
+
+    let mut files = Vec::new();
+    if let Ok(ns_out) = run_git(
+        folder,
+        &["diff-tree", "--no-commit-id", "--name-status", "-r", "--root", "-M", clean],
+    ) {
+        for line in ns_out.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let cols: Vec<&str> = line.split('\t').collect();
+            if cols.len() >= 3 && (cols[0].starts_with('R') || cols[0].starts_with('C')) {
+                let status = cols[0].chars().next().unwrap_or('M').to_string();
+                files.push(GitCommitFileChange {
+                    path: cols[2].to_string(),
+                    old_path: Some(cols[1].to_string()),
+                    status,
+                });
+            } else if cols.len() >= 2 {
+                let status = cols[0].chars().next().unwrap_or('M').to_string();
+                files.push(GitCommitFileChange {
+                    path: cols[1].to_string(),
+                    old_path: None,
+                    status,
+                });
+            }
+        }
+    }
+
+    let mut insertions = 0usize;
+    let mut deletions = 0usize;
+    if let Ok(stat_out) = run_git(
+        folder,
+        &["diff-tree", "--no-commit-id", "--numstat", "-r", "--root", clean],
+    ) {
+        for line in stat_out.lines() {
+            let cols: Vec<&str> = line.split('\t').collect();
+            if cols.len() >= 2 {
+                if let Ok(ins) = cols[0].trim().parse::<usize>() {
+                    insertions += ins;
+                }
+                if let Ok(del) = cols[1].trim().parse::<usize>() {
+                    deletions += del;
+                }
+            }
+        }
+    }
+
+    Ok(GitCommitDetail {
+        hash: full_hash,
+        short_hash,
+        parents,
+        author: parts[3].to_string(),
+        author_email: parts[4].to_string(),
+        timestamp,
+        date: parts[6].to_string(),
+        subject: parts[7].to_string(),
+        body: parts[8].trim().to_string(),
+        insertions,
+        deletions,
+        files,
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1724,7 +2129,7 @@ mod git_tests {
         assert_eq!(history.len(), 2);
         assert_eq!(history[0].subject, "second-amended");
 
-        let show = commit_diff(path, &history[0].hash).unwrap();
+        let show = commit_diff(path, &history[0].hash, None).unwrap();
         assert!(show.contains("b.md"));
 
         undo_last_commit(path).unwrap();
@@ -1742,7 +2147,7 @@ mod git_tests {
         stage_all(path).unwrap();
         commit(path, "initial").unwrap();
 
-        create_branch(path, "feature", true).unwrap();
+        create_branch(path, "feature", true, None).unwrap();
         fs::write(dir.path().join("feat.md"), "new feature").unwrap();
         stage_all(path).unwrap();
         commit(path, "add feat").unwrap();
@@ -1904,5 +2309,76 @@ mod git_tests {
         assert!(read_back.content.contains("<<<<<<< HEAD"));
         resolve_conflict(path, "conflict.md", "theirs", None, true).unwrap();
         assert_eq!(fs::read_to_string(dir.path().join("conflict.md")).unwrap(), "head\ntheirs\ntail\n");
+    }
+
+    #[test]
+    fn graph_commit_detail_filtered_diff_and_branch_from_start_point() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        init_repo_helper(dir.path());
+
+        fs::write(dir.path().join("a.md"), "line 1\n").unwrap();
+        fs::write(dir.path().join("b.md"), "base b\n").unwrap();
+        run_git(path, &["add", "."]).unwrap();
+        run_git(path, &["commit", "-m", "Initial commit"]).unwrap();
+        let base_hash = run_git(path, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+
+        // Create feature branch with a commit
+        create_branch(path, "feat/graph", true, None).unwrap();
+        fs::write(dir.path().join("feat.md"), "feature line\n").unwrap();
+        run_git(path, &["add", "feat.md"]).unwrap();
+        run_git(path, &["commit", "-m", "Feature work\n\nDetailed feature body"]).unwrap();
+
+        // Switch back to main/master and commit another file
+        let main_branch = if branches(path).unwrap().contains(&"main".to_string()) {
+            "main".to_string()
+        } else {
+            "master".to_string()
+        };
+        checkout(path, &main_branch).unwrap();
+        fs::write(dir.path().join("a.md"), "line 1\nline 2\n").unwrap();
+        fs::write(dir.path().join("b.md"), "updated b\n").unwrap();
+        run_git(path, &["add", "."]).unwrap();
+        run_git(path, &["commit", "-m", "Main update"]).unwrap();
+        let main_commit = run_git(path, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+        run_git(path, &["tag", "v1.0.0"]).unwrap();
+
+        // Merge feature branch (produces a 2-parent merge commit)
+        run_git(path, &["merge", "--no-ff", "feat/graph", "-m", "Merge feat/graph"]).unwrap();
+        let merge_hash = run_git(path, &["rev-parse", "HEAD"]).unwrap().trim().to_string();
+
+        let full_graph = graph(path, 2, 0, "all").unwrap();
+        assert_eq!(full_graph.commits.len(), 2);
+        assert!(full_graph.has_more);
+        assert_eq!(full_graph.head_hash.as_deref(), Some(merge_hash.as_str()));
+        assert_eq!(full_graph.commits[0].parents.len(), 2);
+        assert!(full_graph.commits[0].is_head);
+        assert!(full_graph.commits[0].refs.iter().any(|r| r.kind == "head" && r.name == main_branch));
+
+        let page2 = graph(path, 10, 2, "all").unwrap();
+        assert_eq!(page2.commits.len(), 2);
+        assert!(!page2.has_more);
+
+        let all_graph = graph(path, 20, 0, "all").unwrap();
+        assert_eq!(all_graph.commits.len(), 4);
+        let tagged = all_graph.commits.iter().find(|c| c.hash == main_commit).unwrap();
+        assert!(tagged.refs.iter().any(|r| r.kind == "tag" && r.name == "v1.0.0"));
+
+        let detail = commit_detail(path, &main_commit).unwrap();
+        assert_eq!(detail.files.len(), 2);
+        assert!(detail.insertions >= 2);
+        assert!(detail.deletions >= 1);
+
+        let single_diff = commit_diff(path, &main_commit, Some("a.md")).unwrap();
+        assert!(single_diff.contains("a.md"));
+        assert!(!single_diff.contains("updated b"));
+
+        // Create branch from historical start point
+        create_branch(path, "from-base", false, Some(&base_hash)).unwrap();
+        let branch_tip = run_git(path, &["rev-parse", "from-base"]).unwrap().trim().to_string();
+        assert_eq!(branch_tip, base_hash);
+
+        let current_scope = graph(path, 20, 0, "current").unwrap();
+        assert!(!current_scope.commits.is_empty());
     }
 }
