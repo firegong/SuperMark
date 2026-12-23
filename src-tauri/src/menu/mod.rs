@@ -247,6 +247,7 @@ pub fn refresh_app_menu<R: Runtime>(app: &AppHandle<R>) {
     if let Ok(menu) = build_app_menu(app) {
         let _ = app.set_menu(menu);
         apply_view_state(app, current_view_state());
+        crate::windows_theme::reattach_after_menu_refresh(app);
     }
 }
 
@@ -1263,9 +1264,11 @@ fn apply_expected_view_state<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         state.sync_scroll = !state.sync_scroll;
     } else if menu_id == "view.theme.light" {
         sync_theme_mode_menu(app, false);
+        crate::windows_theme::apply_app_theme(app, false);
         return;
     } else if menu_id == "view.theme.dark" {
         sync_theme_mode_menu(app, true);
+        crate::windows_theme::apply_app_theme(app, true);
         return;
     } else {
         return;

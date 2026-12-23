@@ -67,8 +67,8 @@ function resolveImagePath(src: string): string | null {
   if (trimmed === '') {
     return null;
   }
-  // Already absolute / special schemes: leave them alone.
-  if (/^(https?:|data:|asset:|file:|blob:|tauri:|#)/i.test(trimmed)) {
+  // Already absolute / special URI schemes (keep single-letter Windows drive paths like C:\ resolvable).
+  if (/^(#|\/\/|[a-z][a-z0-9+.-]+:)/i.test(trimmed)) {
     return null;
   }
   let decoded = trimmed;
@@ -78,11 +78,24 @@ function resolveImagePath(src: string): string | null {
     decoded = trimmed;
   }
   const base = parentDir(path);
-  const absolute = decoded.startsWith('/') || decoded.startsWith('\\')
+  const isAbsolutePath = decoded.startsWith('/') || decoded.startsWith('\\') || /^[a-z]:[\\/]/i.test(decoded);
+  const absolute = isAbsolutePath
     ? decoded
     : base + decoded;
   // Normalize separators to forward slashes for Tauri's asset protocol (Windows).
   return absolute.replace(/\\/g, '/');
+}
+
+function convertAssetPathToUrl(normalizedPath: string): string | null {
+  const conv = (window as unknown as { __TAURI_INTERNALS__?: { convertFileSrc?: (p: string, protocol?: string) => string } }).__TAURI_INTERNALS__?.convertFileSrc;
+  if (typeof conv !== 'function') {
+    return null;
+  }
+  try {
+    return conv(normalizedPath, 'asset');
+  } catch {
+    return null;
+  }
 }
 
 /** Resolves a possibly-relative image src and converts it to a loadable asset URL. */
@@ -91,15 +104,7 @@ export function resolveImageUrl(src: string): string | null {
   if (normalized === null) {
     return null;
   }
-  const conv = (window as unknown as { __TAURI_INTERNALS__?: { convertFileSrc?: (p: string, protocol?: string) => string } }).__TAURI_INTERNALS__?.convertFileSrc;
-  if (typeof conv !== 'function') {
-    return null;
-  }
-  try {
-    return conv(normalized, 'asset');
-  } catch {
-    return null;
-  }
+  return convertAssetPathToUrl(normalized);
 }
 
 /** Bumped when an asset changed on disk: appended to asset URLs so the webview drops its cache. */
@@ -142,11 +147,27 @@ function watchPreviewAssets(paths: string[]): void {
   })();
 }
 
-/** Walks `container` and rewrites relative `<img src>` to asset URLs. */
+/** Walks `container` and rewrites relative `<img src>` to asset URLs (idempotent and self-healing). */
 export function resolvePreviewImages(container: ParentNode): void {
   const images = container.querySelectorAll('img');
   const assetPaths: string[] = [];
   images.forEach(img => {
+    const existingAssetPath = img.getAttribute('data-sm-asset-path');
+    if (existingAssetPath !== null && existingAssetPath.length > 0) {
+      assetPaths.push(existingAssetPath);
+      const converted = convertAssetPathToUrl(existingAssetPath);
+      if (converted !== null) {
+        const expected = converted + previewAssetQuery();
+        if (img.getAttribute('src') !== expected) {
+          img.setAttribute('src', expected);
+        } else if (img.complete && img.naturalWidth === 0) {
+          // Retry evicted or transiently failed local asset loads after app switches.
+          img.setAttribute('src', expected);
+        }
+      }
+      return;
+    }
+
     const src = img.getAttribute('src');
     if (src === null) {
       return;
@@ -158,8 +179,7 @@ export function resolvePreviewImages(container: ParentNode): void {
     }
     if (assetPath !== null) {
       assetPaths.push(assetPath);
-      // Remembered so copying the preview can read the original bytes without the webview's
-      // custom-protocol fetch rules.
+      // Remembered so copying the preview and refreshing after focus changes use the original path.
       img.setAttribute('data-sm-asset-path', assetPath);
     }
     img.setAttribute('src', resolved + previewAssetQuery());
@@ -167,9 +187,20 @@ export function resolvePreviewImages(container: ParentNode): void {
   watchPreviewAssets(assetPaths);
 }
 
-// Register the global setter used by the desktop host.
+// Register global setters used by the desktop/native hosts.
 if (typeof window !== 'undefined') {
-  (window as unknown as { __markeditSetDocumentPath?: (p: string | null) => void }).__markeditSetDocumentPath = (p: string | null) => {
+  const w = window as unknown as {
+    __markeditSetDocumentPath?: (p: string | null) => void;
+    __markeditRefreshPreviewImages?: () => void;
+  };
+  w.__markeditSetDocumentPath = (p: string | null) => {
     setDocumentPath(p);
+  };
+  w.__markeditRefreshPreviewImages = () => {
+    try {
+      resolvePreviewImages(document);
+    } catch {
+      // ignore
+    }
   };
 }

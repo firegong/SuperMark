@@ -3170,10 +3170,19 @@ li.markedit-preview-task-item > p {
 }
 
 .cm-live-image-wrap {
-  display: inline-block;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
   margin: 6px 0;
   max-width: 100%;
   cursor: pointer;
+}
+
+.cm-live-image-wrap.is-active-preview {
+  margin: 4px 0 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--chrome-accent);
+  opacity: 0.96;
 }
 
 .cm-live-image-wrap img {
@@ -3182,6 +3191,8 @@ li.markedit-preview-task-item > p {
   max-height: 480px;
   border-radius: 6px;
   border: 1px solid var(--chrome-border);
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .cm-live-image-wrap:hover img {
@@ -3191,6 +3202,7 @@ li.markedit-preview-task-item > p {
 
 .cm-live-image-wrap.is-inline {
   display: inline-flex;
+  width: auto;
   align-items: center;
   margin: 0 2px;
   vertical-align: middle;
@@ -4889,6 +4901,116 @@ li.markedit-preview-task-item > p {
 .markedit-doc-tab-new-btn:hover {
   background: var(--chrome-hover, rgba(128, 128, 128, 0.1));
   color: var(--chrome-text, inherit);
+}
+
+.markedit-doc-tab-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 1px 4px;
+}
+
+.markedit-doc-tab-actions-sep {
+  width: 1px;
+  height: 13px;
+  margin: 0 3px;
+  background: var(--chrome-border, rgba(128, 128, 128, 0.25));
+}
+
+.markedit-doc-tab-action-btn {
+  appearance: none;
+  flex-shrink: 0;
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--chrome-text-secondary, #777777);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.markedit-doc-tab-action-btn:hover,
+.markedit-doc-tab-action-btn[aria-expanded='true'] {
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.12));
+  color: var(--chrome-text, inherit);
+}
+
+.markedit-hybrid-toggle-btn.is-active {
+  color: var(--chrome-accent, #005fb8);
+  background: color-mix(in srgb, var(--chrome-accent, #005fb8) 14%, transparent);
+}
+
+.markedit-hybrid-toggle-btn.is-active:hover {
+  background: color-mix(in srgb, var(--chrome-accent, #005fb8) 22%, transparent);
+  color: var(--chrome-accent, #005fb8);
+}
+
+.markedit-tools-dropdown {
+  position: fixed;
+  z-index: 9999;
+  min-width: 220px;
+  max-width: min(280px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--chrome-bg-solid, #ffffff);
+  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.24));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.2);
+  color: var(--chrome-text, inherit);
+  font-size: var(--chrome-ui-font-body, 12px);
+  box-sizing: border-box;
+}
+
+.markedit-tools-dropdown-item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.markedit-tools-dropdown-item:hover,
+.markedit-tools-dropdown-item:focus-visible {
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.12));
+  outline: none;
+}
+
+.markedit-tools-dropdown-check {
+  flex: 0 0 14px;
+  width: 14px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--chrome-accent, #005fb8);
+}
+
+.markedit-tools-dropdown-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.markedit-tools-dropdown-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--chrome-border, rgba(128, 128, 128, 0.22));
 }
 
 /* Template Picker Modal (M9.3) */

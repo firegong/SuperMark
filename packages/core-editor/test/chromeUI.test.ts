@@ -1471,6 +1471,65 @@ describe('Native View menu state', () => {
     expect(viewStates(invoke).at(-1)).toMatchObject({ mode: 'editor', livePreview: true });
   });
 
+  test('Preview image URLs stay intact across Hybrid toggle, window focus, and view mode switches', async () => {
+    const invoke = jest.fn<Invoke>(async () => ({}));
+    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke,
+      convertFileSrc: (filePath: string) => {
+        const clean = filePath.replace(/^\/+/, '');
+        return `supermark-asset://workspace/${clean.split('/').map(encodeURIComponent).join('/')}`;
+      },
+    };
+    const setPath = (window as unknown as { __markeditSetDocumentPath?: (p: string | null) => void }).__markeditSetDocumentPath;
+    setPath?.('/Users/me/notes/guide.md');
+
+    document.body.innerHTML = '';
+    const doc = '# Images\n\n![fig](images/fig.png)\n';
+    editor.setUp(doc, livePreviewExtension());
+    const view = window.editor;
+    view.dispatch({ selection: { anchor: 0 } });
+
+    const ui = window.chromeUI as ChromeUI;
+    ui.setMarkdownPreviewMode('preview');
+    await tick();
+
+    const expectedPrefix = 'supermark-asset://workspace/Users/me/notes/images/fig.png';
+    const checkImg = () => {
+      const img = document.querySelector('.markedit-markdown-preview-pane img');
+      expect(img).not.toBeNull();
+      const src = img?.getAttribute('src') ?? '';
+      expect(src.startsWith(expectedPrefix)).toBe(true);
+      expect(src.match(/supermark-asset:\/\//g)?.length).toBe(1);
+    };
+    checkImg();
+
+    // Toggle Hybrid View ON and OFF while staying in Preview mode.
+    ui.setEditorLivePreview(true);
+    await tick();
+    checkImg();
+    ui.setEditorLivePreview(false);
+    await tick();
+    checkImg();
+
+    // Simulate returning from another app.
+    window.dispatchEvent(new Event('focus'));
+    (window as unknown as { __markeditRefreshPreviewImages?: () => void }).__markeditRefreshPreviewImages?.();
+    await tick();
+    checkImg();
+
+    // Cycle Preview -> Split -> Edit -> Preview.
+    ui.setMarkdownPreviewMode('split');
+    await tick();
+    checkImg();
+    ui.setMarkdownPreviewMode('editor');
+    await tick();
+    ui.setMarkdownPreviewMode('preview');
+    await tick();
+    checkImg();
+
+    setPath?.(null);
+  });
+
   test('Settings Editor tab exposes Live Preview in Editor (Hybrid View) toggle and selectable element filters', async () => {
     const invoke = jest.fn<Invoke>(async () => ({}));
     (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = { invoke };
@@ -1998,10 +2057,11 @@ describe('Live Editor Preview Extension', () => {
 
     expect(wraps[2].classList.contains('is-inline')).toBe(true);
 
-    // Clicking the standalone rendered image unfolds it for editing.
+    // Clicking the standalone rendered image unfolds raw Markdown source above a live preview.
     wraps[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
     view.requestMeasure();
-    expect(view.dom.querySelectorAll('.cm-live-image-wrap').length).toBe(2);
+    expect(view.dom.querySelectorAll('.cm-live-image-wrap:not(.is-active-preview)').length).toBe(2);
+    expect(view.dom.querySelectorAll('.cm-live-image-wrap.is-active-preview').length).toBe(1);
     const activeLine = view.state.doc.lineAt(view.state.selection.main.anchor);
     expect(activeLine.text).toContain('![Architecture](assets/flow.png');
 

@@ -42,6 +42,8 @@ describe('Document Tabs & Session Restoration (M8.4)', () => {
     setDocumentPath(null);
     delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
     delete (window as unknown as { chromeUI?: unknown }).chromeUI;
+    delete (window as unknown as { __SUPERMARK_IPAD__?: boolean }).__SUPERMARK_IPAD__;
+    delete (window as unknown as { __SUPERMARK_MACOS_NATIVE__?: boolean }).__SUPERMARK_MACOS_NATIVE__;
     document.body.innerHTML = '';
   });
 
@@ -180,5 +182,79 @@ describe('Document Tabs & Session Restoration (M8.4)', () => {
     expect(remaining[0].isDirty).toBe(false);
     expect(window.editor.state.doc.toString()).toBe('');
     expect(isContentDirty()).toBe(false);
+  });
+
+  test('renders desktop Hybrid toggle and Tools menu actions on non-Apple-Swift hosts', () => {
+    const hybridBtn = document.querySelector<HTMLButtonElement>('.markedit-hybrid-toggle-btn');
+    const toolsBtn = document.querySelector<HTMLButtonElement>('.markedit-tools-menu-btn');
+    expect(hybridBtn).not.toBeNull();
+    expect(toolsBtn).not.toBeNull();
+
+    const toggleEditorLivePreview = jest.fn();
+    const openGraphModal = jest.fn();
+    const openSettings = jest.fn();
+    (window as unknown as {
+      chromeUI?: {
+        toggleEditorLivePreview: typeof toggleEditorLivePreview;
+        openGraphModal: typeof openGraphModal;
+        openSettings: typeof openSettings;
+      };
+    }).chromeUI = {
+      toggleEditorLivePreview,
+      openGraphModal,
+      openSettings,
+    };
+
+    hybridBtn?.click();
+    expect(toggleEditorLivePreview).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new CustomEvent('markedit-view-state-changed', {
+      detail: { mode: 'editor', livePreview: true },
+    }));
+    expect(hybridBtn?.classList.contains('is-active')).toBe(true);
+    expect(hybridBtn?.getAttribute('aria-pressed')).toBe('true');
+
+    window.dispatchEvent(new CustomEvent('markedit-view-state-changed', {
+      detail: { mode: 'editor', livePreview: false },
+    }));
+    expect(hybridBtn?.classList.contains('is-active')).toBe(false);
+    expect(hybridBtn?.getAttribute('aria-pressed')).toBe('false');
+
+    // Open Tools menu and verify item dispatch + auto-close
+    toolsBtn?.click();
+    expect(toolsBtn?.getAttribute('aria-expanded')).toBe('true');
+    const menu = document.querySelector('.markedit-tools-dropdown');
+    expect(menu).not.toBeNull();
+
+    const items = Array.from(menu?.querySelectorAll<HTMLButtonElement>('.markedit-tools-dropdown-item') ?? []);
+    const graphItem = items.find(el => el.textContent.includes('Knowledge Graph'));
+    expect(graphItem).toBeDefined();
+    graphItem?.click();
+    expect(openGraphModal).toHaveBeenCalledWith('workspace');
+    expect(document.querySelector('.markedit-tools-dropdown')).toBeNull();
+    expect(toolsBtn?.getAttribute('aria-expanded')).toBe('false');
+
+    // Escape closes an open Tools menu
+    toolsBtn?.click();
+    expect(document.querySelector('.markedit-tools-dropdown')).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('.markedit-tools-dropdown')).toBeNull();
+  });
+
+  test('omits desktop Hybrid toggle and Tools menu on native iPadOS and macOS Swift hosts', () => {
+    resetTabsForTesting();
+    document.body.innerHTML = '';
+    (window as unknown as { __SUPERMARK_IPAD__?: boolean }).__SUPERMARK_IPAD__ = true;
+    initDocumentTabs(document.body);
+    expect(document.querySelector('.markedit-hybrid-toggle-btn')).toBeNull();
+    expect(document.querySelector('.markedit-tools-menu-btn')).toBeNull();
+
+    resetTabsForTesting();
+    document.body.innerHTML = '';
+    delete (window as unknown as { __SUPERMARK_IPAD__?: boolean }).__SUPERMARK_IPAD__;
+    (window as unknown as { __SUPERMARK_MACOS_NATIVE__?: boolean }).__SUPERMARK_MACOS_NATIVE__ = true;
+    initDocumentTabs(document.body);
+    expect(document.querySelector('.markedit-hybrid-toggle-btn')).toBeNull();
+    expect(document.querySelector('.markedit-tools-menu-btn')).toBeNull();
   });
 });

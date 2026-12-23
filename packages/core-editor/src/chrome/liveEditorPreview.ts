@@ -1,5 +1,5 @@
-import { EditorView, Decoration, DecorationSet, WidgetType } from '@codemirror/view';
-import { Compartment, StateField, type EditorState, type Extension } from '@codemirror/state';
+import { EditorView, Decoration, DecorationSet, WidgetType, ViewPlugin, keymap } from '@codemirror/view';
+import { Compartment, Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { isMarkdownFilePath } from '../common/documentKind';
 import { getDocumentPath, resolvePreviewImages } from '../common/documentPath';
 import {
@@ -13,17 +13,64 @@ import {
 } from '../modules/markdown-renderer';
 import { includeOptions } from '../modules/markdown-renderer/preview/includeLoader';
 
+interface PointerLockState {
+  lockedLines: ReadonlySet<number>;
+}
+
+const setPointerLockEffect = StateEffect.define<PointerLockState | null>();
+
+const pointerLockField = StateField.define<PointerLockState | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const effect of tr.effects) {
+      if (effect.is(setPointerLockEffect)) {
+        return effect.value;
+      }
+    }
+    if (tr.docChanged) {
+      return null;
+    }
+    return value;
+  },
+});
+
+function rangeOverlapsLockedLines(state: EditorState, from: number, to: number, lockedLines: ReadonlySet<number>): boolean {
+  if (lockedLines.size === 0) {
+    return false;
+  }
+  const startLine = state.doc.lineAt(Math.max(0, Math.min(from, state.doc.length))).number;
+  const endLine = state.doc.lineAt(Math.max(0, Math.min(to, state.doc.length))).number;
+  for (let ln = startLine; ln <= endLine; ln += 1) {
+    if (lockedLines.has(ln)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Inclusive range overlap check so placing the cursor at the very start or end of a
  * decorated span or line (including via ArrowUp/ArrowDown or clicking a widget) unfolds
- * the raw Markdown for editing.
+ * the raw Markdown for editing. While a pointer drag is in progress (`pointerLockField`),
+ * only lines that were already active before `mousedown` stay unfolded so hidden syntax
+ * never expands horizontally under the pointer mid-click.
  */
-function isRangeActive(state: EditorState, from: number, to: number): boolean {
+function isRangeRevealed(state: EditorState, from: number, to: number): boolean {
+  const lock = state.field(pointerLockField, false);
+  if (lock !== null && lock !== undefined) {
+    return rangeOverlapsLockedLines(state, from, to, lock.lockedLines);
+  }
   return state.selection.ranges.some(range => range.from <= to && range.to >= from);
 }
 
-function isLineActive(state: EditorState, line: { from: number; to: number }): boolean {
-  return isRangeActive(state, line.from, line.to);
+function isLineRevealed(state: EditorState, line: { from: number; to: number }): boolean {
+  return isRangeRevealed(state, line.from, line.to);
+}
+
+function disableImageDragging(root: ParentNode): void {
+  root.querySelectorAll('img').forEach(img => {
+    img.draggable = false;
+  });
 }
 
 function isSafeImageSrc(src: string): boolean {
@@ -192,12 +239,14 @@ function attachClickToEdit(
   view: EditorView,
   getTargetPos: (event: MouseEvent, view: EditorView) => number,
 ): void {
+  const shouldIgnore = (target: HTMLElement | null) =>
+    target?.closest('.cm-live-table-actions, summary, .msm-tab-button, .cm-live-block-edit-btn') !== null;
+
   element.addEventListener('mousedown', event => {
     if (event.button !== 0 || event.shiftKey) {
       return;
     }
-    const target = event.target as HTMLElement | null;
-    if (target?.closest('.cm-live-table-actions') !== null) {
+    if (shouldIgnore(event.target as HTMLElement | null)) {
       return;
     }
     const maxPos = view.state.doc.length;
@@ -207,16 +256,29 @@ function attachClickToEdit(
     view.focus();
     view.dispatch({
       selection: { anchor },
+      effects: setPointerLockEffect.of(null),
       scrollIntoView: true,
     });
   });
+
+  for (const type of ['mouseup', 'click'] as const) {
+    element.addEventListener(type, event => {
+      if (event.button !== 0 || event.shiftKey) {
+        return;
+      }
+      if (shouldIgnore(event.target as HTMLElement | null)) {
+        return;
+      }
+      event.stopPropagation();
+    });
+  }
 }
 
 function isPrimaryClickEvent(event: Event): boolean {
   if (event.type === 'click') {
     return true;
   }
-  if (event.type === 'mousedown') {
+  if (event.type === 'mousedown' || event.type === 'mouseup') {
     const mouse = event as MouseEvent;
     return mouse.button === 0 && !mouse.shiftKey;
   }
@@ -436,6 +498,7 @@ class NoteEmbedWidget extends WidgetType {
     const rendered = superMarkdownEngine.render(syntax, incOpts);
     wrapper.innerHTML = rendered;
     resolvePreviewImages(wrapper);
+    disableImageDragging(wrapper);
     attachClickToEdit(wrapper, view, () => this.editPos);
     return wrapper;
   }
@@ -625,6 +688,7 @@ class TableWidget extends WidgetType {
       tbl.classList.add('cm-live-table');
     });
     resolvePreviewImages(tableHolder);
+    disableImageDragging(tableHolder);
     void hydrateDiagrams(tableHolder);
 
     tableHolder.addEventListener('mouseover', event => {
@@ -713,6 +777,7 @@ class SuperMarkBlockWidget extends WidgetType {
       });
     }
     resolvePreviewImages(wrapper);
+    disableImageDragging(wrapper);
     void hydrateDiagrams(wrapper);
 
     // Wire interactive tabsets inside fenced divs without forcing source unfold.
@@ -794,7 +859,9 @@ class ImageWidget extends WidgetType {
     private readonly caption: string,
     private readonly width: string,
     private readonly blockMode: boolean,
-    private readonly editPos: number,
+    private readonly altPos: number,
+    private readonly urlPos: number,
+    private readonly previewOnly = false,
   ) {
     super();
   }
@@ -806,7 +873,9 @@ class ImageWidget extends WidgetType {
       this.caption === other.caption &&
       this.width === other.width &&
       this.blockMode === other.blockMode &&
-      this.editPos === other.editPos
+      this.altPos === other.altPos &&
+      this.urlPos === other.urlPos &&
+      this.previewOnly === other.previewOnly
     );
   }
 
@@ -816,13 +885,19 @@ class ImageWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const wrapper = document.createElement(this.blockMode ? 'figure' : 'span');
-    wrapper.className = this.blockMode
-      ? 'cm-live-image-wrap'
-      : 'cm-live-image-wrap is-inline';
+    const classes = ['cm-live-image-wrap'];
+    if (!this.blockMode) {
+      classes.push('is-inline');
+    }
+    if (this.previewOnly) {
+      classes.push('is-active-preview');
+    }
+    wrapper.className = classes.join(' ');
 
     const img = document.createElement('img');
     img.src = this.src;
     img.alt = this.alt;
+    img.draggable = false;
     if (this.caption !== '') {
       img.title = this.caption;
     }
@@ -849,7 +924,19 @@ class ImageWidget extends WidgetType {
     }
 
     resolvePreviewImages(wrapper);
-    attachClickToEdit(wrapper, view, () => this.editPos);
+    disableImageDragging(wrapper);
+    attachClickToEdit(wrapper, view, event => {
+      if (this.previewOnly) {
+        return this.urlPos;
+      }
+      if (this.alt.length > 0) {
+        const rect = wrapper.getBoundingClientRect();
+        if (rect.width > 0 && event.clientX < rect.left + rect.width * 0.4) {
+          return this.altPos;
+        }
+      }
+      return this.urlPos;
+    });
     return wrapper;
   }
 }
@@ -881,6 +968,7 @@ const WIKI_IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 interface ParsedImageSpan {
   start: number;
   end: number;
+  urlStart: number;
   src: string;
   alt: string;
   caption: string;
@@ -1034,7 +1122,7 @@ function findImageSpans(text: string, allowWikiEmbeds: boolean): ParsedImageSpan
           } else if (modifier !== '') {
             alt = modifier;
           }
-          spans.push({ start: i, end: close + 2, src: target, alt, caption: '', width });
+          spans.push({ start: i, end: close + 2, urlStart: i + 3, src: target, alt, caption: '', width });
           i = close + 1;
           continue;
         }
@@ -1051,6 +1139,7 @@ function findImageSpans(text: string, allowWikiEmbeds: boolean): ParsedImageSpan
           spans.push({
             start: i,
             end: attrs.end,
+            urlStart: closeBracket + 2,
             src: dest.src,
             alt,
             caption: attrs.caption || dest.title,
@@ -1333,7 +1422,7 @@ function buildDecorations(state: EditorState): DecorationSet {
 
       const source = parts.join('\n').trim();
       const editPos = lineNumber + 1 <= doc.lines ? doc.line(lineNumber + 1).from : line.from;
-      if (source.length > 0 && !isRangeActive(state, line.from, endLine.to)) {
+      if (source.length > 0 && !isRangeRevealed(state, line.from, endLine.to)) {
         decorations.push(
           Decoration.replace({ widget: new DiagramWidget(lang, source, editPos), block: true }).range(line.from, endLine.to),
         );
@@ -1362,7 +1451,7 @@ function buildDecorations(state: EditorState): DecorationSet {
         const trailing = trimmed.slice(closeOnSameLine + 2).trim();
         if (latex.length > 0) {
           if (trailing.length === 0) {
-            if (!isRangeActive(state, line.from, line.to)) {
+            if (!isRangeRevealed(state, line.from, line.to)) {
               decorations.push(
                 Decoration.replace({
                   widget: new MathWidget(latex, true, line.from + leadingSpaces + 2),
@@ -1375,7 +1464,7 @@ function buildDecorations(state: EditorState): DecorationSet {
           // Single-line `$$ ... $$ (8.1)` or `[#eq:...]` with trailing annotation on same line
           const spanFrom = line.from + leadingSpaces;
           const spanTo = spanFrom + closeOnSameLine + 2;
-          if (!isLineActive(state, line) && !isRangeActive(state, spanFrom, spanTo)) {
+          if (!isLineRevealed(state, line) && !isRangeRevealed(state, spanFrom, spanTo)) {
             decorations.push(
               Decoration.replace({
                 widget: new MathWidget(latex, false, spanFrom + 2),
@@ -1414,7 +1503,7 @@ function buildDecorations(state: EditorState): DecorationSet {
         if (closed) {
           const latex = parts.join('\n').trim();
           const editPos = lineNumber + 1 <= doc.lines ? doc.line(lineNumber + 1).from : startLine.from;
-          if (latex.length > 0 && !isRangeActive(state, startLine.from, endLine.to)) {
+          if (latex.length > 0 && !isRangeRevealed(state, startLine.from, endLine.to)) {
             decorations.push(
               Decoration.replace({
                 widget: new MathWidget(latex, true, editPos),
@@ -1465,7 +1554,7 @@ function buildDecorations(state: EditorState): DecorationSet {
         }
       }
 
-      if (!isRangeActive(state, line.from, endLine.to)) {
+      if (!isRangeRevealed(state, line.from, endLine.to)) {
         decorations.push(
           Decoration.replace({
             widget: new SuperMarkBlockWidget(calloutLines.join('\n'), calloutFroms, 'callout'),
@@ -1513,7 +1602,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       }
 
       if (closed) {
-        if (!isRangeActive(state, line.from, endLine.to)) {
+        if (!isRangeRevealed(state, line.from, endLine.to)) {
           decorations.push(
             Decoration.replace({
               widget: new SuperMarkBlockWidget(divLines.join('\n'), divFroms, 'div'),
@@ -1564,7 +1653,7 @@ function buildDecorations(state: EditorState): DecorationSet {
           gridFroms.push(capLine.from);
         }
         const tableEnd = doc.line(endLineNum).to;
-        if (!isRangeActive(state, line.from, tableEnd)) {
+        if (!isRangeRevealed(state, line.from, tableEnd)) {
           decorations.push(
             Decoration.replace({
               widget: new SuperMarkBlockWidget(gridLines.join('\n'), gridFroms, 'table'),
@@ -1612,7 +1701,7 @@ function buildDecorations(state: EditorState): DecorationSet {
         }
 
         const tableEnd = doc.line(current - 1).to;
-        if (elements.tables && !isRangeActive(state, line.from, tableEnd)) {
+        if (elements.tables && !isRangeRevealed(state, line.from, tableEnd)) {
           decorations.push(
             Decoration.replace({
               widget: new TableWidget(headerLines, sepLine.text, rows, captionLine, lineFroms),
@@ -1633,7 +1722,9 @@ function buildDecorations(state: EditorState): DecorationSet {
       const after = line.text.slice(imgSpan.end).trim();
       const onlyTrailingRef = after === '' || /^\[#[^\]\s]+\]$/.test(after);
       if (before === '' && onlyTrailingRef) {
-        if (!isRangeActive(state, line.from, line.to)) {
+        const altPos = line.from + imgSpan.start + 2;
+        const urlPos = line.from + imgSpan.urlStart;
+        if (!isRangeRevealed(state, line.from, line.to)) {
           decorations.push(
             Decoration.replace({
               widget: new ImageWidget(
@@ -1642,10 +1733,31 @@ function buildDecorations(state: EditorState): DecorationSet {
                 imgSpan.caption,
                 imgSpan.width,
                 true,
-                line.from + imgSpan.start + 2,
+                altPos,
+                urlPos,
+                false,
               ),
               block: true,
             }).range(line.from, line.to),
+          );
+        } else {
+          // Keep the raw Markdown source editable on top with the live image preview right below it,
+          // avoiding a jarring layout collapse when clicking into an image link to edit it.
+          decorations.push(
+            Decoration.widget({
+              widget: new ImageWidget(
+                imgSpan.src,
+                imgSpan.alt,
+                imgSpan.caption,
+                imgSpan.width,
+                true,
+                altPos,
+                urlPos,
+                true,
+              ),
+              block: true,
+              side: 1,
+            }).range(line.to),
           );
         }
         continue;
@@ -1658,7 +1770,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       const rawTarget = noteEmbedMatch[1].trim();
       const filePart = rawTarget.split('|')[0].split('#')[0].trim();
       if (!WIKI_IMAGE_EXT.test(filePart)) {
-        if (!isRangeActive(state, line.from, line.to)) {
+        if (!isRangeRevealed(state, line.from, line.to)) {
           decorations.push(
             Decoration.replace({
               widget: new NoteEmbedWidget(rawTarget, line.from + line.text.indexOf('![[') + 3),
@@ -1670,7 +1782,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       }
     }
 
-    if (isLineActive(state, line)) {
+    if (isLineRevealed(state, line)) {
       continue;
     }
 
@@ -1728,7 +1840,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       for (const imgSpan of lineImages) {
         const from = line.from + imgSpan.start;
         const to = line.from + imgSpan.end;
-        if (!isRangeActive(state, from, to) && !overlapsAny(lineOccupied, from, to)) {
+        if (!isRangeRevealed(state, from, to) && !overlapsAny(lineOccupied, from, to)) {
           lineOccupied.push([from, to]);
           decorations.push(
             Decoration.replace({
@@ -1739,6 +1851,8 @@ function buildDecorations(state: EditorState): DecorationSet {
                 imgSpan.width,
                 false,
                 from + 2,
+                line.from + imgSpan.urlStart,
+                false,
               ),
             }).range(from, to),
           );
@@ -1751,7 +1865,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       for (const span of findInlineMathSpans(line.text)) {
         const from = line.from + span.start;
         const to = line.from + span.end;
-        if (!isRangeActive(state, from, to) && !overlapsAny(lineOccupied, from, to)) {
+        if (!isRangeRevealed(state, from, to) && !overlapsAny(lineOccupied, from, to)) {
           lineOccupied.push([from, to]);
           decorations.push(Decoration.replace({ widget: new MathWidget(span.latex, false, from + 1) }).range(from, to));
         }
@@ -1775,12 +1889,13 @@ function buildDecorations(state: EditorState): DecorationSet {
 }
 
 export function createLivePreviewExtension(): Extension {
-  const field = StateField.define<DecorationSet>({
+  const decoField = StateField.define<DecorationSet>({
     create(state) {
       return buildDecorations(state);
     },
     update(decorations, transaction) {
-      if (transaction.docChanged || transaction.selection) {
+      const hasLockEffect = transaction.effects.some(e => e.is(setPointerLockEffect));
+      if (transaction.docChanged || transaction.selection || hasLockEffect) {
         return buildDecorations(transaction.state);
       }
       return decorations;
@@ -1788,7 +1903,115 @@ export function createLivePreviewExtension(): Extension {
     provide: f => EditorView.decorations.from(f),
   });
 
-  return field;
+  const pointerLockPlugin = ViewPlugin.fromClass(class {
+    private readonly release: () => void;
+    private readonly onMouseDown: (event: MouseEvent) => void;
+
+    constructor(private readonly view: EditorView) {
+      this.release = () => {
+        const current = this.view.state.field(pointerLockField, false);
+        if (current !== null && current !== undefined) {
+          this.view.dispatch({ effects: setPointerLockEffect.of(null) });
+        }
+      };
+      this.onMouseDown = (event: MouseEvent) => {
+        if (event.button !== 0 || event.shiftKey) {
+          return;
+        }
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (target === null) {
+          return;
+        }
+        if (target.closest('.cm-live-image-wrap, .cm-live-table-wrap, .cm-live-mermaid, .cm-live-math, .cm-live-embed, .cm-live-supermark-block, .cm-live-hr, .cm-live-checkbox, .cm-live-checkbox-ext') !== null) {
+          return;
+        }
+        const lockedLines = new Set<number>();
+        for (const range of this.view.state.selection.ranges) {
+          const startLine = this.view.state.doc.lineAt(range.from).number;
+          const endLine = this.view.state.doc.lineAt(range.to).number;
+          for (let ln = startLine; ln <= endLine; ln += 1) {
+            lockedLines.add(ln);
+          }
+        }
+        this.view.dispatch({ effects: setPointerLockEffect.of({ lockedLines }) });
+      };
+      this.view.contentDOM.addEventListener('mousedown', this.onMouseDown, true);
+      window.addEventListener('mouseup', this.release, true);
+      window.addEventListener('pointercancel', this.release, true);
+      window.addEventListener('blur', this.release);
+    }
+
+    destroy(): void {
+      this.view.contentDOM.removeEventListener('mousedown', this.onMouseDown, true);
+      window.removeEventListener('mouseup', this.release, true);
+      window.removeEventListener('pointercancel', this.release, true);
+      window.removeEventListener('blur', this.release);
+    }
+  });
+
+  const stepIntoBlock = (view: EditorView, forward: boolean): boolean => {
+    const state = view.state;
+    const sel = state.selection;
+    if (sel.ranges.length !== 1 || !sel.main.empty) {
+      return false;
+    }
+    const range = sel.main;
+    const currentLine = state.doc.lineAt(range.head);
+    const nextLineNum = currentLine.number + (forward ? 1 : -1);
+    if (nextLineNum < 1 || nextLineNum > state.doc.lines) {
+      return false;
+    }
+    const moved = view.moveVertically(range, forward);
+    const movedLine = state.doc.lineAt(moved.head);
+    if (movedLine.number === currentLine.number) {
+      return false;
+    }
+
+    const targetLine = state.doc.line(nextLineNum);
+    const decos = state.field(decoField, false);
+    if (decos === undefined) {
+      return false;
+    }
+    const blocks: Array<{ from: number; to: number }> = [];
+    decos.between(targetLine.from, targetLine.to, (from, to, value) => {
+      if (from < to && value.spec.block === true) {
+        blocks.push({ from, to });
+      }
+    });
+    if (blocks.length === 0) {
+      return false;
+    }
+    const found = blocks[0];
+    const skippedOrAtFarEnd = forward
+      ? moved.head > targetLine.to || moved.head === found.to
+      : moved.head < targetLine.from || moved.head === found.from;
+    if (!skippedOrAtFarEnd) {
+      return false;
+    }
+    view.dispatch({
+      selection: { anchor: targetLine.from },
+      effects: setPointerLockEffect.of(null),
+      scrollIntoView: true,
+    });
+    return true;
+  };
+
+  const arrowKeymap = Prec.high(keymap.of([
+    { key: 'ArrowDown', run: view => stepIntoBlock(view, true) },
+    { key: 'ArrowUp', run: view => stepIntoBlock(view, false) },
+  ]));
+
+  const keydownRelease = EditorView.domEventHandlers({
+    keydown(_event, view) {
+      const current = view.state.field(pointerLockField, false);
+      if (current !== null && current !== undefined) {
+        view.dispatch({ effects: setPointerLockEffect.of(null) });
+      }
+      return false;
+    },
+  });
+
+  return [pointerLockField, decoField, pointerLockPlugin, arrowKeymap, keydownRelease];
 }
 
 // ---------------------------------------------------------------------------------------------

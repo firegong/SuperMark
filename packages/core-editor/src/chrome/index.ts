@@ -73,7 +73,9 @@ import {
   registerMathPlugin,
   getActiveMarkdownRenderer,
   listDiagramPlugins,
+  getDiagramServer,
   setDiagramServer,
+  getDiagramRendering,
   setDiagramRendering,
   clearDiagramCache,
   diagramPlaceholder,
@@ -474,8 +476,11 @@ export function initChromeUI(): void {
       setMarkdownRenderer(id);
     },
     setDiagramServer(url) {
+      const prev = getDiagramServer();
       setDiagramServer(url);
-      refreshMarkdownPreview();
+      if (getDiagramServer() !== prev) {
+        refreshMarkdownPreview();
+      }
     },
     togglePreviewSyncScroll() {
       togglePreviewSyncScroll();
@@ -543,8 +548,11 @@ export function initChromeUI(): void {
       void exportDocumentWithPandoc(format);
     },
     setDiagramRendering(mode) {
+      const prev = getDiagramRendering();
       setDiagramRendering(mode);
-      refreshMarkdownPreview();
+      if (getDiagramRendering() !== prev) {
+        refreshMarkdownPreview();
+      }
     },
     setUiFontSize(size) {
       applyUiFontSize(size);

@@ -12,6 +12,7 @@ import {
   snapshotHistoryCleanState,
 } from '../modules/history';
 import { getLineBreak, normalizeLineBreaks } from '../modules/lineEndings';
+import { isEditorLivePreview } from './liveEditorPreview';
 import { getStatusBarDocumentMeta, setStatusBarDocumentMeta } from './statusBar';
 import { createElement } from './utils';
 
@@ -61,12 +62,332 @@ const TAB_STRIP_ID = 'markedit-tab-strip';
 const MAX_CLOSED_TABS = 15;
 
 let tabListEl: HTMLElement | null = null;
+let hybridBtnEl: HTMLButtonElement | null = null;
+let toolsBtnEl: HTMLButtonElement | null = null;
+let toolsMenuEl: HTMLElement | null = null;
+let toolsMenuCleanup: (() => void) | null = null;
+let viewStateListener: ((event: Event) => void) | null = null;
 let tabs: DocumentTab[] = [];
 let activeTabId: string | null = null;
 let closedTabs: ClosedTabEntry[] = [];
 let nextTabSeq = 1;
 let listenersAttached = false;
 let suppressStateSync = false;
+
+interface ToolsChromeUI {
+  toggleEditorLivePreview?: () => void;
+  openDailyNote?: () => void;
+  openGraphModal?: (initialMode?: string) => void;
+  toggleReferencePane?: () => void;
+  openCommandPalette?: () => void;
+  openGitCloneModal?: () => void;
+  openExtensionsManager?: (initialTab?: string) => void;
+  exportPdf?: () => void;
+  openSettings?: () => void;
+}
+
+function getToolsChromeUI(): ToolsChromeUI | undefined {
+  return (window as unknown as { chromeUI?: ToolsChromeUI }).chromeUI;
+}
+
+function isNativeAppleSwiftHost(): boolean {
+  const w = window as unknown as {
+    __SUPERMARK_IPAD__?: boolean;
+    __SUPERMARK_MACOS_NATIVE__?: boolean;
+  };
+  return w.__SUPERMARK_IPAD__ === true || w.__SUPERMARK_MACOS_NATIVE__ === true;
+}
+
+function createSvgElement(tag: string, attrs: Record<string, string>, parent?: Element): SVGElement {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    el.setAttribute(key, value);
+  }
+  if (parent !== undefined) {
+    parent.appendChild(el);
+  }
+  return el;
+}
+
+function buildHybridToggleIcon(): SVGElement {
+  const svg = createSvgElement('svg', {
+    width: '14',
+    height: '14',
+    viewBox: '0 0 14 14',
+    fill: 'none',
+    'aria-hidden': 'true',
+  });
+  createSvgElement('path', {
+    d: 'M4.2 2.2h5.6',
+    stroke: 'currentColor',
+    'stroke-width': '1.2',
+    'stroke-linecap': 'round',
+  }, svg);
+  createSvgElement('path', {
+    d: 'M2.8 4h8.4',
+    stroke: 'currentColor',
+    'stroke-width': '1.2',
+    'stroke-linecap': 'round',
+  }, svg);
+  createSvgElement('rect', {
+    x: '1.8',
+    y: '5.8',
+    width: '10.4',
+    height: '6.4',
+    rx: '1.4',
+    stroke: 'currentColor',
+    'stroke-width': '1.2',
+  }, svg);
+  createSvgElement('path', {
+    d: 'M7 7.1l.48 1.42L8.9 9l-1.42.48L7 10.9l-.48-1.42L5.1 9l1.42-.48Z',
+    fill: 'currentColor',
+  }, svg);
+  return svg;
+}
+
+function buildEllipsisCircleIcon(): SVGElement {
+  const svg = createSvgElement('svg', {
+    width: '14',
+    height: '14',
+    viewBox: '0 0 14 14',
+    fill: 'none',
+    'aria-hidden': 'true',
+  });
+  createSvgElement('circle', {
+    cx: '7',
+    cy: '7',
+    r: '5.4',
+    stroke: 'currentColor',
+    'stroke-width': '1.2',
+  }, svg);
+  for (const cx of ['4.5', '7', '9.5']) {
+    createSvgElement('circle', {
+      cx,
+      cy: '7',
+      r: '0.8',
+      fill: 'currentColor',
+    }, svg);
+  }
+  return svg;
+}
+
+function syncHybridBtnState(forcedValue?: boolean): void {
+  if (hybridBtnEl === null) {
+    return;
+  }
+  const active = forcedValue ?? isEditorLivePreview();
+  hybridBtnEl.classList.toggle('is-active', active);
+  hybridBtnEl.setAttribute('aria-pressed', String(active));
+  hybridBtnEl.title = active
+    ? 'Hybrid View (Live Preview in Editor: On)'
+    : 'Hybrid View (Live Preview in Editor: Off)';
+}
+
+function closeToolsMenu(): void {
+  if (toolsMenuCleanup !== null) {
+    toolsMenuCleanup();
+    toolsMenuCleanup = null;
+  }
+  if (toolsMenuEl !== null) {
+    toolsMenuEl.remove();
+    toolsMenuEl = null;
+  }
+  if (toolsBtnEl !== null) {
+    toolsBtnEl.setAttribute('aria-expanded', 'false');
+  }
+}
+
+interface ToolsMenuEntry {
+  type: 'item';
+  label: string;
+  checked?: boolean;
+  run: () => void;
+}
+
+interface ToolsMenuSeparator {
+  type: 'separator';
+}
+
+function openToolsMenu(anchor: HTMLButtonElement): void {
+  if (toolsMenuEl !== null) {
+    closeToolsMenu();
+    return;
+  }
+
+  const liveActive = isEditorLivePreview();
+  const entries: (ToolsMenuEntry | ToolsMenuSeparator)[] = [
+    {
+      type: 'item',
+      label: 'Save',
+      run: () => {
+        const invoke = invokeHost();
+        if (typeof invoke === 'function') {
+          void invoke('save_document_content', {
+            text: tryGetEditor()?.state.doc.toString() ?? '',
+            saveAs: false,
+          });
+        }
+      },
+    },
+    {
+      type: 'item',
+      label: 'Live Preview in Editor (Hybrid)',
+      checked: liveActive,
+      run: () => {
+        getToolsChromeUI()?.toggleEditorLivePreview?.();
+      },
+    },
+    { type: 'separator' },
+    {
+      type: 'item',
+      label: "Today's Daily Note",
+      run: () => {
+        getToolsChromeUI()?.openDailyNote?.();
+      },
+    },
+    {
+      type: 'item',
+      label: 'Knowledge Graph',
+      run: () => {
+        getToolsChromeUI()?.openGraphModal?.('workspace');
+      },
+    },
+    {
+      type: 'item',
+      label: 'Reference Note Pane',
+      run: () => {
+        getToolsChromeUI()?.toggleReferencePane?.();
+      },
+    },
+    {
+      type: 'item',
+      label: 'Command Palette',
+      run: () => {
+        getToolsChromeUI()?.openCommandPalette?.();
+      },
+    },
+    {
+      type: 'item',
+      label: 'Open from Git Server…',
+      run: () => {
+        getToolsChromeUI()?.openGitCloneModal?.();
+      },
+    },
+    {
+      type: 'item',
+      label: 'Extensions…',
+      run: () => {
+        getToolsChromeUI()?.openExtensionsManager?.('installed');
+      },
+    },
+    { type: 'separator' },
+    {
+      type: 'item',
+      label: 'Export PDF…',
+      run: () => {
+        getToolsChromeUI()?.exportPdf?.();
+      },
+    },
+    {
+      type: 'item',
+      label: 'Print…',
+      run: () => {
+        if (typeof window.print === 'function') {
+          window.print();
+        }
+      },
+    },
+    { type: 'separator' },
+    {
+      type: 'item',
+      label: 'Settings…',
+      run: () => {
+        getToolsChromeUI()?.openSettings?.();
+      },
+    },
+  ];
+
+  const menu = createElement('div', 'markedit-chrome-panel markedit-tools-dropdown');
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Tools');
+
+  for (const entry of entries) {
+    if (entry.type === 'separator') {
+      const sep = createElement('div', 'markedit-tools-dropdown-sep', menu);
+      sep.setAttribute('role', 'separator');
+      continue;
+    }
+
+    const item = createElement('button', 'markedit-tools-dropdown-item', menu);
+    item.type = 'button';
+    if (entry.checked !== undefined) {
+      item.setAttribute('role', 'menuitemcheckbox');
+      item.setAttribute('aria-checked', String(entry.checked));
+    } else {
+      item.setAttribute('role', 'menuitem');
+    }
+
+    const check = createElement('span', 'markedit-tools-dropdown-check', item, entry.checked === true ? '✓' : '');
+    check.setAttribute('aria-hidden', 'true');
+    createElement('span', 'markedit-tools-dropdown-label', item, entry.label);
+
+    item.addEventListener('click', event => {
+      event.stopPropagation();
+      closeToolsMenu();
+      entry.run();
+    });
+  }
+
+  const hostRoot = document.querySelector('.markedit-chrome-root') ?? document.body;
+  hostRoot.appendChild(menu);
+  toolsMenuEl = menu;
+  anchor.setAttribute('aria-expanded', 'true');
+
+  const anchorRect = anchor.getBoundingClientRect();
+  const top = Math.max(4, anchorRect.bottom + 4);
+  const right = Math.max(8, window.innerWidth - anchorRect.right);
+  menu.style.top = `${top}px`;
+  menu.style.right = `${right}px`;
+
+  const menuRect = menu.getBoundingClientRect();
+  if (menuRect.bottom > window.innerHeight - 8) {
+    const clampedTop = Math.max(4, window.innerHeight - menuRect.height - 8);
+    menu.style.top = `${clampedTop}px`;
+  }
+  if (menuRect.left < 8) {
+    menu.style.right = 'auto';
+    menu.style.left = '8px';
+  }
+
+  const onPointerDown = (event: Event) => {
+    const target = event.target;
+    if (target instanceof Node && (menu.contains(target) || anchor.contains(target))) {
+      return;
+    }
+    closeToolsMenu();
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeToolsMenu();
+      anchor.focus();
+    }
+  };
+  const onResize = () => {
+    closeToolsMenu();
+  };
+
+  document.addEventListener('pointerdown', onPointerDown, true);
+  window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('resize', onResize);
+
+  toolsMenuCleanup = () => {
+    document.removeEventListener('pointerdown', onPointerDown, true);
+    window.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('resize', onResize);
+  };
+}
 
 function invokeHost(): ((cmd: string, args?: Record<string, unknown>) => Promise<unknown>) | undefined {
   return (window as unknown as {
@@ -730,11 +1051,18 @@ export function refreshActiveTabStateFromEditor(): void {
 }
 
 export function resetTabsForTesting(): void {
+  closeToolsMenu();
+  if (viewStateListener !== null) {
+    window.removeEventListener('markedit-view-state-changed', viewStateListener);
+    viewStateListener = null;
+  }
   tabs = [];
   closedTabs = [];
   activeTabId = null;
   nextTabSeq = 1;
   tabListEl = null;
+  hybridBtnEl = null;
+  toolsBtnEl = null;
   listenersAttached = false;
   suppressStateSync = false;
 }
@@ -747,6 +1075,9 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
   const existing = document.getElementById(TAB_STRIP_ID);
   if (existing !== null) {
     tabListEl = existing.querySelector('.markedit-doc-tab-list');
+    hybridBtnEl = existing.querySelector('.markedit-hybrid-toggle-btn');
+    toolsBtnEl = existing.querySelector('.markedit-tools-menu-btn');
+    syncHybridBtnState();
     renderDocumentTabs();
     return existing;
   }
@@ -771,6 +1102,46 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
     createNewTab();
   });
 
+  if (!isNativeAppleSwiftHost()) {
+    const actions = createElement('div', 'markedit-doc-tab-actions', strip);
+    const sep = createElement('span', 'markedit-doc-tab-actions-sep', actions);
+    sep.setAttribute('aria-hidden', 'true');
+
+    const hybridBtn = createElement(
+      'button',
+      'markedit-doc-tab-action-btn markedit-hybrid-toggle-btn',
+      actions,
+    );
+    hybridBtn.type = 'button';
+    hybridBtn.setAttribute('aria-label', 'Hybrid View (Live Preview in Editor)');
+    hybridBtn.appendChild(buildHybridToggleIcon());
+    hybridBtn.addEventListener('click', () => {
+      getToolsChromeUI()?.toggleEditorLivePreview?.();
+    });
+    hybridBtnEl = hybridBtn;
+    syncHybridBtnState();
+
+    const toolsBtn = createElement(
+      'button',
+      'markedit-doc-tab-action-btn markedit-tools-menu-btn',
+      actions,
+    );
+    toolsBtn.type = 'button';
+    toolsBtn.title = 'Tools';
+    toolsBtn.setAttribute('aria-label', 'Tools');
+    toolsBtn.setAttribute('aria-haspopup', 'menu');
+    toolsBtn.setAttribute('aria-expanded', 'false');
+    toolsBtn.appendChild(buildEllipsisCircleIcon());
+    toolsBtn.addEventListener('click', event => {
+      event.stopPropagation();
+      openToolsMenu(toolsBtn);
+    });
+    toolsBtnEl = toolsBtn;
+  } else {
+    hybridBtnEl = null;
+    toolsBtnEl = null;
+  }
+
   if (firstChild !== null && workspaceCol !== null) {
     workspaceCol.insertBefore(strip, firstChild);
   } else {
@@ -781,6 +1152,16 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
 
   if (!listenersAttached) {
     listenersAttached = true;
+
+    viewStateListener = (event: Event) => {
+      const detail = (event as CustomEvent<{ livePreview?: boolean }>).detail;
+      if (typeof detail.livePreview === 'boolean') {
+        syncHybridBtnState(detail.livePreview);
+      } else {
+        syncHybridBtnState();
+      }
+    };
+    window.addEventListener('markedit-view-state-changed', viewStateListener);
 
     window.addEventListener('markedit-selection-change', () => {
       refreshActiveTabStateFromEditor();

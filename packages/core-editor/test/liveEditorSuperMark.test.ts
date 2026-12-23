@@ -176,4 +176,72 @@ describe('Hybrid View SuperMark Specification Alignment', () => {
 
     view.destroy();
   });
+
+  test('standalone image unfolds editable Markdown source above a live preview without collapsing', () => {
+    const imageLine = '![Architecture](images/arch.png)';
+    const doc = ['Intro line', imageLine, 'Outro line'].join('\n');
+    const { view } = mountHybridView(doc, 0);
+
+    // Inactive: replaced by collapsed image widget with dragging disabled.
+    const collapsed = view.dom.querySelector<HTMLElement>('.cm-live-image-wrap');
+    expect(collapsed).not.toBeNull();
+    expect(collapsed?.classList.contains('is-active-preview')).toBe(false);
+    expect(collapsed?.querySelector('img')?.draggable).toBe(false);
+
+    // Click image widget -> places caret inside the image URL and keeps live preview below source line.
+    collapsed?.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+    const imageLineObj = view.state.doc.line(2);
+    expect(view.state.selection.main.head).toBe(imageLineObj.from + '![Architecture]('.length);
+    expect(view.dom.textContent).toContain(imageLine);
+    const activePreview = view.dom.querySelector<HTMLElement>('.cm-live-image-wrap.is-active-preview');
+    expect(activePreview).not.toBeNull();
+
+    // Moving cursor to an arbitrary character inside the image line keeps source editable.
+    view.dispatch({ selection: { anchor: imageLineObj.from + 4 } });
+    expect(view.state.selection.main.head).toBe(imageLineObj.from + 4);
+    expect(view.dom.querySelector('.cm-live-image-wrap.is-active-preview')).not.toBeNull();
+
+    // Moving cursor away folds back into the single collapsed widget.
+    view.dispatch({ selection: { anchor: doc.length } });
+    expect(view.dom.querySelector('.cm-live-image-wrap.is-active-preview')).toBeNull();
+    expect(view.dom.querySelector('.cm-live-image-wrap')).not.toBeNull();
+
+    view.destroy();
+  });
+
+  test('pointer-lock keeps inactive link line collapsed during mousedown and unfolds on mouseup', () => {
+    const doc = ['Top line', 'Check [diagram](https://example.com/very/long/path.png) end'].join('\n');
+    const { view } = mountHybridView(doc, 0);
+
+    // Before click, line 2's Markdown link syntax is hidden.
+    expect(view.dom.querySelectorAll('.cm-live-link-text').length).toBe(1);
+
+    // Simulate mousedown on line 2 while line 1 was active -> pointer-lock keeps line 2 collapsed mid-click.
+    view.contentDOM.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+    const line2 = view.state.doc.line(2);
+    view.dispatch({ selection: { anchor: line2.from + 10 } });
+    expect(view.dom.querySelectorAll('.cm-live-link-text').length).toBe(1);
+
+    // Releasing mouse button immediately unfolds the active line around the exact caret position.
+    window.dispatchEvent(new MouseEvent('mouseup', { button: 0, bubbles: true }));
+    expect(view.state.selection.main.head).toBe(line2.from + 10);
+    expect(view.dom.querySelectorAll('.cm-live-link-text').length).toBe(0);
+
+    view.destroy();
+  });
+
+  test('ArrowDown from above a standalone image enters and unfolds the image line', () => {
+    const doc = ['Line above', '![Diagram](images/diag.png)', 'Line below'].join('\n');
+    const { view } = mountHybridView(doc, 0);
+    expect(view.dom.querySelector('.cm-live-image-wrap.is-active-preview')).toBeNull();
+
+    // Dispatch a real ArrowDown key event via CodeMirror's keymap.
+    view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    const line2 = view.state.doc.line(2);
+    expect(view.state.selection.main.head).toBeGreaterThanOrEqual(line2.from);
+    expect(view.state.selection.main.head).toBeLessThanOrEqual(line2.to);
+    expect(view.dom.querySelector('.cm-live-image-wrap.is-active-preview')).not.toBeNull();
+
+    view.destroy();
+  });
 });
