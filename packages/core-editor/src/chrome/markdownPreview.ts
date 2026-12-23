@@ -1880,9 +1880,22 @@ function applyLayout(): void {
   const body = document.body;
   const editor = getEditorContainer();
   const wasSplit = body.classList.contains('markedit-mode-split');
+  const wasPreviewOnly = body.classList.contains('markedit-mode-preview') || editor?.style.display === 'none';
 
   body.classList.remove('markedit-mode-hybrid', 'markedit-mode-split', 'markedit-mode-preview');
   removeResizer();
+
+  const requestEditorMeasure = () => {
+    const view = getEditorView();
+    if (view !== undefined) {
+      view.requestMeasure();
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          getEditorView()?.requestMeasure();
+        });
+      }
+    }
+  };
 
   if (!hasPreviewPane(previewState.mode)) {
     if (isEditorLivePreview()) {
@@ -1899,6 +1912,9 @@ function applyLayout(): void {
 
     if (wasSplit) {
       reconfigureLivePreviewForDocument();
+    }
+    if (wasPreviewOnly) {
+      requestEditorMeasure();
     }
 
     return;
@@ -1930,6 +1946,9 @@ function applyLayout(): void {
     }
     if (resizer !== null) {
       resizer.style.left = `${previewState.splitRatio * 100}%`;
+    }
+    if (wasPreviewOnly) {
+      requestEditorMeasure();
     }
   } else if (editor !== null) {
     editor.style.width = '';
@@ -2830,6 +2849,12 @@ async function settleExportResources(root: HTMLElement): Promise<void> {
  * as checkmarks in the native View menu (the page has no view buttons of its own).
  */
 export function publishViewState(): void {
+  window.dispatchEvent(new CustomEvent('markedit-view-state-changed', {
+    detail: {
+      mode: previewState.mode,
+      livePreview: isEditorLivePreview(),
+    },
+  }));
   void reportViewState();
 }
 

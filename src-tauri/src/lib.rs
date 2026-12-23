@@ -19,6 +19,7 @@ pub mod settings;
 pub mod search;
 pub mod templates;
 pub mod updates;
+pub mod windows_theme;
 
 use base64::Engine as _;
 use bridge::{dispatch_bridge_message, BridgeMessage, WebBridge};
@@ -732,6 +733,7 @@ async fn settings_update(
     }
     let updated = mgr.update_user_settings(&patch)?;
     menu::sync_theme_mode_menu(&app, updated.appearance == "dark");
+    windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&updated));
     let sync_js = mgr.build_live_sync_js(&updated);
     for (_, webview) in app.webview_windows() {
         let _ = webview.eval(&sync_js);
@@ -747,11 +749,17 @@ async fn settings_reset(app: AppHandle) -> Result<Value, String> {
     }
     let defaults = mgr.reset_user_settings()?;
     menu::sync_theme_mode_menu(&app, defaults.appearance == "dark");
+    windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&defaults));
     let sync_js = mgr.build_live_sync_js(&defaults);
     for (_, webview) in app.webview_windows() {
         let _ = webview.eval(&sync_js);
     }
     Ok(defaults.to_frontend_value())
+}
+
+#[tauri::command]
+async fn sync_window_chrome_theme(app: AppHandle, is_dark: bool) {
+    windows_theme::apply_app_theme(&app, is_dark);
 }
 
 /// Opens a native Save dialog filtered to `extensions`, starting in the Markdown file's folder
@@ -2425,6 +2433,8 @@ pub fn create_editor_window<R: Runtime>(
         .initialization_script(&init_script)
         .visible(false)
         .build()?;
+    let is_dark = windows_theme::is_dark_for_settings(&SettingsManager::new().load_user_settings());
+    windows_theme::apply_window_theme(&window, is_dark);
     fit_window_to_screen(&window, false);
     let _ = window.show();
     drag_drop::ensure_registered(&window);
@@ -2534,6 +2544,8 @@ pub fn run() {
                 .initialization_script(&init_script)
                 .visible(false)
                 .build()?;
+            let initial_is_dark = windows_theme::is_dark_for_settings(&SettingsManager::new().load_user_settings());
+            windows_theme::apply_app_theme(app_handle, initial_is_dark);
             fit_window_to_screen(&main_window, true);
             let _ = main_window.show();
             let _ = main_window.set_focus();
@@ -2560,6 +2572,7 @@ pub fn run() {
                 if crate::document::watcher::normalize_path(&path) == settings_norm {
                     if let Some(reloaded) = settings_mgr.try_load_valid_user_settings() {
                         menu::sync_theme_mode_menu(&app, reloaded.appearance == "dark");
+                        windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&reloaded));
                         let sync_js = settings_mgr.build_live_sync_js(&reloaded);
                         for (_, webview) in app.webview_windows() {
                             let _ = webview.eval(&sync_js);
@@ -3005,6 +3018,7 @@ pub fn run() {
             settings_update,
             settings_reset,
             settings_open_file,
+            sync_window_chrome_theme,
             prepare_pdf_export,
             render_pdf_thumbnails,
             save_pdf_pages,

@@ -238,8 +238,40 @@ function isDarkBackgroundHex(color: string): boolean {
   return luminance < 0.5;
 }
 
+let lastReportedChromeDark: boolean | null = null;
+
+function reportWindowChromeTheme(isDark: boolean): void {
+  if (isDark === lastReportedChromeDark) {
+    return;
+  }
+  const w = window as unknown as {
+    __SUPERMARK_IPAD__?: boolean;
+    __SUPERMARK_MACOS_NATIVE__?: boolean;
+    __TAURI_INTERNALS__?: {
+      invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+    };
+  };
+  if (w.__SUPERMARK_IPAD__ === true || w.__SUPERMARK_MACOS_NATIVE__ === true) {
+    return;
+  }
+  const invoke = w.__TAURI_INTERNALS__?.invoke;
+  if (typeof invoke !== 'function') {
+    return;
+  }
+  lastReportedChromeDark = isDark;
+  void (async () => {
+    try {
+      await invoke('sync_window_chrome_theme', { isDark });
+    } catch {
+      // Host may not implement this command (standalone tests / older builds).
+    }
+  })();
+}
+
 function setEditorColors(colors: EditorColors) {
-  document.documentElement.dataset.themeMode = isDarkBackgroundHex(colors.background) ? 'dark' : 'light';
+  const isDark = isDarkBackgroundHex(colors.background);
+  document.documentElement.dataset.themeMode = isDark ? 'dark' : 'light';
+  reportWindowChromeTheme(isDark);
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty('--supermark-theme-accent', colors.accent);
   rootStyle.setProperty('--supermark-theme-bg', colors.background);
