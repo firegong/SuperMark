@@ -34,7 +34,7 @@ import { openReferencePane, toggleReferencePane } from './referencePane';
 import { selectedLinesDecoration } from '../styling/nodes/selection';
 import { exportDocumentWithPandoc, type PandocExportFormat } from './pandocExport';
 import { resolveKeybinding } from './keybindings';
-import { toggleSidebar, setActiveTab, isSidebarVisible } from './sidebar';
+import { openFolder, toggleSidebar, setActiveTab, isSidebarVisible } from './sidebar';
 import { closeTab, createNewTab, getActiveTab, reopenLastClosedTab, stepAdjacentTab } from './documentTabs';
 import {
   getMarkdownPreviewMode,
@@ -429,6 +429,15 @@ export function initChromeUI(): void {
     },
     toggleReferencePane() {
       toggleReferencePane();
+    },
+    toggleSidebar(forceState) {
+      toggleSidebar(forceState);
+    },
+    setWorkspaceFolder(path, options) {
+      void openFolder(path, options);
+    },
+    newTab() {
+      createNewTab();
     },
     setFocusModeScope(scope) {
       (window.config as { focusModeScope?: string }).focusModeScope = scope;

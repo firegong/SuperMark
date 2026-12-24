@@ -55,6 +55,7 @@ export interface FolderNode {
 const STORAGE_KEY_OPEN = 'markedit-sidebar-open';
 const STORAGE_KEY_TAB = 'markedit-sidebar-active-tab';
 const STORAGE_KEY_WIDTH = 'markedit-sidebar-width';
+const STORAGE_KEY_LAST_FOLDER = 'markedit-sidebar-last-folder';
 
 const DEFAULT_WIDTH = 260;
 const MIN_WIDTH = 180;
@@ -252,8 +253,9 @@ export function initSidebar(): void {
 
   tabPanes.clear();
 
-  // Restore saved state
-  isSidebarOpen = safeGetStorage(STORAGE_KEY_OPEN, 'true') !== 'false';
+  // Restore saved state (always start collapsed on iPhone to maximize writing canvas).
+  const isIPhone = (window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true;
+  isSidebarOpen = isIPhone ? false : safeGetStorage(STORAGE_KEY_OPEN, 'true') !== 'false';
   activeTabId = safeGetStorage(STORAGE_KEY_TAB, 'files');
   const savedWidth = parseInt(safeGetStorage(STORAGE_KEY_WIDTH, String(DEFAULT_WIDTH)), 10);
   sidebarWidth = Number.isFinite(savedWidth) ? Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, savedWidth)) : DEFAULT_WIDTH;
@@ -356,6 +358,23 @@ export function initSidebar(): void {
       setSidebarVisible(true);
       setActiveTab('git');
     });
+  }
+
+  // Restore last opened workspace folder on desktop hosts (Apple Swift hosts drive bookmark restore).
+  const isNativeAppleHost = window as unknown as {
+    __SUPERMARK_IPAD__?: boolean;
+    __SUPERMARK_MACOS_NATIVE__?: boolean;
+  };
+  if (
+    isNativeAppleHost.__SUPERMARK_IPAD__ !== true
+    && isNativeAppleHost.__SUPERMARK_MACOS_NATIVE__ !== true
+    && currentFolderPath === null
+    && invoke() !== undefined
+  ) {
+    const savedFolder = safeGetStorage(STORAGE_KEY_LAST_FOLDER, '').trim();
+    if (savedFolder.length > 0) {
+      void openFolder(savedFolder, { revealSidebar: isSidebarOpen });
+    }
   }
 }
 
@@ -895,12 +914,18 @@ function renderFilesEmptyState(container: HTMLElement): void {
 }
 
 async function openFromGitServer(): Promise<void> {
+  const isIPhone = (window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true;
+  if (isIPhone) {
+    setSidebarVisible(false);
+  }
   await openGitCloneModal({
     onCloned: async (path, defaultFile) => {
       await openFolder(path);
       const inv = invoke();
       if (typeof defaultFile === 'string' && defaultFile.length > 0 && inv !== undefined) {
         await inv('open_document', { path: defaultFile });
+      } else if (isIPhone) {
+        setSidebarVisible(true);
       }
     },
   });
@@ -936,7 +961,10 @@ async function pickAndOpenFile(): Promise<void> {
   }
 }
 
-export async function openFolder(path: string): Promise<void> {
+export async function openFolder(
+  path: string,
+  options?: { revealSidebar?: boolean },
+): Promise<void> {
   if (sidebarRoot?.isConnected !== true) {
     initSidebar();
   }
@@ -956,12 +984,15 @@ export async function openFolder(path: string): Promise<void> {
     (window as unknown as { __markeditCurrentFolderPath?: string | null }).__markeditCurrentFolderPath = path;
     currentFolderTree = tree;
     expandedPaths.add(path);
+    safeSetStorage(STORAGE_KEY_LAST_FOLDER, path);
 
     const pane = getOrCreatePane('files');
     pane.innerHTML = '';
     renderFolderTree(tree, pane);
     setActiveTab('files');
-    setSidebarVisible(true);
+    if (options?.revealSidebar !== false) {
+      setSidebarVisible(true);
+    }
     const gitPane = tabPanes.get('git');
     const gitRefresh = (gitPane as unknown as { __refreshGit?: () => void } | undefined)?.__refreshGit;
     if (typeof gitRefresh === 'function') {
@@ -971,6 +1002,13 @@ export async function openFolder(path: string): Promise<void> {
     }
   } catch (error) {
     console.error('[MarkEdit] Failed to list folder tree:', error);
+    if (safeGetStorage(STORAGE_KEY_LAST_FOLDER, '') === path) {
+      try {
+        localStorage.removeItem(STORAGE_KEY_LAST_FOLDER);
+      } catch {
+        // ignore
+      }
+    }
   }
 }
 
@@ -980,6 +1018,11 @@ export function closeFolder(): void {
   (window as unknown as { __markeditCurrentFolderPath?: string | null }).__markeditCurrentFolderPath = null;
   currentFolderTree = null;
   expandedPaths.clear();
+  try {
+    localStorage.removeItem(STORAGE_KEY_LAST_FOLDER);
+  } catch {
+    // ignore
+  }
 
   const filesPane = tabPanes.get('files');
   if (filesPane !== undefined) {
@@ -1732,6 +1775,9 @@ function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number):
         try {
           await inv('open_document', { path: node.path });
           syncActiveFileInTree(getDocumentPath());
+          if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true) {
+            setSidebarVisible(false);
+          }
         } catch (err) {
           console.error('[MarkEdit] Failed to open document:', err);
           syncActiveFileInTree(getDocumentPath());
@@ -1786,6 +1832,9 @@ function navigateToOutlineHeading(h: OutlineHeading): void {
       view.dispatch({ selection: { anchor: pos } });
     }
     scrollPreviewToLine(h.line, 'start');
+    if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true) {
+      setSidebarVisible(false);
+    }
     return;
   }
 
@@ -1800,6 +1849,9 @@ function navigateToOutlineHeading(h: OutlineHeading): void {
 
   if (mode === 'split') {
     scrollPreviewToLine(h.line, 'start');
+  }
+  if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true) {
+    setSidebarVisible(false);
   }
 }
 

@@ -88,6 +88,9 @@ declare global {
     openGitCloneModal(): void;
     openReferencePane(filePath?: string): Promise<void>;
     toggleReferencePane(): void;
+    toggleSidebar(forceState?: boolean): void;
+    setWorkspaceFolder(path: string, options?: { revealSidebar?: boolean }): void;
+    newTab(): void;
     setUiFontSize(size: number): void;
     setUiFontFamily(family: string): void;
     setSidebarFontSize(size: number): void;

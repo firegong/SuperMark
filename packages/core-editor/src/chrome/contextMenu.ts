@@ -75,6 +75,9 @@ export function showContextMenu(options: ContextMenuOptions, onClose: () => void
       }
 
       if (isEnabled && item.actionID !== undefined) {
+        row.addEventListener('mousedown', event => {
+          event.preventDefault();
+        });
         row.addEventListener('click', () => {
           api.handleContextMenuAction?.({ id: item.actionID as string });
           close();

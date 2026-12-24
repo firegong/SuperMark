@@ -72,6 +72,28 @@ export default function toggleBlockWithMarks(leftMark: string, rightMark: string
     const endPos = to;
     const selectedText = state.sliceDoc(from, to);
 
+    // Unwrap if the selection itself already includes the matching markers.
+    const isSingleStar = leftMark === '*' && rightMark === '*';
+    const selectedWrapped = selectedText.length >= leftMark.length + rightMark.length
+      && selectedText.startsWith(leftMark)
+      && selectedText.endsWith(rightMark)
+      && (!isSingleStar
+        || !selectedText.startsWith('**')
+        || !selectedText.endsWith('**')
+        || (selectedText.startsWith('***') && selectedText.endsWith('***')));
+
+    if (selectedWrapped) {
+      const inner = selectedText.slice(leftMark.length, selectedText.length - rightMark.length);
+      return {
+        range: EditorSelection.range(startPos, startPos + documentLength(state, inner)),
+        changes: {
+          from: startPos,
+          to: endPos,
+          insert: inner,
+        },
+      };
+    }
+
     const startTestPos = startPos - leftMark.length;
     const endTestPos = endPos + rightMark.length;
 
@@ -82,6 +104,17 @@ export default function toggleBlockWithMarks(leftMark: string, rightMark: string
       const leftTest = state.sliceDoc(startTestPos, startTestPos + leftMark.length);
       const rightTest = state.sliceDoc(endTestPos - rightMark.length, endTestPos);
       matched = leftTest === leftMark && rightTest === rightMark;
+
+      // Avoid treating the inner `*` of `**bold**` as italic marks.
+      if (matched && isSingleStar) {
+        const beforeTwo = startPos >= 2 ? state.sliceDoc(startPos - 2, startPos) : '';
+        const afterTwo = endPos + 2 <= state.doc.length ? state.sliceDoc(endPos, endPos + 2) : '';
+        const beforeThree = startPos >= 3 ? state.sliceDoc(startPos - 3, startPos) : '';
+        const afterThree = endPos + 3 <= state.doc.length ? state.sliceDoc(endPos, endPos + 3) : '';
+        if (beforeTwo === '**' && afterTwo === '**' && !(beforeThree === '***' && afterThree === '***')) {
+          matched = false;
+        }
+      }
     }
 
     if (matched) {
@@ -104,4 +137,5 @@ export default function toggleBlockWithMarks(leftMark: string, rightMark: string
   });
 
   editor.dispatch(updates);
+  editor.focus();
 }

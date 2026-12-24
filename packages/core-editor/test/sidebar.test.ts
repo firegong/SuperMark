@@ -9,6 +9,7 @@ import {
   isSidebarVisible,
   sidebarVisibleWidth,
   openFolder,
+  closeFolder,
   refreshOutline,
   registerSidebarTab,
   type FolderNode,
@@ -292,5 +293,26 @@ describe('VS Code Style Sidebar & Layout', () => {
     } finally {
       delete win.__SUPERMARK_IPAD__;
     }
+  });
+
+  test('persists last opened folder, respects revealSidebar: false, and clears on closeFolder', async () => {
+    const sampleTree: FolderNode = {
+      name: 'Notes',
+      path: '/Notes',
+      is_dir: true,
+      children: [{ name: 'index.md', path: '/Notes/index.md', is_dir: false, children: [] }],
+    };
+    mockInvoke.mockImplementation(async (cmd) => (cmd === 'list_folder_tree' ? sampleTree : []));
+
+    toggleSidebar(false);
+    expect(isSidebarVisible()).toBe(false);
+
+    await openFolder('/Notes', { revealSidebar: false });
+    expect(localStorage.getItem('markedit-sidebar-last-folder')).toBe('/Notes');
+    expect(isSidebarVisible()).toBe(false);
+    expect(document.querySelector('.markedit-sidebar-content')?.textContent).toContain('index.md');
+
+    closeFolder();
+    expect(localStorage.getItem('markedit-sidebar-last-folder')).toBeNull();
   });
 });
