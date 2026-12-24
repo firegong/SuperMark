@@ -770,6 +770,7 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
 .markedit-chrome-modal-backdrop {
   position: fixed;
   inset: 0;
+  z-index: 1100;
   pointer-events: auto;
   display: flex;
   align-items: center;

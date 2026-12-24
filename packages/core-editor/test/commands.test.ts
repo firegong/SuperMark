@@ -9,6 +9,7 @@ import * as editor from './utils/editor';
 import * as commands from '../src/modules/commands';
 import { EditCommand } from '../src/modules/commands/types';
 import { performEditCommand } from '../src/modules/commands';
+import { insertHyperLink } from '../src/modules/snippets';
 
 describe('Commands module', () => {
   test('test toggleBold', () => {
@@ -20,6 +21,58 @@ describe('Commands module', () => {
 
     commands.toggleBold();
     expect(editor.getText()).toBe('Hello');
+  });
+
+  test('test toggleBold unwraps when markers are included in selection', () => {
+    editor.setUp('**hello world**');
+    editor.selectAll();
+
+    commands.toggleBold();
+    expect(editor.getText()).toBe('hello world');
+
+    commands.toggleBold();
+    expect(editor.getText()).toBe('**hello world**');
+  });
+
+  test('test toggleItalic does not corrupt bold marks', () => {
+    editor.setUp('**bold**');
+    editor.selectRange(2, 6);
+
+    commands.toggleItalic();
+    expect(editor.getText()).toBe('***bold***');
+
+    commands.toggleItalic();
+    expect(editor.getText()).toBe('**bold**');
+  });
+
+  test('test toggleInlineCode wraps and unwraps selected text', () => {
+    editor.setUp('run npm test now');
+    editor.selectRange(4, 12);
+
+    commands.toggleInlineCode();
+    expect(editor.getText()).toBe('run `npm test` now');
+
+    editor.selectRange(4, 14);
+    commands.toggleInlineCode();
+    expect(editor.getText()).toBe('run npm test now');
+  });
+
+  test('test insertHyperLink wraps selected text and selected URL', () => {
+    editor.setUp('Visit SuperMark docs');
+    editor.selectRange(6, 15);
+
+    insertHyperLink('Link', 'https://');
+    expect(editor.getText()).toBe('Visit [SuperMark](https://) docs');
+    const urlSel = window.editor.state.selection.main;
+    expect(window.editor.state.sliceDoc(urlSel.from, urlSel.to)).toBe('https://');
+
+    editor.setUp('https://example.com');
+    editor.selectAll();
+
+    insertHyperLink('Link', 'https://');
+    expect(editor.getText()).toBe('[Link](https://example.com)');
+    const titleSel = window.editor.state.selection.main;
+    expect(window.editor.state.sliceDoc(titleSel.from, titleSel.to)).toBe('Link');
   });
 
   test('test toggleItalic', () => {

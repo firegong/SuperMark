@@ -759,6 +759,9 @@ export async function openGitCloneModal(options: GitCloneModalOptions = {}): Pro
   if (document.querySelector('.markedit-git-clone-backdrop') !== null) {
     return;
   }
+  if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true) {
+    window.chromeUI?.toggleSidebar(false);
+  }
   const modal = createGitCloneModal({
     ...options,
     onCloned: options.onCloned ?? (async (path, defaultFile) => {
@@ -770,6 +773,6 @@ export async function openGitCloneModal(options: GitCloneModalOptions = {}): Pro
       }
     }),
   });
-  document.body.appendChild(modal.element);
+  (document.querySelector('.markedit-chrome-root') ?? document.body).appendChild(modal.element);
   modal.focus();
 }
