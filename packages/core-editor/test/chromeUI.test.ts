@@ -1823,6 +1823,12 @@ describe('Settings Modal Window Controls', () => {
 
   afterEach(() => {
     delete document.documentElement.dataset.windowControls;
+    const hostWindow = window as unknown as {
+      __SUPERMARK_IPAD__?: boolean;
+      __SUPERMARK_IPHONE__?: boolean;
+    };
+    delete hostWindow.__SUPERMARK_IPAD__;
+    delete hostWindow.__SUPERMARK_IPHONE__;
   });
 
   test('macOS traffic lights render on the left and close the modal', async () => {
@@ -1854,6 +1860,33 @@ describe('Settings Modal Window Controls', () => {
     expect(controls).not.toBeNull();
 
     const closeButton = controls?.querySelector('.markedit-win-caption-close.markedit-chrome-close-button');
+    expect(closeButton).not.toBeNull();
+
+    const titleRow = document.querySelector('.markedit-chrome-settings-title-row');
+    expect(titleRow?.lastChild === controls).toBe(true);
+
+    (closeButton as HTMLButtonElement).click();
+    await tick();
+
+    expect(document.querySelector('.markedit-chrome-settings-backdrop')).toBeNull();
+  });
+
+  test('iOS/iPadOS renders a single close button on the right without macOS traffic lights', async () => {
+    const hostWindow = window as unknown as {
+      __SUPERMARK_IPAD__?: boolean;
+      __SUPERMARK_IPHONE__?: boolean;
+    };
+    hostWindow.__SUPERMARK_IPAD__ = true;
+    hostWindow.__SUPERMARK_IPHONE__ = true;
+
+    (window.chromeUI as ChromeUI).openSettings('editor');
+    await tick();
+
+    const controls = document.querySelector('.markedit-window-controls.is-ios');
+    expect(controls).not.toBeNull();
+    expect(document.querySelectorAll('.markedit-traffic-light')).toHaveLength(0);
+
+    const closeButton = controls?.querySelector('.markedit-ios-modal-close.markedit-chrome-close-button');
     expect(closeButton).not.toBeNull();
 
     const titleRow = document.querySelector('.markedit-chrome-settings-title-row');

@@ -3,6 +3,8 @@ import { isMarkdownFilePath, isSupportedDocumentPath } from '../common/documentK
 import { renderSearch } from './searchPanel';
 import { refreshGitStatusBar, renderGit } from './gitPanel';
 import { renderLinks } from './linksPanel';
+import { openBookmarkTagPicker, renderBookmarksPanel } from './bookmarksPanel';
+import { loadBookmarks } from './bookmarks';
 import { openGitCloneModal } from './gitCloneModal';
 import { getMarkdownPreviewMode, scrollEditorToLine, scrollPreviewToLine } from './markdownPreview';
 import { attachOverlayScrollIndicator } from './scrollIndicator';
@@ -210,6 +212,10 @@ const ICONS = {
       <line x1="2" y1="6.5" x2="14" y2="6.5"/>
       <line x1="5" y1="1.5" x2="5" y2="4"/>
       <line x1="11" y1="1.5" x2="11" y2="4"/>
+    </svg>`,
+  bookmarks: `
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.2L5 21V4a1 1 0 0 1 1-1z"></path>
     </svg>`,
 };
 
@@ -606,6 +612,50 @@ function registerDefaultTabs(): void {
     ],
   });
 
+  // 6. Reading Position Bookmarks & Tags Tab
+  registerSidebarTab({
+    id: 'bookmarks',
+    title: 'BOOKMARKS',
+    tooltip: 'Bookmarks & Reading Tags',
+    iconSvg: ICONS.bookmarks,
+    render: (container) => {
+      renderBookmarksPanel(container);
+    },
+    onActivate: () => {
+      const pane = getOrCreatePane('bookmarks');
+      const r = (pane as unknown as { __refreshBookmarks?: () => void }).__refreshBookmarks;
+      if (typeof r === 'function') r();
+    },
+    getHeaderActions: () => [
+      {
+        id: 'add-bookmark',
+        title: 'Add Bookmark / Tag',
+        iconSvg: ICONS.newFile,
+        onClick: () => {
+          openBookmarkTagPicker();
+        },
+      },
+      {
+        id: 'refresh-bookmarks',
+        title: 'Refresh Bookmarks',
+        iconSvg: ICONS.refresh,
+        onClick: () => {
+          const pane = getOrCreatePane('bookmarks');
+          const r = (pane as unknown as { __refreshBookmarks?: () => void }).__refreshBookmarks;
+          if (typeof r === 'function') r();
+        },
+      },
+      {
+        id: 'close-sidebar',
+        title: 'Close Side Bar',
+        iconSvg: ICONS.close,
+        onClick: () => {
+          setSidebarVisible(false);
+        },
+      },
+    ],
+  });
+
 }
 
 // -----------------------------------------------------------------------------
@@ -985,6 +1035,8 @@ export async function openFolder(
     currentFolderTree = tree;
     expandedPaths.add(path);
     safeSetStorage(STORAGE_KEY_LAST_FOLDER, path);
+    void loadBookmarks(path);
+    window.dispatchEvent(new CustomEvent('markedit-folder-changed', { detail: { folderPath: path } }));
 
     const pane = getOrCreatePane('files');
     pane.innerHTML = '';
@@ -1018,6 +1070,8 @@ export function closeFolder(): void {
   (window as unknown as { __markeditCurrentFolderPath?: string | null }).__markeditCurrentFolderPath = null;
   currentFolderTree = null;
   expandedPaths.clear();
+  void loadBookmarks(null);
+  window.dispatchEvent(new CustomEvent('markedit-folder-changed', { detail: { folderPath: null } }));
   try {
     localStorage.removeItem(STORAGE_KEY_LAST_FOLDER);
   } catch {
