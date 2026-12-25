@@ -735,6 +735,43 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       },
     },
     {
+      id: 'openBookmarksPanel',
+      category: 'Bookmarks',
+      label: 'Show Bookmarks & Reading Tags',
+      keywords: ['bookmark', 'tag', 'reading', 'revisit', '북마크', '태그'],
+      run: () => {
+        if (!isSidebarVisible()) {
+          toggleSidebar();
+        }
+        setActiveTab('bookmarks', true);
+      },
+    },
+    {
+      id: 'bookmarkMarkNextRead',
+      category: 'Bookmarks',
+      label: 'Mark Here as Next Read (다음 읽을 곳)',
+      keywords: ['bookmark', 'reading', 'position', '다음 읽을 곳', '북마크'],
+      run: () => {
+        void ui()?.markReadingPosition?.();
+      },
+    },
+    {
+      id: 'bookmarkAddTag',
+      category: 'Bookmarks',
+      label: 'Add Bookmark / Tag…',
+      keywords: ['bookmark', 'tag', 'note', 'revisit', '다시 보기', '북마크', '태그'],
+      run: () => ui()?.openBookmarkPicker?.(),
+    },
+    {
+      id: 'bookmarkJumpNextRead',
+      category: 'Bookmarks',
+      label: 'Jump to Next Read Position',
+      keywords: ['bookmark', 'reading', 'jump', '다음 읽을 곳', '이동'],
+      run: () => {
+        void ui()?.jumpToNextReadPosition?.();
+      },
+    },
+    {
       id: 'exportPandocDocx',
       category: 'Export',
       label: 'Export Word (.docx) via Pandoc',

@@ -34,7 +34,13 @@ import { openReferencePane, toggleReferencePane } from './referencePane';
 import { selectedLinesDecoration } from '../styling/nodes/selection';
 import { exportDocumentWithPandoc, type PandocExportFormat } from './pandocExport';
 import { resolveKeybinding } from './keybindings';
-import { openFolder, toggleSidebar, setActiveTab, isSidebarVisible } from './sidebar';
+import { openFolder, toggleSidebar, setActiveTab, isSidebarVisible, getCurrentFolderPath } from './sidebar';
+import {
+  configureBookmarkPanelHooks,
+  jumpToNextReadPosition,
+  markCurrentAsNextRead,
+  openBookmarkTagPicker,
+} from './bookmarksPanel';
 import { closeTab, createNewTab, getActiveTab, reopenLastClosedTab, stepAdjacentTab } from './documentTabs';
 import {
   getMarkdownPreviewMode,
@@ -57,6 +63,9 @@ import {
   exportMarkdownHtml,
   captureViewportCenterLine,
   scrollEditorToLine,
+  scrollPreviewToLine,
+  getPreviewSelectionAnchor,
+  formatPreviewSelection,
   MarkdownPreviewMode,
 } from './markdownPreview';
 import { attachOverlayScrollIndicator } from './scrollIndicator';
@@ -110,6 +119,25 @@ export function initChromeUI(): void {
   initQuickOpenTracking();
   setupSelectionToolbar();
   setupTableToolbar();
+  configureBookmarkPanelHooks({
+    getFolderPath: () => getCurrentFolderPath(),
+    getPreviewMode: () => getMarkdownPreviewMode(),
+    getPreviewCenterLine: () => captureViewportCenterLine(),
+    getPreviewSelectionAnchor: () => getPreviewSelectionAnchor(),
+    scrollEditorToLine: (line, align, options) => scrollEditorToLine(line, align, options),
+    scrollPreviewToLine: (line, align) => scrollPreviewToLine(line, align),
+    closeMobileSidebar: () => {
+      if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true) {
+        toggleSidebar(false);
+      }
+    },
+    openBookmarksSidebarTab: () => {
+      if (!isSidebarVisible()) {
+        toggleSidebar(true);
+      }
+      setActiveTab('bookmarks', true);
+    },
+  });
 
   let activePanel: HTMLElement | null = null;
   let activeFindBar: FindBarApi | null = null;
@@ -455,6 +483,24 @@ export function initChromeUI(): void {
     },
     getMarkdownPreviewMode() {
       return getMarkdownPreviewMode();
+    },
+    formatPreviewSelection(kind) {
+      return formatPreviewSelection(kind);
+    },
+    openBookmarkPicker(options) {
+      openBookmarkTagPicker(options);
+    },
+    markReadingPosition() {
+      return markCurrentAsNextRead();
+    },
+    jumpToNextReadPosition() {
+      return jumpToNextReadPosition();
+    },
+    openBookmarksPanel() {
+      if (!isSidebarVisible()) {
+        toggleSidebar(true);
+      }
+      setActiveTab('bookmarks', true);
     },
     toggleSlidePreview() {
       toggleSlidePreview();

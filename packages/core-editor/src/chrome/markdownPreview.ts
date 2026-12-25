@@ -1,5 +1,17 @@
 import { createElement } from './utils';
 import { renderedPreviewCopy, type PreviewCopySource } from './previewClipboard';
+import {
+  applyMarkdownInlineFormat,
+  extractPreviewSelectionQuery,
+  findMarkdownRangeForPreviewSelection,
+  type PreviewFormatKind,
+} from './previewFormatting';
+import {
+  getBookmarkTagMeta,
+  getBookmarksForDocument,
+  onBookmarksChange,
+} from './bookmarks';
+import { openBookmarkTagPicker } from './bookmarksPanel';
 import { createSlideDeckOverlay, type SlideDeckController } from './slidePreview';
 import {
   blobToBase64,
@@ -318,6 +330,211 @@ async function copySinglePictureElement(element: Element): Promise<void> {
   await copyPreviewContent({ root, doc: ownerDoc, range });
 }
 
+let lastPreviewSelection: { range: Range; root: HTMLElement; capturedAt: number } | null = null;
+let lastReportedPreviewHasSelection: boolean | null = null;
+const selectionListenerFrames = new WeakSet<Document>();
+
+function resolveActivePreviewSelection(): { range: Range; root: HTMLElement } | null {
+  const pane = previewState.pane;
+  const body = previewState.body;
+  if (pane === null || body === null || !hasPreviewPane(previewState.mode)) {
+    return null;
+  }
+
+  const frame = pane.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame');
+  const candidates: Array<{ doc: Document; root: HTMLElement }> = [];
+  const frameDoc = frame?.contentDocument ?? null;
+  if (frameDoc !== null) {
+    candidates.push({ doc: frameDoc, root: frameDoc.body });
+  }
+  candidates.push({ doc: document, root: body });
+
+  for (const { doc, root } of candidates) {
+    const selection = doc.getSelection();
+    if (selection === null || selection.isCollapsed || selection.rangeCount === 0) {
+      continue;
+    }
+    const range = selection.getRangeAt(0);
+    if (extractPreviewSelectionQuery(range, root) === null) {
+      continue;
+    }
+    try {
+      return { range: range.cloneRange(), root };
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+function reportPreviewSelectionState(hasSelection: boolean): void {
+  if (lastReportedPreviewHasSelection === hasSelection) {
+    return;
+  }
+  lastReportedPreviewHasSelection = hasSelection;
+  const invoke = window.__TAURI_INTERNALS__?.invoke;
+  if (typeof invoke === 'function') {
+    void (async () => {
+      try {
+        await invoke('preview_selection_changed', { hasSelection });
+      } catch {
+        // ignore hosts that do not handle preview selection notifications
+      }
+    })();
+  }
+}
+
+function syncPreviewSelectionState(): void {
+  const live = resolveActivePreviewSelection();
+  if (live !== null) {
+    lastPreviewSelection = { range: live.range, root: live.root, capturedAt: Date.now() };
+    reportPreviewSelectionState(true);
+    return;
+  }
+  reportPreviewSelectionState(false);
+}
+
+function renderPreviewBookmarkBadges(): void {
+  const body = previewState.body;
+  if (body === null) {
+    return;
+  }
+  const frameDoc = previewFrame(body)?.contentDocument ?? null;
+  const root = frameDoc?.body ?? body;
+  root.querySelectorAll('[data-supermark-bookmark-badge]').forEach(el => el.remove());
+
+  const activeDoc = getDocumentPath();
+  const rawFolder = (window as unknown as { __markeditCurrentFolderPath?: unknown }).__markeditCurrentFolderPath;
+  const folderPath = typeof rawFolder === 'string' && rawFolder.trim().length > 0 ? rawFolder : null;
+  const docBookmarks = getBookmarksForDocument(activeDoc, folderPath);
+  if (docBookmarks.length === 0) {
+    return;
+  }
+
+  const byLine = new Map<number, typeof docBookmarks>();
+  for (const bm of docBookmarks) {
+    const bucket = byLine.get(bm.line);
+    if (bucket !== undefined) {
+      bucket.push(bm);
+    } else {
+      byLine.set(bm.line, [bm]);
+    }
+  }
+
+  const ownerDoc = root.ownerDocument;
+  for (const [line, items] of byLine.entries()) {
+    const block = root.querySelector<HTMLElement>(`[data-line="${line}"]`);
+    if (block === null) {
+      continue;
+    }
+    const strip = ownerDoc.createElement('span');
+    strip.className = 'markedit-preview-bookmark-badge';
+    strip.setAttribute('data-supermark-bookmark-badge', 'true');
+    strip.setAttribute('contenteditable', 'false');
+    for (const bm of items) {
+      const meta = getBookmarkTagMeta(bm.tag);
+      const pill = ownerDoc.createElement('span');
+      pill.className = 'markedit-preview-bookmark-pill';
+      pill.style.setProperty('--bm-color', meta.color);
+      pill.textContent = `${meta.icon} ${meta.label}`;
+      if (bm.note !== undefined && bm.note.length > 0) {
+        pill.title = bm.note;
+      }
+      pill.addEventListener('click', event => {
+        event.stopPropagation();
+        window.chromeUI?.openBookmarksPanel?.();
+      });
+      strip.appendChild(pill);
+    }
+    block.appendChild(strip);
+  }
+}
+
+onBookmarksChange(() => {
+  if (hasPreviewPane(previewState.mode)) {
+    renderPreviewBookmarkBadges();
+  }
+});
+
+/**
+ * Returns the source line and normalized snippet for the active (or recently captured)
+ * selection in the Preview pane.
+ */
+export function getPreviewSelectionAnchor(): { line: number; anchorText: string } | null {
+  let snapshot = resolveActivePreviewSelection();
+  if (snapshot === null && lastPreviewSelection !== null && Date.now() - lastPreviewSelection.capturedAt < 1500) {
+    snapshot = { range: lastPreviewSelection.range, root: lastPreviewSelection.root };
+  }
+  if (snapshot === null) {
+    return null;
+  }
+  const query = extractPreviewSelectionQuery(snapshot.range, snapshot.root);
+  if (query === null) {
+    return null;
+  }
+  return {
+    line: query.startLine ?? captureViewportCenterLine(),
+    anchorText: query.selectedText,
+  };
+}
+
+/**
+ * Applies Markdown inline formatting (`==...==`, `**...**`, or `*...*`) directly to the
+ * source text matching the current (or recently captured) selection inside the Preview pane.
+ */
+export function formatPreviewSelection(
+  kind: PreviewFormatKind,
+  explicitRange?: Range | null,
+  explicitRoot?: HTMLElement | null,
+): boolean {
+  let snapshot: { range: Range; root: HTMLElement } | null = null;
+  if (explicitRange !== undefined && explicitRange !== null && explicitRoot !== undefined && explicitRoot !== null) {
+    snapshot = { range: explicitRange, root: explicitRoot };
+  } else {
+    snapshot = resolveActivePreviewSelection();
+    if (snapshot === null && lastPreviewSelection !== null && Date.now() - lastPreviewSelection.capturedAt < 1500) {
+      snapshot = { range: lastPreviewSelection.range, root: lastPreviewSelection.root };
+    }
+  }
+
+  if (snapshot === null) {
+    return false;
+  }
+
+  const query = extractPreviewSelectionQuery(snapshot.range, snapshot.root);
+  if (query === null) {
+    return false;
+  }
+
+  const editor = getEditorView();
+  if (editor === undefined) {
+    return false;
+  }
+
+  const docText = editor.state.doc.toString();
+  const sourceRange = findMarkdownRangeForPreviewSelection(docText, query);
+  if (sourceRange === null) {
+    return false;
+  }
+
+  const edit = applyMarkdownInlineFormat(docText, sourceRange.from, sourceRange.to, kind);
+  if (edit === null) {
+    return false;
+  }
+
+  editor.dispatch({ changes: edit });
+  lastPreviewSelection = null;
+  reportPreviewSelectionState(false);
+  try {
+    snapshot.root.ownerDocument.getSelection()?.removeAllRanges();
+  } catch {
+    // ignore
+  }
+  updateContent(true);
+  return true;
+}
+
 function showPreviewContextMenu(x: number, y: number, target: EventTarget | null = null): void {
   try {
     hidePreviewContextMenu();
@@ -326,21 +543,25 @@ function showPreviewContextMenu(x: number, y: number, target: EventTarget | null
     menu.style.left = `${x}px`;
     menu.style.top = `${y}px`;
 
+    const formattableSelection = resolveActivePreviewSelection();
+
     // Determine whether the preview currently has a text selection.
-    let hasSelection = false;
-    try {
-      const pane = previewState.pane;
-      const frame = pane === null ? null : pane.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame');
-      const docs = [frame?.contentDocument ?? null, document].filter((d): d is Document => d !== null);
-      for (const doc of docs) {
-        const selection = doc.getSelection();
-        if (selection !== null && selection.isCollapsed === false && selection.rangeCount > 0) {
-          hasSelection = true;
-          break;
+    let hasSelection = formattableSelection !== null;
+    if (!hasSelection) {
+      try {
+        const pane = previewState.pane;
+        const frame = pane === null ? null : pane.querySelector<HTMLIFrameElement>('iframe.markedit-preview-frame');
+        const docs = [frame?.contentDocument ?? null, document].filter((d): d is Document => d !== null);
+        for (const doc of docs) {
+          const selection = doc.getSelection();
+          if (selection !== null && selection.isCollapsed === false && selection.rangeCount > 0) {
+            hasSelection = true;
+            break;
+          }
         }
+      } catch {
+        hasSelection = false;
       }
-    } catch {
-      hasSelection = false;
     }
 
     const makeItem = (label: string, action: () => void): HTMLElement => {
@@ -350,6 +571,9 @@ function showPreviewContextMenu(x: number, y: number, target: EventTarget | null
       span.className = 'markedit-chrome-context-label';
       span.textContent = label;
       item.appendChild(span);
+      item.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+      });
       item.addEventListener('click', (e) => {
         e.stopPropagation();
         hidePreviewContextMenu();
@@ -358,8 +582,42 @@ function showPreviewContextMenu(x: number, y: number, target: EventTarget | null
       return item;
     };
 
-    const divider = document.createElement('div');
-    divider.className = 'markedit-chrome-context-separator markedit-preview-context-divider';
+    const makeDivider = (): HTMLElement => {
+      const sep = document.createElement('div');
+      sep.className = 'markedit-chrome-context-separator markedit-preview-context-divider';
+      return sep;
+    };
+
+    if (formattableSelection !== null) {
+      const { range: capturedRange, root: capturedRoot } = formattableSelection;
+      const anchorQuery = extractPreviewSelectionQuery(capturedRange, capturedRoot);
+      menu.appendChild(makeItem('Highlight', () => {
+        formatPreviewSelection('highlight', capturedRange, capturedRoot);
+      }));
+      menu.appendChild(makeItem('Bold', () => {
+        formatPreviewSelection('bold', capturedRange, capturedRoot);
+      }));
+      menu.appendChild(makeItem('Italic', () => {
+        formatPreviewSelection('italic', capturedRange, capturedRoot);
+      }));
+      menu.appendChild(makeItem('Bookmark / Tag…', () => {
+        openBookmarkTagPicker({
+          line: anchorQuery?.startLine ?? captureViewportCenterLine(),
+          anchorText: anchorQuery?.selectedText ?? '',
+        });
+      }));
+      menu.appendChild(makeDivider());
+    } else {
+      const clickedEl = target instanceof Element ? target : null;
+      const blockEl = clickedEl?.closest<HTMLElement>('[data-line]') ?? null;
+      const rawLine = blockEl?.getAttribute('data-line') ?? null;
+      const parsedLine = rawLine === null ? NaN : Number.parseInt(rawLine, 10);
+      const targetLine = Number.isFinite(parsedLine) && parsedLine >= 0 ? parsedLine : captureViewportCenterLine();
+      menu.appendChild(makeItem('Bookmark Here…', () => {
+        openBookmarkTagPicker({ line: targetLine });
+      }));
+      menu.appendChild(makeDivider());
+    }
 
     const pictureTarget = diagramOrPictureTarget(target);
     if (pictureTarget !== null) {
@@ -377,7 +635,7 @@ function showPreviewContextMenu(x: number, y: number, target: EventTarget | null
       resetPreviewDomCache(previewState.body);
       updateContent(true);
     }));
-    menu.appendChild(divider);
+    menu.appendChild(makeDivider());
     menu.appendChild(makeItem('Export as PDF', () => {
       void exportMarkdownPdf();
     }));
@@ -457,7 +715,13 @@ function attachPreviewFrameContextMenu(): void {
   if (doc.defaultView !== null) {
     doc.defaultView.addEventListener('contextmenu', handler, true);
   }
+  if (!selectionListenerFrames.has(doc)) {
+    selectionListenerFrames.add(doc);
+    doc.addEventListener('selectionchange', syncPreviewSelectionState);
+  }
 }
+
+document.addEventListener('selectionchange', syncPreviewSelectionState);
 
 document.addEventListener('copy', (event: ClipboardEvent) => {
   const source = selectedPreviewCopySource(document);
@@ -770,6 +1034,7 @@ function attachPreviewInteractions(): void {
   }
 
   ensurePreviewDelegation(body);
+  renderPreviewBookmarkBadges();
 
   // Hover Copy button on newly inserted images and standalone render-chunk diagrams.
   body.querySelectorAll<HTMLImageElement>('img.markedit-preview-image').forEach(image => {

@@ -49,12 +49,24 @@ export function createToggle(
   return button;
 }
 
-export type WindowControlsPlatform = 'macos' | 'windows';
+export type WindowControlsPlatform = 'macos' | 'windows' | 'ios';
 
 export function detectWindowControlsPlatform(): WindowControlsPlatform {
   const dataset = document.documentElement.dataset.windowControls;
-  if (dataset === 'macos' || dataset === 'windows') {
+  if (dataset === 'macos' || dataset === 'windows' || dataset === 'ios') {
     return dataset;
+  }
+
+  const hostWindow = window as unknown as {
+    __SUPERMARK_IPAD__?: boolean;
+    __SUPERMARK_IPHONE__?: boolean;
+  };
+  if (
+    hostWindow.__SUPERMARK_IPAD__ === true
+    || hostWindow.__SUPERMARK_IPHONE__ === true
+    || /iPhone|iPad|iPod/i.test(navigator.userAgent)
+  ) {
+    return 'ios';
   }
 
   if (/Win/i.test(navigator.platform) || /Windows/i.test(navigator.userAgent)) {
@@ -102,6 +114,13 @@ export function createWindowControls(
 
     const zoom = createElement('span', 'markedit-traffic-light is-zoom');
     container.appendChild(zoom);
+  } else if (platform === 'ios') {
+    const closeButton = createElement('button', 'markedit-ios-modal-close markedit-chrome-close-button');
+    closeButton.type = 'button';
+    closeButton.setAttribute('aria-label', 'Close');
+    closeButton.appendChild(createCloseXIcon(12));
+    closeButton.addEventListener('click', onClose);
+    container.appendChild(closeButton);
   } else {
     const closeButton = createElement('button', 'markedit-win-caption-close markedit-chrome-close-button');
     closeButton.type = 'button';

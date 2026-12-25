@@ -1,0 +1,248 @@
+import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+import {
+  PRESET_BOOKMARK_TAGS,
+  extractAnchorTextForLine,
+  getBookmarkTagMeta,
+  loadBookmarks,
+  parseBookmarksJson,
+  removeBookmarkEntry,
+  resolveBookmarkFullPath,
+  resolveBookmarkLine,
+  saveBookmarks,
+  serializeBookmarksJson,
+  toStoredBookmarkPath,
+  upsertBookmarkEntry,
+  type BookmarkEntry,
+} from '../src/chrome/bookmarks';
+import { configureBookmarkPanelHooks, renderBookmarksPanel } from '../src/chrome/bookmarksPanel';
+
+describe('bookmarks store helpers', () => {
+  test('provides preset tags and falls back for custom tags', () => {
+    expect(PRESET_BOOKMARK_TAGS.map(t => t.id)).toEqual(['reading', 'revisit', 'important', 'todo']);
+    expect(getBookmarkTagMeta('reading').label).toBe('다음 읽을 곳');
+    expect(getBookmarkTagMeta('reading').mode).toBe('single');
+    expect(getBookmarkTagMeta('다시 보기').id).toBe('revisit');
+    expect(getBookmarkTagMeta('발표참고')).toMatchObject({
+      id: '발표참고',
+      label: '발표참고',
+      mode: 'multi',
+    });
+  });
+
+  test('replaces single-mode reading bookmark per document while accumulating multi-mode tags', () => {
+    let entries: BookmarkEntry[] = [];
+    const firstReading = upsertBookmarkEntry(entries, {
+      path: 'docs/a.md',
+      line: 10,
+      anchorText: 'First position',
+      tag: 'reading',
+      id: 'bm_1',
+    });
+    entries = firstReading.entries;
+
+    const secondReading = upsertBookmarkEntry(entries, {
+      path: 'docs/a.md',
+      line: 42,
+      anchorText: 'Second position',
+      tag: 'reading',
+    });
+    entries = secondReading.entries;
+    expect(entries.filter(e => e.path === 'docs/a.md' && e.tag === 'reading')).toHaveLength(1);
+    expect(entries[0].line).toBe(42);
+    expect(entries[0].id).toBe('bm_1');
+
+    // Different document keeps its own reading bookmark
+    entries = upsertBookmarkEntry(entries, {
+      path: 'docs/b.md',
+      line: 5,
+      anchorText: 'Other doc',
+      tag: 'reading',
+    }).entries;
+    expect(entries.filter(e => e.tag === 'reading')).toHaveLength(2);
+
+    // Multi-mode tags accumulate across lines and support removal
+    entries = upsertBookmarkEntry(entries, {
+      path: 'docs/a.md',
+      line: 8,
+      anchorText: 'Key note 1',
+      tag: 'revisit',
+      id: 'bm_r1',
+    }).entries;
+    entries = upsertBookmarkEntry(entries, {
+      path: 'docs/a.md',
+      line: 20,
+      anchorText: 'Key note 2',
+      tag: 'revisit',
+      id: 'bm_r2',
+    }).entries;
+    entries = upsertBookmarkEntry(entries, {
+      path: 'docs/a.md',
+      line: 30,
+      anchorText: 'Important formula',
+      tag: 'important',
+      note: 'Review before exam',
+      id: 'bm_i1',
+    }).entries;
+    expect(entries.filter(e => e.path === 'docs/a.md' && e.tag === 'revisit')).toHaveLength(2);
+
+    const afterDelete = removeBookmarkEntry(entries, 'bm_r1');
+    expect(afterDelete.some(e => e.id === 'bm_r1')).toBe(false);
+    expect(afterDelete.some(e => e.id === 'bm_r2')).toBe(true);
+  });
+
+  test('converts workspace-relative paths and round-trips JSON safely', () => {
+    expect(toStoredBookmarkPath('/ws/docs/note.md', '/ws')).toBe('docs/note.md');
+    expect(toStoredBookmarkPath('/other/note.md', '/ws')).toBe('/other/note.md');
+    expect(resolveBookmarkFullPath('docs/note.md', '/ws')).toBe('/ws/docs/note.md');
+    expect(resolveBookmarkFullPath('/abs/note.md', '/ws')).toBe('/abs/note.md');
+
+    const original: BookmarkEntry[] = [
+      {
+        id: 'bm_1',
+        path: 'docs/note.md',
+        line: 12,
+        anchorText: '핵심 내용',
+        tag: 'important',
+        note: '다시 확인',
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ];
+    const json = serializeBookmarksJson(original);
+    expect(parseBookmarksJson(json)).toEqual(original);
+    expect(parseBookmarksJson('not-json')).toEqual([]);
+  });
+
+  test('relocates bookmark line using anchorText when document lines shift', () => {
+    const doc = [
+      '# Title',
+      'Inserted intro 1',
+      'Inserted intro 2',
+      'Inserted intro 3',
+      '## Target Section',
+      'This is the **exact paragraph** to revisit.',
+      'Outro',
+    ].join('\n');
+
+    expect(extractAnchorTextForLine(doc, 5)).toBe('This is the exact paragraph to revisit.');
+    expect(resolveBookmarkLine(doc, { line: 2, anchorText: 'exact paragraph' })).toBe(5);
+    expect(resolveBookmarkLine(doc, { line: 99, anchorText: 'exact paragraph' })).toBe(5);
+    expect(resolveBookmarkLine(doc, { line: 4, anchorText: '' })).toBe(4);
+  });
+});
+
+describe('bookmarks persistence and sidebar panel', () => {
+  const savedFiles = new Map<string, string>();
+  let currentFolder: string | null = '/mock-workspace';
+
+  beforeEach(() => {
+    savedFiles.clear();
+    localStorage.clear();
+    currentFolder = '/mock-workspace';
+    document.body.innerHTML = '';
+
+    (window as unknown as {
+      __TAURI_INTERNALS__?: {
+        invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+      };
+    }).__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        if (cmd === 'workspace_bookmarks_load') {
+          const folder = String(args?.folder ?? '');
+          return savedFiles.get(folder) ?? '';
+        }
+        if (cmd === 'workspace_bookmarks_save') {
+          const folder = String(args?.folder ?? '');
+          savedFiles.set(folder, String(args?.content ?? ''));
+          return true;
+        }
+        return null;
+      },
+    };
+
+    configureBookmarkPanelHooks({
+      getFolderPath: () => currentFolder,
+      getPreviewMode: () => 'editor',
+    });
+  });
+
+  afterEach(() => {
+    delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    localStorage.clear();
+    document.body.innerHTML = '';
+  });
+
+  test('persists to workspace sidecar when folder is open and falls back to localStorage otherwise', async () => {
+    const entries: BookmarkEntry[] = [
+      {
+        id: 'bm_ws',
+        path: 'guide.md',
+        line: 3,
+        anchorText: 'Workspace bookmark',
+        tag: 'reading',
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ];
+    await saveBookmarks('/mock-workspace', entries);
+    expect(savedFiles.has('/mock-workspace')).toBe(true);
+    expect(await loadBookmarks('/mock-workspace')).toEqual(entries);
+
+    currentFolder = null;
+    const localEntries: BookmarkEntry[] = [
+      {
+        id: 'bm_local',
+        path: '/standalone/note.md',
+        line: 1,
+        anchorText: 'Local fallback',
+        tag: 'todo',
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ];
+    await saveBookmarks(null, localEntries);
+    expect(localStorage.getItem('supermark-local-bookmarks-v1')).not.toBeNull();
+    expect(await loadBookmarks(null)).toEqual(localEntries);
+  });
+
+  test('renders bookmarks panel, filters by tag chip, and deletes entries', async () => {
+    await saveBookmarks('/mock-workspace', [
+      {
+        id: 'bm_a',
+        path: 'a.md',
+        line: 2,
+        anchorText: 'Next read snippet',
+        tag: 'reading',
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+      {
+        id: 'bm_b',
+        path: 'b.md',
+        line: 9,
+        anchorText: 'Important snippet',
+        tag: 'important',
+        note: 'Key detail',
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ]);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderBookmarksPanel(container);
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    expect(container.querySelectorAll('.markedit-bookmarks-item')).toHaveLength(2);
+
+    const importantChip = Array.from(container.querySelectorAll<HTMLButtonElement>('.markedit-bookmark-chip'))
+      .find(btn => btn.textContent.includes('중요'));
+    expect(importantChip).toBeDefined();
+    importantChip?.click();
+    expect(container.querySelectorAll('.markedit-bookmarks-item')).toHaveLength(1);
+    expect(container.textContent).toContain('Important snippet');
+
+    const deleteBtn = container.querySelector<HTMLButtonElement>('.markedit-bookmarks-delete');
+    expect(deleteBtn).not.toBeNull();
+    deleteBtn?.click();
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    expect(container.querySelectorAll('.markedit-bookmarks-item')).toHaveLength(0);
+    expect(parseBookmarksJson(savedFiles.get('/mock-workspace') ?? '')).toHaveLength(1);
+  });
+});

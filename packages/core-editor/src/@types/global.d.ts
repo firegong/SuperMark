@@ -98,6 +98,11 @@ declare global {
     setFocusModeScope(scope: 'line' | 'sentence' | 'paragraph'): void;
     toggleMarkdownPreview(preferredMode?: 'split' | 'preview'): void;
     setMarkdownPreviewMode(mode: 'editor' | 'preview' | 'split'): void;
+    formatPreviewSelection?(kind: 'highlight' | 'bold' | 'italic'): boolean;
+    openBookmarkPicker?(options?: { fromPreviewSelection?: boolean; line?: number; anchorText?: string }): void;
+    markReadingPosition?(): Promise<boolean>;
+    jumpToNextReadPosition?(): Promise<boolean>;
+    openBookmarksPanel?(): void;
     getMarkdownPreviewMode(): 'editor' | 'preview' | 'split';
     toggleSlidePreview(): void;
     setMarkdownStandard(standard: string): void;

@@ -824,6 +824,36 @@ async fn write_file_text(path: String, content: String) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
+/// Loads workspace reading-position bookmarks from `<folder>/.supermark/bookmarks.json`.
+#[tauri::command]
+async fn workspace_bookmarks_load(folder: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = std::path::Path::new(&folder)
+            .join(".supermark")
+            .join("bookmarks.json");
+        match std::fs::read_to_string(&path) {
+            Ok(content) => Ok(content),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(error) => Err(error.to_string()),
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Saves workspace reading-position bookmarks to `<folder>/.supermark/bookmarks.json`.
+#[tauri::command]
+async fn workspace_bookmarks_save(folder: String, content: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = std::path::Path::new(&folder).join(".supermark");
+        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+        let path = dir.join("bookmarks.json");
+        std::fs::write(&path, content.as_bytes()).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 /// Paginates the full document rendered in the webview into a temporary PDF and returns its page count & thumbnails.
 #[tauri::command]
 async fn prepare_pdf_export(
@@ -2934,6 +2964,8 @@ pub fn run() {
             choose_export_path,
             write_file_base64,
             write_file_text,
+            workspace_bookmarks_load,
+            workspace_bookmarks_save,
             list_folder_tree,
             list_folder_children,
             workspace_file_index,

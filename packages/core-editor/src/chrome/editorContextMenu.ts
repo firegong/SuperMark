@@ -47,6 +47,9 @@ export function setupEditorContextMenu(): void {
       { title: 'Bullet List', action: () => toggleBullet() },
       { title: 'Task List', action: () => toggleTodo() },
       { title: 'Quote', action: () => toggleBlockquote() },
+      { title: '', separator: true },
+      { title: 'Mark as Next Read (다음 읽을 곳)', action: () => { void window.chromeUI?.markReadingPosition?.(); } },
+      { title: 'Bookmark / Tag…', action: () => window.chromeUI?.openBookmarkPicker?.() },
     ];
 
     show(items, { x: event.clientX, y: event.clientY });

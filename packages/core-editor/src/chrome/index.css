@@ -629,6 +629,31 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
   height: 10px;
 }
 
+.markedit-ios-modal-close {
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.14));
+  color: var(--chrome-text);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background-color 140ms ease, opacity 140ms ease;
+}
+
+.markedit-ios-modal-close:active {
+  opacity: 0.65;
+}
+
+.markedit-ios-modal-close svg {
+  width: 12px;
+  height: 12px;
+}
+
 .markedit-window-controls-spacer {
   width: 60px;
   flex-shrink: 0;
@@ -654,7 +679,9 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
 }
 
 .markedit-chrome-settings-title-row.is-windows,
-.markedit-chrome-versions-title-row.is-windows {
+.markedit-chrome-versions-title-row.is-windows,
+.markedit-chrome-settings-title-row.is-ios,
+.markedit-chrome-versions-title-row.is-ios {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -662,7 +689,9 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
 }
 
 .markedit-chrome-settings-title-row.is-windows .markedit-chrome-settings-title,
-.markedit-chrome-versions-title-row.is-windows .markedit-chrome-versions-title {
+.markedit-chrome-versions-title-row.is-windows .markedit-chrome-versions-title,
+.markedit-chrome-settings-title-row.is-ios .markedit-chrome-settings-title,
+.markedit-chrome-versions-title-row.is-ios .markedit-chrome-versions-title {
   text-align: left;
 }
 
@@ -675,18 +704,21 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
   flex: 0 0 auto;
 }
 
-.markedit-chrome-extensions-title-row.is-windows {
+.markedit-chrome-extensions-title-row.is-windows,
+.markedit-chrome-extensions-title-row.is-ios {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.markedit-chrome-extensions-title-row.is-windows .markedit-chrome-extensions-title {
+.markedit-chrome-extensions-title-row.is-windows .markedit-chrome-extensions-title,
+.markedit-chrome-extensions-title-row.is-ios .markedit-chrome-extensions-title {
   text-align: left;
 }
 
-.markedit-chrome-extensions-title-row.is-windows .markedit-chrome-extensions-header-actions {
+.markedit-chrome-extensions-title-row.is-windows .markedit-chrome-extensions-header-actions,
+.markedit-chrome-extensions-title-row.is-ios .markedit-chrome-extensions-header-actions {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -5536,4 +5568,346 @@ li.markedit-preview-task-item > p {
 .markedit-preview-body .msm-bibliography {
   margin-top: 24px;
   font-size: 0.92em;
+}
+
+/* Reading Position Bookmarks & Tags */
+
+.markedit-bookmarks-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+  padding: 8px 10px 12px;
+  box-sizing: border-box;
+  font-size: var(--chrome-sidebar-font-size, 13px);
+}
+
+.markedit-bookmarks-quickbar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.markedit-bookmarks-quick-btn {
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.markedit-bookmarks-scope {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--chrome-active, rgba(128, 128, 128, 0.14));
+}
+
+.markedit-bookmarks-scope-btn {
+  appearance: none;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--chrome-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.markedit-bookmarks-scope-btn.is-active {
+  background: var(--chrome-bg-solid, #ffffff);
+  color: var(--chrome-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.markedit-bookmarks-filter {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.markedit-bookmarks-chips,
+.markedit-bookmark-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.markedit-bookmark-chip {
+  appearance: none;
+  border: 1px solid var(--chrome-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--chrome-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.markedit-bookmark-chip:hover {
+  background: var(--chrome-hover);
+  color: var(--chrome-text);
+}
+
+.markedit-bookmark-chip.is-active {
+  border-color: var(--chrome-accent);
+  background: color-mix(in srgb, var(--chrome-accent) 16%, transparent);
+  color: var(--chrome-text);
+  font-weight: 600;
+}
+
+.markedit-bookmarks-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.markedit-bookmarks-empty {
+  padding: 16px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--chrome-text-secondary);
+}
+
+.markedit-bookmarks-item {
+  border: 1px solid var(--chrome-border);
+  border-left: 3px solid var(--bm-color, var(--chrome-accent));
+  border-radius: 7px;
+  padding: 7px 9px;
+  background: var(--chrome-bg-solid, var(--chrome-bg));
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.markedit-bookmarks-item:hover {
+  background: var(--chrome-hover);
+}
+
+.markedit-bookmarks-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.markedit-bookmarks-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--bm-color, var(--chrome-accent));
+  white-space: nowrap;
+}
+
+.markedit-bookmarks-loc {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--chrome-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.markedit-bookmarks-delete {
+  appearance: none;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--chrome-text-secondary);
+  font-size: 14px;
+  line-height: 1;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.markedit-bookmarks-delete:hover {
+  background: var(--chrome-active);
+  color: var(--chrome-text);
+}
+
+.markedit-bookmarks-excerpt {
+  font-size: 12px;
+  color: var(--chrome-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.markedit-bookmarks-note {
+  font-size: 11px;
+  color: var(--chrome-text-secondary);
+  font-style: italic;
+}
+
+.markedit-bookmark-modal {
+  width: min(440px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.markedit-bookmark-modal-title-row {
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--chrome-border);
+}
+
+.markedit-bookmark-modal-body {
+  padding: 14px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.markedit-bookmark-modal-summary {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--chrome-active, rgba(128, 128, 128, 0.12));
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.markedit-bookmark-modal-loc {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chrome-text-secondary);
+}
+
+.markedit-bookmark-modal-excerpt {
+  font-size: 12.5px;
+  color: var(--chrome-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markedit-bookmark-modal-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--chrome-text-secondary);
+  margin-top: 2px;
+}
+
+.markedit-bookmark-preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.markedit-bookmark-preset-btn {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, var(--bm-color, var(--chrome-accent)) 36%, var(--chrome-border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bm-color, var(--chrome-accent)) 9%, transparent);
+  color: var(--chrome-text);
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.markedit-bookmark-preset-btn:hover {
+  background: color-mix(in srgb, var(--bm-color, var(--chrome-accent)) 18%, transparent);
+}
+
+.markedit-bookmark-preset-icon {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.markedit-bookmark-preset-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.markedit-bookmark-preset-label {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.markedit-bookmark-preset-hint {
+  font-size: 10.5px;
+  color: var(--chrome-text-secondary);
+}
+
+.markedit-bookmark-modal-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.markedit-bookmark-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--chrome-border);
+}
+
+.markedit-bookmark-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 36px;
+  transform: translate(-50%, 10px);
+  opacity: 0;
+  z-index: 1200;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(24, 24, 27, 0.9);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 500;
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 180ms ease;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+
+.markedit-bookmark-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.markedit-preview-bookmark-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 8px;
+  vertical-align: middle;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.markedit-preview-bookmark-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--bm-color, var(--chrome-accent));
+  background: color-mix(in srgb, var(--bm-color, var(--chrome-accent)) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bm-color, var(--chrome-accent)) 32%, transparent);
+  cursor: pointer;
 }
