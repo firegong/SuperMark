@@ -2,6 +2,7 @@ pub mod bridge;
 pub mod citations;
 pub mod clipboard_image;
 pub mod code_exec;
+pub mod compile;
 pub mod diagnostics;
 pub mod diagrams;
 pub mod document;
@@ -890,6 +891,7 @@ async fn save_pdf_pages(
     export_id: String,
     path: String,
     pages: Vec<usize>,
+    decorations: Option<pdf::PdfDecorationOptions>,
 ) -> Result<(), String> {
     pdf::save_selected_pdf_pages(
         &window,
@@ -897,6 +899,7 @@ async fn save_pdf_pages(
         &export_id,
         std::path::Path::new(&path),
         &pages,
+        decorations.as_ref(),
     )
     .await
 }
@@ -2006,7 +2009,9 @@ async fn update_links_for_rename(
     new_path: String,
 ) -> Result<knowledge::LinkRefactorReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        knowledge::update_links_for_rename(&folder, &old_path, &new_path)
+        let report = knowledge::update_links_for_rename(&folder, &old_path, &new_path)?;
+        let _ = compile::update_compile_manifest_for_rename(&folder, &old_path, &new_path);
+        Ok(report)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2983,6 +2988,19 @@ pub fn run() {
             list_daily_note_dates,
             pandoc_status,
             pandoc_export,
+            compile::compile_config_load,
+            compile::compile_config_save,
+            compile::compile_read_sources,
+            compile::compile_read_asset_bytes,
+            compile::compile_pick_cover_image,
+            compile::compile_package_epub,
+            compile::compile_package_html,
+            compile::compile_package_fb2,
+            compile::compile_package_mobi,
+            compile::compile_package_markdown,
+            compile::compile_package_pdf,
+            compile::compile_package_pandoc,
+            compile::compile_open_output,
             list_templates,
             open_templates_folder,
             slide_preview_state_changed,

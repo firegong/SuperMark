@@ -6,6 +6,7 @@ import {
   ensureBookmarksLoaded,
   extractAnchorTextForLine,
   getBookmarkTagMeta,
+  getBookmarksForDocument,
   getCachedBookmarks,
   getCustomBookmarkTags,
   onBookmarksChange,
@@ -562,3 +563,107 @@ export function renderBookmarksPanel(container: HTMLElement): void {
   renderContent();
   void refresh();
 }
+
+export interface ActiveDocumentBookmarkSummary {
+  id: string;
+  path: string;
+  line: number;
+  anchorText: string;
+  tag: string;
+  tagLabel: string;
+  tagIcon: string;
+  tagColor: string;
+  note?: string;
+}
+
+export function getActiveDocumentBookmarkSummaries(): ActiveDocumentBookmarkSummary[] {
+  const activeDoc = getDocumentPath();
+  const folderPath = hooks.getFolderPath();
+  const entries = getBookmarksForDocument(activeDoc, folderPath);
+  return entries.map(entry => {
+    const meta = getBookmarkTagMeta(entry.tag);
+    return {
+      id: entry.id,
+      path: entry.path,
+      line: entry.line,
+      anchorText: entry.anchorText,
+      tag: entry.tag,
+      tagLabel: meta.label,
+      tagIcon: meta.icon,
+      tagColor: meta.color,
+      ...(entry.note !== undefined && entry.note.length > 0 ? { note: entry.note } : {}),
+    };
+  });
+}
+
+export function publishActiveDocumentBookmarks(): void {
+  const invoke = tauriInvoke();
+  if (invoke === undefined) {
+    return;
+  }
+  const bookmarks = getActiveDocumentBookmarkSummaries();
+  void (async () => {
+    try {
+      await invoke('bookmarks_state_changed', { bookmarks });
+    } catch {
+      // ignore hosts that do not listen to bookmarks_state_changed
+    }
+  })();
+}
+
+export async function refreshActiveDocumentBookmarks(): Promise<ActiveDocumentBookmarkSummary[]> {
+  await ensureBookmarksLoaded(hooks.getFolderPath());
+  publishActiveDocumentBookmarks();
+  return getActiveDocumentBookmarkSummaries();
+}
+
+export async function addBookmarkAtCurrentPosition(
+  tag: string,
+  options: OpenBookmarkPickerOptions = {},
+): Promise<boolean> {
+  const target = resolveTargetLocation(options);
+  if (target === null) {
+    return false;
+  }
+  const cleaned = tag.trim().replace(/^#+/, '');
+  if (cleaned.length === 0) {
+    return false;
+  }
+  const meta = getBookmarkTagMeta(cleaned);
+  await addOrUpdateBookmark({
+    filePath: target.filePath,
+    folderPath: target.folderPath,
+    line: target.line,
+    anchorText: target.anchorText,
+    tag: cleaned,
+  });
+  showBookmarkToast(`${meta.icon} ${meta.label} 저장 (L${target.line + 1})`);
+  return true;
+}
+
+export async function jumpToBookmarkById(id: string): Promise<boolean> {
+  const folderPath = hooks.getFolderPath();
+  let entry = getCachedBookmarks().find(item => item.id === id);
+  if (entry === undefined) {
+    const loaded = await ensureBookmarksLoaded(folderPath);
+    entry = loaded.find(item => item.id === id);
+  }
+  if (entry === undefined) {
+    return false;
+  }
+  await jumpToBookmark(entry);
+  return true;
+}
+
+export async function deleteBookmarkEntryById(id: string): Promise<boolean> {
+  await deleteBookmarkById(id, hooks.getFolderPath());
+  return true;
+}
+
+onBookmarksChange(() => {
+  publishActiveDocumentBookmarks();
+});
+
+onDocumentPathChange(() => {
+  publishActiveDocumentBookmarks();
+});

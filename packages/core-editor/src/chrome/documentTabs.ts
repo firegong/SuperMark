@@ -12,7 +12,9 @@ import {
   snapshotHistoryCleanState,
 } from '../modules/history';
 import { getLineBreak, normalizeLineBreaks } from '../modules/lineEndings';
+import { isPdfFilePath } from '../common/documentKind';
 import { isEditorLivePreview } from './liveEditorPreview';
+import { hidePdfViewer, releasePdfViewerPath, showPdfViewerForPath } from './pdfViewerPane';
 import { getStatusBarDocumentMeta, setStatusBarDocumentMeta } from './statusBar';
 import { createElement } from './utils';
 
@@ -20,6 +22,7 @@ export interface DocumentTab {
   id: string;
   title: string;
   filePath: string | null;
+  kind?: 'text' | 'pdf';
   isDirty: boolean;
   pinned: boolean;
   scrollTop: number;
@@ -46,6 +49,7 @@ export interface TabOpenPayload {
 interface ClosedTabEntry {
   title: string;
   filePath: string | null;
+  kind?: 'text' | 'pdf';
   pinned: boolean;
   text: string;
   encoding: string;
@@ -83,6 +87,7 @@ interface ToolsChromeUI {
   openGitCloneModal?: () => void;
   openExtensionsManager?: (initialTab?: string) => void;
   exportPdf?: () => void;
+  openCompileModal?: (options?: { folderPath?: string }) => void;
   openSettings?: () => void;
 }
 
@@ -283,6 +288,13 @@ function openToolsMenu(anchor: HTMLButtonElement): void {
     { type: 'separator' },
     {
       type: 'item',
+      label: 'Compile Book / Export EPUB…',
+      run: () => {
+        getToolsChromeUI()?.openCompileModal?.();
+      },
+    },
+    {
+      type: 'item',
       label: 'Export PDF…',
       run: () => {
         getToolsChromeUI()?.exportPdf?.();
@@ -438,7 +450,7 @@ function sortTabsWithPinnedFirst(): void {
 
 function captureActiveTabSnapshot(): void {
   const active = tabs.find(t => t.id === activeTabId);
-  if (active === undefined) {
+  if (active === undefined || active.kind === 'pdf') {
     return;
   }
   const editor = tryGetEditor();
@@ -465,7 +477,10 @@ function syncTabsToHost(): void {
     return;
   }
   const active = tabs.find(t => t.id === activeTabId);
-  const editorText = active?.editorState?.doc.toString() ?? tryGetEditor()?.state.doc.toString();
+  const isPdfActive = active?.kind === 'pdf';
+  const editorText = isPdfActive
+    ? ''
+    : (active?.editorState?.doc.toString() ?? tryGetEditor()?.state.doc.toString());
   void (async () => {
     try {
       await invoke('sync_window_tabs', {
@@ -476,7 +491,7 @@ function syncTabsToHost(): void {
         })),
         activeTabId,
         activeFilePath: active?.filePath ?? null,
-        activeIsDirty: active?.isDirty ?? false,
+        activeIsDirty: isPdfActive ? false : (active?.isDirty ?? false),
         activeEncoding: active?.encoding ?? 'UTF-8',
         activeLineEndings: active?.lineEndings ?? 'CRLF',
         activeContent: editorText ?? '',
@@ -521,6 +536,34 @@ export function getActiveTab(): DocumentTab | null {
   return tabs.find(t => t.id === activeTabId) ?? null;
 }
 
+/** Returns workspace/absolute file paths mapped to their latest live in-memory editor text. */
+export function getOpenTabTextMap(): Map<string, string> {
+  const result = new Map<string, string>();
+  const editor = tryGetEditor();
+  for (const tab of tabs) {
+    if (tab.kind === 'pdf') {
+      continue;
+    }
+    const rawPath = tab.filePath ?? (tab.id === activeTabId ? getDocumentPath() : null);
+    if (rawPath === null || rawPath.trim().length === 0) {
+      continue;
+    }
+    const normalized = rawPath.replace(/\\/g, '/');
+    let text: string | null = null;
+    if (tab.id === activeTabId && editor !== null) {
+      text = editor.state.doc.toString();
+    } else if (tab.editorState !== null) {
+      text = tab.editorState.doc.toString();
+    } else if (typeof tab.pendingText === 'string') {
+      text = tab.pendingText;
+    }
+    if (text !== null) {
+      result.set(normalized, text);
+    }
+  }
+  return result;
+}
+
 export function renderDocumentTabs(): void {
   if (tabListEl === null || tabListEl.isConnected === false) {
     return;
@@ -532,7 +575,7 @@ export function renderDocumentTabs(): void {
     const isActive = tab.id === activeTabId;
     const item = createElement(
       'div',
-      `markedit-doc-tab${isActive ? ' is-active' : ''}${tab.pinned ? ' is-pinned' : ''}${tab.isDirty ? ' is-dirty' : ''}`,
+      `markedit-doc-tab${isActive ? ' is-active' : ''}${tab.pinned ? ' is-pinned' : ''}${tab.isDirty ? ' is-dirty' : ''}${tab.kind === 'pdf' ? ' is-pdf-tab' : ''}`,
       tabListEl,
     );
     item.setAttribute('role', 'tab');
@@ -543,6 +586,11 @@ export function renderDocumentTabs(): void {
     if (tab.pinned) {
       const pinBadge = createElement('span', 'markedit-doc-tab-pin', item, '📌');
       pinBadge.setAttribute('aria-hidden', 'true');
+    }
+
+    if (tab.kind === 'pdf') {
+      const pdfBadge = createElement('span', 'markedit-doc-tab-pdf-badge', item, 'PDF');
+      pdfBadge.setAttribute('aria-hidden', 'true');
     }
 
     const label = createElement('span', 'markedit-doc-tab-title', item, tab.title);
@@ -621,6 +669,16 @@ export function renderDocumentTabs(): void {
 async function applyTabToEditor(tab: DocumentTab): Promise<void> {
   suppressStateSync = true;
   try {
+    if (tab.kind === 'pdf' && tab.filePath !== null) {
+      setDocumentPath(tab.filePath);
+      setStatusBarDocumentMeta({ encoding: 'PDF', lineEndings: '' });
+      document.body.classList.add('markedit-viewing-pdf');
+      void showPdfViewerForPath(tab.filePath);
+      return;
+    }
+
+    document.body.classList.remove('markedit-viewing-pdf');
+    hidePdfViewer();
     setDocumentPath(tab.filePath);
     setStatusBarDocumentMeta({ encoding: tab.encoding, lineEndings: tab.lineEndings });
 
@@ -678,6 +736,72 @@ export function switchTab(tabId: string): boolean {
   renderDocumentTabs();
   syncTabsToHost();
   return true;
+}
+
+export async function openPdfInTab(options: {
+  filePath: string;
+  pinned?: boolean;
+  id?: string;
+  activate?: boolean;
+}): Promise<DocumentTab> {
+  ensureInitialTabFromEditor();
+  const targetKey = normalizePathKey(options.filePath);
+  if (targetKey !== null) {
+    const existing = tabs.find(t => t.kind === 'pdf' && normalizePathKey(t.filePath) === targetKey);
+    if (existing !== undefined) {
+      if (options.activate !== false) {
+        if (activeTabId === existing.id) {
+          await applyTabToEditor(existing);
+          renderDocumentTabs();
+          syncTabsToHost();
+        } else {
+          switchTab(existing.id);
+        }
+      }
+      return existing;
+    }
+  }
+
+  captureActiveTabSnapshot();
+
+  const currentOnly = tabs.length === 1 ? tabs[0] : undefined;
+  const isCleanEmptyUntitled = currentOnly?.filePath === null
+    && currentOnly.kind !== 'pdf'
+    && !currentOnly.isDirty
+    && !currentOnly.pinned
+    && (currentOnly.editorState?.doc.length ?? 0) === 0;
+
+  const newTab: DocumentTab = {
+    id: options.id ?? makeTabId(),
+    title: titleForPath(options.filePath),
+    filePath: options.filePath,
+    kind: 'pdf',
+    isDirty: false,
+    pinned: options.pinned ?? false,
+    scrollTop: 0,
+    scrollLeft: 0,
+    encoding: 'PDF',
+    lineEndings: '',
+    editorState: null,
+    historySnapshot: null,
+    lineBreak: '\n',
+    lastAccessedAt: nextAccessedAt(),
+  };
+
+  if (isCleanEmptyUntitled) {
+    tabs = [newTab];
+  } else {
+    tabs.push(newTab);
+  }
+  sortTabsWithPinnedFirst();
+
+  if (options.activate !== false) {
+    activeTabId = newTab.id;
+    await applyTabToEditor(newTab);
+  }
+  renderDocumentTabs();
+  syncTabsToHost();
+  return newTab;
 }
 
 export async function openDocumentInTab(payload: TabOpenPayload): Promise<DocumentTab> {
@@ -842,10 +966,14 @@ export async function closeTab(tabId: string, options: { force?: boolean } = {})
     }
   }
 
+  if (target.kind === 'pdf') {
+    releasePdfViewerPath(target.filePath);
+  }
   const closedText = target.editorState?.doc.toString() ?? target.pendingText ?? '';
   closedTabs.unshift({
     title: target.title,
     filePath: target.filePath,
+    kind: target.kind,
     pinned: target.pinned,
     text: closedText,
     encoding: target.encoding,
@@ -895,6 +1023,11 @@ export async function reopenLastClosedTab(): Promise<boolean> {
   const entry = closedTabs.shift();
   if (entry === undefined) {
     return false;
+  }
+
+  if (entry.kind === 'pdf' && entry.filePath !== null) {
+    await openPdfInTab({ filePath: entry.filePath, pinned: entry.pinned });
+    return true;
   }
 
   if (entry.filePath !== null) {
@@ -990,6 +1123,18 @@ export async function restoreSessionTabs(): Promise<void> {
     let firstTabId: string | null = null;
     for (const dto of restoredList) {
       if (dto.path === null || dto.path.trim().length === 0) {
+        continue;
+      }
+      if (isPdfFilePath(dto.path)) {
+        const opened = await openPdfInTab({
+          id: dto.tabId,
+          filePath: dto.path,
+          pinned: dto.pinned,
+          activate: false,
+        });
+        if (firstTabId === null) {
+          firstTabId = opened.id;
+        }
         continue;
       }
       try {

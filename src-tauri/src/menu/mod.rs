@@ -340,6 +340,8 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .build()?;
 
     let export_submenu = SubmenuBuilder::new(app, "Export")
+        .item(&MenuItemBuilder::with_id("file.compileBook", "Compile Book / Export EPUB...").build(app)?)
+        .separator()
         .item(&MenuItemBuilder::with_id("file.exportPdf", "PDF...").build(app)?)
         .item(&MenuItemBuilder::with_id("file.exportPng", "PNG...").build(app)?)
         .item(&MenuItemBuilder::with_id("file.exportJpg", "JPG...").build(app)?)
@@ -967,6 +969,7 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         // visible part. The frontend lays the whole document out before exporting.
         "file.new_from_template" => Some("window.chromeUI?.openTemplatesModal?.();".to_string()),
         "file.daily_note" => Some("window.chromeUI?.openDailyNote?.();".to_string()),
+        "file.compileBook" => Some("window.chromeUI?.openCompileModal?.();".to_string()),
         "file.exportPdf" => Some("window.chromeUI?.exportPdf?.();".to_string()),
         "file.exportPng" => Some("window.chromeUI?.exportPng?.();".to_string()),
         "file.exportJpg" => Some("window.chromeUI?.exportJpg?.();".to_string()),

@@ -124,6 +124,13 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   let paperSize: PdfPaperSize = 'a4';
   let orientation: PdfOrientation = 'portrait';
   let outputFormat: PaginatedExportFormat = options.initialFormat ?? 'pdf';
+  let headerText = '';
+  let footerText = '{page} / {pages}';
+  let headerAlign: 'left' | 'center' | 'right' = 'center';
+  let footerAlign: 'left' | 'center' | 'right' = 'center';
+  let skipFirstPage = true;
+  let watermarkText = '';
+  let watermarkOpacity = 0.14;
   let imageScale = 2;
   let jpegQuality = 0.9;
   let rangeMode: 'all' | 'custom' = 'all';
@@ -256,6 +263,65 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   createElement('span', '', orientRow, 'Orientation');
   const orientSelect = createElement('select', 'markedit-pdf-select', orientRow) as HTMLSelectElement;
   orientSelect.innerHTML = '<option value="portrait">Portrait</option><option value="landscape">Landscape</option>';
+
+  // Header / Footer / Watermark section (PDF only)
+  const decoSection = createElement('div', 'markedit-pdf-option-group', sidebar);
+  createElement('div', 'markedit-pdf-option-title', decoSection, 'Header / Footer / Watermark');
+
+  const headerInput = createElement('input', 'markedit-pdf-range-input', decoSection) as HTMLInputElement;
+  headerInput.type = 'text';
+  headerInput.placeholder = 'Header (e.g. {title})';
+  headerInput.value = headerText;
+  headerInput.addEventListener('input', () => {
+    headerText = headerInput.value;
+  });
+
+  const footerInput = createElement('input', 'markedit-pdf-range-input', decoSection) as HTMLInputElement;
+  footerInput.type = 'text';
+  footerInput.placeholder = 'Footer (e.g. {page} / {pages})';
+  footerInput.value = footerText;
+  footerInput.addEventListener('input', () => {
+    footerText = footerInput.value;
+  });
+
+  const alignRow = createElement('div', 'markedit-compile-pdf-pair', decoSection);
+  const hAlignSel = createElement('select', 'markedit-pdf-select', alignRow) as HTMLSelectElement;
+  hAlignSel.innerHTML = '<option value="left">Header: Left</option><option value="center" selected>Header: Center</option><option value="right">Header: Right</option>';
+  hAlignSel.addEventListener('change', () => {
+    headerAlign = hAlignSel.value as 'left' | 'center' | 'right';
+  });
+  const fAlignSel = createElement('select', 'markedit-pdf-select', alignRow) as HTMLSelectElement;
+  fAlignSel.innerHTML = '<option value="left">Footer: Left</option><option value="center" selected>Footer: Center</option><option value="right">Footer: Right</option>';
+  fAlignSel.addEventListener('change', () => {
+    footerAlign = fAlignSel.value as 'left' | 'center' | 'right';
+  });
+
+  const skipFirstRow = createElement('label', 'markedit-pdf-radio-row', decoSection);
+  const skipFirstCb = createElement('input', '', skipFirstRow) as HTMLInputElement;
+  skipFirstCb.type = 'checkbox';
+  skipFirstCb.checked = skipFirstPage;
+  skipFirstCb.addEventListener('change', () => {
+    skipFirstPage = skipFirstCb.checked;
+  });
+  createElement('span', '', skipFirstRow, 'Skip header/footer on page 1');
+
+  const watermarkInput = createElement('input', 'markedit-pdf-range-input', decoSection) as HTMLInputElement;
+  watermarkInput.type = 'text';
+  watermarkInput.placeholder = 'Watermark (e.g. DRAFT, 대외비)';
+  watermarkInput.value = watermarkText;
+  watermarkInput.addEventListener('input', () => {
+    watermarkText = watermarkInput.value;
+  });
+
+  const opacityRow = createElement('label', 'markedit-pdf-select-row', decoSection);
+  createElement('span', '', opacityRow, 'Opacity');
+  const opacitySelect = createElement('select', 'markedit-pdf-select', opacityRow) as HTMLSelectElement;
+  opacitySelect.innerHTML = '<option value="0.08">8%</option><option value="0.14" selected>14%</option><option value="0.22">22%</option><option value="0.32">32%</option>';
+  opacitySelect.addEventListener('change', () => {
+    watermarkOpacity = Number(opacitySelect.value);
+  });
+
+  createElement('div', 'markedit-pdf-option-hint', decoSection, 'Tokens: {title}, {page}, {pages}, {date}');
 
   // Destination info section
   const destSection = createElement('div', 'markedit-pdf-option-group', sidebar);
@@ -439,10 +505,21 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
 
       const pages = Array.from(selectedPages).sort((a, b) => a - b);
       if (outputFormat === 'pdf') {
+        const stemTitle = options.defaultFileName.replace(/\.[^.]+$/, '') || 'Document';
         await invokeTauri('save_pdf_pages', {
           exportId,
           path: target,
           pages,
+          decorations: {
+            header: headerText,
+            footer: footerText,
+            headerAlign,
+            footerAlign,
+            skipFirstPage,
+            watermarkText,
+            watermarkOpacity,
+            title: stemTitle,
+          },
         });
       } else {
         await invokeTauri('save_pdf_pages_as_images', {
@@ -536,6 +613,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     formatSelect.value = outputFormat;
     scaleRow.style.display = outputFormat === 'pdf' ? 'none' : 'flex';
     qualityRow.style.display = outputFormat === 'jpg' ? 'flex' : 'none';
+    decoSection.style.display = outputFormat === 'pdf' ? 'flex' : 'none';
     paperSelect.value = paperSize;
     orientSelect.value = orientation;
     destFileEl.textContent = replaceFileExtension(options.defaultFileName, outputFormat);

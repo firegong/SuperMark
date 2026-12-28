@@ -30,16 +30,23 @@ import { createGraphModal } from './graphModal';
 import { createDailyCalendarModal, openDailyNote } from './dailyNotes';
 import { createDiagnosticsModal } from './diagnosticsModal';
 import { createGitCloneModal } from './gitCloneModal';
+import { createCompileModal, quickCompileActiveProfile } from './compileModal';
+import { buildActiveDocumentPrintHtml } from './compileEngine';
 import { openReferencePane, toggleReferencePane } from './referencePane';
 import { selectedLinesDecoration } from '../styling/nodes/selection';
 import { exportDocumentWithPandoc, type PandocExportFormat } from './pandocExport';
 import { resolveKeybinding } from './keybindings';
 import { openFolder, toggleSidebar, setActiveTab, isSidebarVisible, getCurrentFolderPath } from './sidebar';
 import {
+  addBookmarkAtCurrentPosition,
   configureBookmarkPanelHooks,
+  deleteBookmarkEntryById,
+  getActiveDocumentBookmarkSummaries,
+  jumpToBookmarkById,
   jumpToNextReadPosition,
   markCurrentAsNextRead,
   openBookmarkTagPicker,
+  refreshActiveDocumentBookmarks,
 } from './bookmarksPanel';
 import { closeTab, createNewTab, getActiveTab, reopenLastClosedTab, stepAdjacentTab } from './documentTabs';
 import {
@@ -138,6 +145,7 @@ export function initChromeUI(): void {
       setActiveTab('bookmarks', true);
     },
   });
+  void refreshActiveDocumentBookmarks();
 
   let activePanel: HTMLElement | null = null;
   let activeFindBar: FindBarApi | null = null;
@@ -502,6 +510,21 @@ export function initChromeUI(): void {
       }
       setActiveTab('bookmarks', true);
     },
+    getActiveDocumentBookmarks() {
+      return getActiveDocumentBookmarkSummaries();
+    },
+    refreshActiveDocumentBookmarks() {
+      return refreshActiveDocumentBookmarks();
+    },
+    addBookmarkAtCurrentPosition(tag) {
+      return addBookmarkAtCurrentPosition(tag);
+    },
+    jumpToBookmarkById(id) {
+      return jumpToBookmarkById(id);
+    },
+    deleteBookmarkById(id) {
+      return deleteBookmarkEntryById(id);
+    },
     toggleSlidePreview() {
       toggleSlidePreview();
     },
@@ -601,6 +624,26 @@ export function initChromeUI(): void {
     },
     exportWithPandoc(format: PandocExportFormat) {
       void exportDocumentWithPandoc(format);
+    },
+    openCompileModal(options) {
+      closeActive();
+      const modal = createCompileModal({
+        onClose: () => {
+          activePanel = null;
+          activeCloseHandler = null;
+        },
+        initialFolderPath: options?.folderPath ?? null,
+      });
+      activePanel = modal.element;
+      activeCloseHandler = modal.close;
+      root.appendChild(activePanel);
+      modal.focus();
+    },
+    quickCompile() {
+      void quickCompileActiveProfile();
+    },
+    getPrintableDocumentHtml(options) {
+      return buildActiveDocumentPrintHtml(options);
     },
     setDiagramRendering(mode) {
       const prev = getDiagramRendering();
@@ -735,6 +778,7 @@ export function initChromeUI(): void {
     openDailyNote: () => { void openDailyNote(); },
     openGraph: () => chromeUI.openGraphModal(),
     toggleReferencePane: () => toggleReferencePane(),
+    openCompileModal: () => chromeUI.openCompileModal(),
     newTab: () => createNewTab(),
     closeTab: () => {
       const active = getActiveTab();

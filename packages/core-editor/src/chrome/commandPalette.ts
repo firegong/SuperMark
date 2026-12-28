@@ -772,6 +772,21 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       },
     },
     {
+      id: 'openCompileModal',
+      category: 'Publishing',
+      label: 'Compile Book / Build EPUB…',
+      keybindingActionId: 'openCompileModal',
+      keywords: ['compile', 'build', 'epub', 'book', 'scrivener', '전자책', '컴파일', '빌드'],
+      run: () => ui()?.openCompileModal(),
+    },
+    {
+      id: 'quickCompileBook',
+      category: 'Publishing',
+      label: 'Quick Compile Active Profile',
+      keywords: ['compile', 'build', 'epub', 'quick', '빠른 빌드'],
+      run: () => ui()?.quickCompile(),
+    },
+    {
       id: 'exportPandocDocx',
       category: 'Export',
       label: 'Export Word (.docx) via Pandoc',

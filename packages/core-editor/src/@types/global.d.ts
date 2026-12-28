@@ -103,6 +103,31 @@ declare global {
     markReadingPosition?(): Promise<boolean>;
     jumpToNextReadPosition?(): Promise<boolean>;
     openBookmarksPanel?(): void;
+    getActiveDocumentBookmarks?(): Array<{
+      id: string;
+      path: string;
+      line: number;
+      anchorText: string;
+      tag: string;
+      tagLabel: string;
+      tagIcon: string;
+      tagColor: string;
+      note?: string;
+    }>;
+    refreshActiveDocumentBookmarks?(): Promise<Array<{
+      id: string;
+      path: string;
+      line: number;
+      anchorText: string;
+      tag: string;
+      tagLabel: string;
+      tagIcon: string;
+      tagColor: string;
+      note?: string;
+    }>>;
+    addBookmarkAtCurrentPosition?(tag: string): Promise<boolean>;
+    jumpToBookmarkById?(id: string): Promise<boolean>;
+    deleteBookmarkById?(id: string): Promise<boolean>;
     getMarkdownPreviewMode(): 'editor' | 'preview' | 'split';
     toggleSlidePreview(): void;
     setMarkdownStandard(standard: string): void;
@@ -128,6 +153,9 @@ declare global {
     exportJpg(): void;
     exportHtml(): void;
     exportWithPandoc(format: 'docx' | 'epub' | 'hwpx' | 'html'): void;
+    openCompileModal(options?: { folderPath?: string }): void;
+    quickCompile(): void;
+    getPrintableDocumentHtml(options?: { pageSize?: string; orientation?: string; language?: string }): Promise<{ html: string; title: string; suggestedFileName: string }>;
     closeAll(): void;
   }
 }

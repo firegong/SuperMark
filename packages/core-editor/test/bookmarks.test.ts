@@ -14,7 +14,15 @@ import {
   upsertBookmarkEntry,
   type BookmarkEntry,
 } from '../src/chrome/bookmarks';
-import { configureBookmarkPanelHooks, renderBookmarksPanel } from '../src/chrome/bookmarksPanel';
+import {
+  addBookmarkAtCurrentPosition,
+  configureBookmarkPanelHooks,
+  deleteBookmarkEntryById,
+  getActiveDocumentBookmarkSummaries,
+  jumpToBookmarkById,
+  renderBookmarksPanel,
+} from '../src/chrome/bookmarksPanel';
+import { setDocumentPath } from '../src/common/documentPath';
 
 describe('bookmarks store helpers', () => {
   test('provides preset tags and falls back for custom tags', () => {
@@ -244,5 +252,66 @@ describe('bookmarks persistence and sidebar panel', () => {
 
     expect(container.querySelectorAll('.markedit-bookmarks-item')).toHaveLength(0);
     expect(parseBookmarksJson(savedFiles.get('/mock-workspace') ?? '')).toHaveLength(1);
+  });
+
+  test('publishes active document bookmark summaries and supports add/jump/delete helpers', async () => {
+    const published: Array<unknown[]> = [];
+    const scrollCalls: number[] = [];
+    (window as unknown as {
+      __TAURI_INTERNALS__?: {
+        invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+      };
+    }).__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        if (cmd === 'workspace_bookmarks_load') {
+          const folder = String(args?.folder ?? '');
+          return savedFiles.get(folder) ?? '';
+        }
+        if (cmd === 'workspace_bookmarks_save') {
+          const folder = String(args?.folder ?? '');
+          savedFiles.set(folder, String(args?.content ?? ''));
+          return true;
+        }
+        if (cmd === 'bookmarks_state_changed') {
+          published.push(Array.isArray(args?.bookmarks) ? args.bookmarks : []);
+          return true;
+        }
+        return null;
+      },
+    };
+    (window as unknown as { webModules?: Record<string, unknown> }).webModules = {
+      core: {
+        getEditorText: () => 'Line 0\nLine 1\nTarget line text\nLine 3',
+      },
+    };
+
+    configureBookmarkPanelHooks({
+      getFolderPath: () => '/mock-workspace',
+      getPreviewMode: () => 'editor',
+      scrollEditorToLine: line => {
+        scrollCalls.push(line);
+        return true;
+      },
+    });
+    setDocumentPath('/mock-workspace/guide.md');
+
+    expect(await addBookmarkAtCurrentPosition('revisit', { line: 2, anchorText: 'Target line text' })).toBe(true);
+    const summaries = getActiveDocumentBookmarkSummaries();
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({
+      path: 'guide.md',
+      line: 2,
+      tag: 'revisit',
+      tagLabel: '다시 보기',
+    });
+    expect(published.length).toBeGreaterThan(0);
+
+    expect(await jumpToBookmarkById(summaries[0].id)).toBe(true);
+    expect(scrollCalls).toContain(2);
+
+    expect(await deleteBookmarkEntryById(summaries[0].id)).toBe(true);
+    expect(getActiveDocumentBookmarkSummaries()).toHaveLength(0);
+
+    setDocumentPath(null);
   });
 });

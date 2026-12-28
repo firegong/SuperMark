@@ -178,6 +178,19 @@ export function isMarkdownFilePath(filePath: string | null | undefined): boolean
 }
 
 /**
+ * True when `filePath` points to a PDF document (`.pdf`, case-insensitive).
+ * Note: `isSupportedDocumentPath` intentionally remains `false` for PDFs because they are
+ * opened in the read-only PDF viewer tab rather than the text editor.
+ */
+export function isPdfFilePath(filePath: string | null | undefined): boolean {
+  if (filePath === null || filePath === undefined || filePath.trim() === '') {
+    return false;
+  }
+  const base = basenameOf(filePath);
+  return extensionOf(base) === 'pdf';
+}
+
+/**
  * True when `filePath` is an editable Markdown, plain-text, or source-code file that SuperMark
  * can open in the editor (and should be selectable in the sidebar file tree).
  */

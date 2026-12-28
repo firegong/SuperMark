@@ -2274,11 +2274,16 @@ describe('PDF Export & Page Selection', () => {
       defaultDirectory: '/Users/alice/Notes',
       fileName: 'Design Doc.pdf',
     });
-    expect(invoke).toHaveBeenCalledWith('save_pdf_pages', {
+    expect(invoke).toHaveBeenCalledWith('save_pdf_pages', expect.objectContaining({
       exportId: 'pdf-1',
       path: '/Users/alice/Notes/Design Doc.pdf',
       pages: [1, 3],
-    });
+      decorations: expect.objectContaining({
+        footer: '{page} / {pages}',
+        skipFirstPage: true,
+        title: 'Design Doc',
+      }),
+    }));
     expect(document.querySelector('.markedit-pdf-modal')).toBeNull();
   });
 

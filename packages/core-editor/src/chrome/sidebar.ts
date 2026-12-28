@@ -1,5 +1,6 @@
 import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
-import { isMarkdownFilePath, isSupportedDocumentPath } from '../common/documentKind';
+import { isMarkdownFilePath, isPdfFilePath, isSupportedDocumentPath } from '../common/documentKind';
+import { openPdfInTab } from './documentTabs';
 import { renderSearch } from './searchPanel';
 import { refreshGitStatusBar, renderGit } from './gitPanel';
 import { renderLinks } from './linksPanel';
@@ -205,6 +206,12 @@ const ICONS = {
   fileDefault: `
     <svg width="15" height="15" viewBox="0 0 16 16" fill="#999999">
       <path d="M3.5 1A1.5 1.5 0 0 0 2 2.5v11A1.5 1.5 0 0 0 3.5 15h9a1.5 1.5 0 0 0 1.5-1.5v-8L9.5 1h-6zm5 1.5L12 6H8.5V2.5z"/>
+    </svg>`,
+  filePdf: `
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+      <path d="M3.5 1A1.5 1.5 0 0 0 2 2.5v11A1.5 1.5 0 0 0 3.5 15h9a1.5 1.5 0 0 0 1.5-1.5v-8L9.5 1h-6z" fill="#d9383a"/>
+      <path d="M9.5 1v4a1 1 0 0 0 1 1H14L9.5 1z" fill="#f3a6a7"/>
+      <text x="8" y="11.6" text-anchor="middle" font-size="4.4" font-weight="700" font-family="system-ui, sans-serif" fill="#ffffff">PDF</text>
     </svg>`,
   calendar: `
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
@@ -1425,17 +1432,22 @@ export function showFileTreeContextMenu(
 
   const entries: MenuEntry[] = [];
   if (target.kind === 'file') {
+    const isPdf = isPdfFilePath(target.path);
     entries.push(
       {
         label: 'Open',
         enabled: target.supported,
         run: async () => {
-          await inv?.('open_document', { path: target.path });
+          if (isPdf) {
+            await openPdfInTab({ filePath: target.path });
+          } else {
+            await inv?.('open_document', { path: target.path });
+          }
         },
       },
       {
         label: 'Open as Reference Note',
-        enabled: target.supported,
+        enabled: isSupportedDocumentPath(target.path),
         run: () => {
           void window.chromeUI?.openReferencePane(target.path);
         },
@@ -1515,6 +1527,11 @@ export function showFileTreeContextMenu(
       entries.push(
         { separator: true },
         {
+          label: 'Compile Folder as Book…',
+          run: () => window.chromeUI?.openCompileModal({ folderPath: target.path }),
+        },
+        { separator: true },
+        {
           label: 'Rename',
           shortcut: 'F2',
           run: () => startRenameTreeItem(target.path),
@@ -1535,6 +1552,11 @@ export function showFileTreeContextMenu(
       }
     } else {
       entries.push(
+        { separator: true },
+        {
+          label: 'Compile Folder as Book…',
+          run: () => window.chromeUI?.openCompileModal({ folderPath: target.path }),
+        },
         { separator: true },
         {
           label: 'Refresh',
@@ -1783,7 +1805,8 @@ function syncActiveFileInTree(activePath: string | null): void {
 let pathChangeSubscribed = false;
 
 function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number): void {
-  const supported = isSupportedDocumentPath(node.path);
+  const isPdf = isPdfFilePath(node.path);
+  const supported = isSupportedDocumentPath(node.path) || isPdf;
   const currentPath = getDocumentPath();
   const isActive = supported && currentPath !== null && (currentPath.toLowerCase() === node.path.toLowerCase() || currentPath.toLowerCase().endsWith(node.path.toLowerCase()));
 
@@ -1823,6 +1846,21 @@ function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number):
   }
 
   fileItem.addEventListener('click', () => {
+    if (isPdf) {
+      void (async () => {
+        try {
+          await openPdfInTab({ filePath: node.path });
+          syncActiveFileInTree(getDocumentPath());
+          if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true) {
+            setSidebarVisible(false);
+          }
+        } catch (err) {
+          console.error('[MarkEdit] Failed to open PDF:', err);
+          syncActiveFileInTree(getDocumentPath());
+        }
+      })();
+      return;
+    }
     const inv = invoke();
     if (inv !== undefined) {
       void (async () => {
@@ -1843,6 +1881,9 @@ function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number):
 
 function getFileIconSvg(filename: string): string {
   const lower = filename.toLowerCase();
+  if (isPdfFilePath(filename)) {
+    return ICONS.filePdf;
+  }
   if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.mdown') || lower.endsWith('.mkd')) {
     return ICONS.fileMarkdown;
   }

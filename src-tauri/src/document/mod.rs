@@ -430,7 +430,7 @@ impl DocumentSession {
     }
 }
 
-fn decode_bytes(bytes: &[u8]) -> (BomKind, &'static Encoding, String) {
+pub(crate) fn decode_bytes(bytes: &[u8]) -> (BomKind, &'static Encoding, String) {
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
         let (cow, _, _) = UTF_8.decode(&bytes[3..]);
         return (BomKind::Utf8, UTF_8, cow.into_owned());

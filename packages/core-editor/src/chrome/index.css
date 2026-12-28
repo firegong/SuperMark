@@ -5911,3 +5911,771 @@ li.markedit-preview-task-item > p {
   border: 1px solid color-mix(in srgb, var(--bm-color, var(--chrome-accent)) 32%, transparent);
   cursor: pointer;
 }
+
+/* Scrivener-style Manuscript Compile Studio (DES-005) */
+.markedit-compile-backdrop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.markedit-compile-modal {
+  width: min(1080px, 95vw);
+  height: min(740px, 90vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  padding: 0;
+  color: var(--chrome-text);
+  background: var(--chrome-panel-bg);
+  border: 1px solid var(--chrome-border);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.28);
+}
+
+.markedit-compile-header {
+  display: flex;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--chrome-border);
+  flex-shrink: 0;
+}
+
+.markedit-compile-title {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markedit-compile-mobile-tabs {
+  display: none;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--chrome-border);
+  flex-shrink: 0;
+}
+
+.markedit-compile-mobile-tab {
+  flex: 1;
+  padding: 6px 8px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--chrome-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.markedit-compile-mobile-tab.is-active {
+  background: var(--chrome-accent, #2563eb);
+  border-color: var(--chrome-accent, #2563eb);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.markedit-compile-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 300px;
+}
+
+.markedit-compile-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.markedit-compile-left {
+  border-right: 1px solid var(--chrome-border);
+  gap: 10px;
+}
+
+.markedit-compile-center {
+  border-right: 1px solid var(--chrome-border);
+  padding: 0;
+}
+
+.markedit-compile-center > .markedit-compile-section-head {
+  padding: 12px 12px 8px;
+  border-bottom: 1px solid var(--chrome-border);
+}
+
+.markedit-compile-center-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+
+.markedit-compile-center-summary {
+  padding: 8px 12px;
+  border-top: 1px solid var(--chrome-border);
+  font-size: 11.5px;
+  color: var(--chrome-muted-text, var(--chrome-text));
+  opacity: 0.8;
+}
+
+.markedit-compile-right {
+  padding: 0;
+}
+
+.markedit-compile-right-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--chrome-border);
+  flex-shrink: 0;
+}
+
+.markedit-compile-right-tab {
+  flex: 1;
+  padding: 9px 6px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--chrome-text);
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0.72;
+}
+
+.markedit-compile-right-tab.is-active {
+  opacity: 1;
+  font-weight: 600;
+  border-bottom-color: var(--chrome-accent, #2563eb);
+}
+
+.markedit-compile-right-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.markedit-compile-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
+}
+
+.markedit-compile-group-head {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+  margin: 10px 0 4px;
+}
+
+.markedit-compile-profile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.markedit-compile-profile-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--chrome-text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.markedit-compile-profile-item:hover {
+  background: rgba(128, 128, 128, 0.1);
+}
+
+.markedit-compile-profile-item.is-active {
+  background: color-mix(in srgb, var(--chrome-accent, #2563eb) 14%, transparent);
+  border-color: color-mix(in srgb, var(--chrome-accent, #2563eb) 36%, transparent);
+  font-weight: 600;
+}
+
+.markedit-compile-badge {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.16);
+}
+
+.markedit-compile-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.markedit-compile-label {
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.82;
+}
+
+.markedit-compile-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.markedit-compile-cover-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.markedit-compile-cover-row .markedit-chrome-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.markedit-compile-cover-card {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--chrome-border);
+  background: rgba(128, 128, 128, 0.05);
+}
+
+.markedit-compile-cover-thumb {
+  width: 66px;
+  height: 99px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid var(--chrome-border);
+  background: rgba(128, 128, 128, 0.08);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--chrome-text);
+}
+
+.markedit-compile-cover-thumb.is-empty {
+  border-style: dashed;
+}
+
+.markedit-compile-cover-thumb:hover {
+  border-color: var(--chrome-accent, #2563eb);
+}
+
+.markedit-compile-cover-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.markedit-compile-cover-empty-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.markedit-compile-cover-empty-text {
+  font-size: 10.5px;
+  opacity: 0.78;
+}
+
+.markedit-compile-cover-controls {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.markedit-compile-cover-mini {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.markedit-compile-cover-mini-thumb {
+  width: 26px;
+  height: 39px;
+  object-fit: cover;
+  border-radius: 3px;
+  border: 1px solid var(--chrome-border);
+  flex-shrink: 0;
+}
+
+.markedit-compile-pdf-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--chrome-border);
+  background: rgba(128, 128, 128, 0.05);
+}
+
+.markedit-compile-pdf-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.markedit-compile-pdf-align-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.markedit-compile-pdf-align-row > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.markedit-compile-align-select {
+  width: 48px;
+  flex-shrink: 0;
+}
+
+.markedit-compile-pdf-hint {
+  font-size: 10.5px;
+  opacity: 0.7;
+  line-height: 1.35;
+}
+
+.markedit-compile-binder-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.markedit-compile-binder-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--chrome-border);
+  background: rgba(128, 128, 128, 0.04);
+}
+
+.markedit-compile-binder-row.is-excluded {
+  opacity: 0.52;
+}
+
+.markedit-compile-binder-row.is-dragging {
+  opacity: 0.4;
+}
+
+.markedit-compile-item-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.markedit-compile-item-name {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markedit-compile-type-select {
+  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--chrome-border);
+  background: var(--chrome-input-bg, transparent);
+  color: var(--chrome-text);
+}
+
+.markedit-compile-order-btns {
+  display: flex;
+  gap: 2px;
+}
+
+.markedit-compile-icon-btn {
+  padding: 2px 6px;
+  font-size: 11px;
+  border-radius: 4px;
+  border: 1px solid var(--chrome-border);
+  background: transparent;
+  color: var(--chrome-text);
+  cursor: pointer;
+}
+
+.markedit-compile-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.markedit-compile-small-btn {
+  padding: 3px 8px;
+  font-size: 11.5px;
+}
+
+.markedit-compile-danger-btn {
+  color: #dc2626;
+}
+
+.markedit-compile-empty {
+  font-size: 12px;
+  opacity: 0.6;
+  padding: 4px 2px;
+}
+
+.markedit-compile-subhead {
+  font-size: 11.5px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.markedit-compile-diag {
+  font-size: 11.5px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border-left: 3px solid #d97706;
+  background: rgba(217, 119, 6, 0.1);
+}
+
+.markedit-compile-diag.is-error {
+  border-left-color: #dc2626;
+  background: rgba(220, 38, 38, 0.1);
+}
+
+.markedit-compile-toc-preview {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 12px;
+}
+
+.markedit-compile-toc-preview li {
+  padding: 3px 0;
+  border-bottom: 1px dotted rgba(128, 128, 128, 0.25);
+}
+
+.markedit-compile-toc-preview li.is-level-2 {
+  padding-left: 14px;
+  opacity: 0.85;
+}
+
+.markedit-compile-toc-preview li.is-level-3 {
+  padding-left: 28px;
+  opacity: 0.75;
+}
+
+.markedit-compile-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--chrome-border);
+  background: rgba(22, 163, 74, 0.1);
+  font-size: 12px;
+}
+
+.markedit-compile-result.is-error {
+  background: rgba(220, 38, 38, 0.1);
+}
+
+.markedit-compile-result-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.markedit-compile-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--chrome-border);
+  flex-shrink: 0;
+}
+
+.markedit-compile-footer-left {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.markedit-compile-status {
+  font-size: 11.5px;
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markedit-compile-progress {
+  width: 100%;
+  max-width: 260px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.22);
+  overflow: hidden;
+}
+
+.markedit-compile-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--chrome-accent, #2563eb);
+  transition: width 160ms ease;
+}
+
+.markedit-compile-footer-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.markedit-compile-primary-btn {
+  background: var(--chrome-accent, #2563eb);
+  border-color: var(--chrome-accent, #2563eb);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  .markedit-compile-backdrop {
+    padding: 0;
+  }
+  .markedit-compile-modal {
+    width: 100vw;
+    height: 100vh;
+    border-radius: 0;
+    border: none;
+  }
+  .markedit-compile-mobile-tabs {
+    display: flex;
+  }
+  .markedit-compile-body {
+    display: flex;
+    flex-direction: column;
+  }
+  .markedit-compile-left,
+  .markedit-compile-center,
+  .markedit-compile-right {
+    border-right: none;
+    flex: 1;
+    display: none;
+  }
+  .markedit-compile-modal[data-mobile-tab="format"] .markedit-compile-left,
+  .markedit-compile-modal[data-mobile-tab="contents"] .markedit-compile-center,
+  .markedit-compile-modal[data-mobile-tab="metadata"] .markedit-compile-right,
+  .markedit-compile-modal[data-mobile-tab="build"] .markedit-compile-right {
+    display: flex;
+  }
+}
+
+/* -------------------------------------------------------------------------
+ * PDF Viewer Tab
+ * ------------------------------------------------------------------------- */
+body.markedit-viewing-pdf #markedit-main-area > #editor,
+body.markedit-viewing-pdf #markedit-main-area > .markedit-markdown-preview-pane,
+body.markedit-viewing-pdf #markedit-main-area > .markedit-split-resizer,
+body.markedit-viewing-pdf > .markedit-markdown-preview-pane {
+  display: none !important;
+}
+
+.markedit-doc-tab-pdf-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: #d9383a;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.markedit-pdf-viewer-pane {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--chrome-bg-solid, #1e1e1e);
+  color: var(--chrome-text, #1f2328);
+  overflow: hidden;
+}
+
+.markedit-pdf-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.25));
+  background: var(--chrome-surface, var(--chrome-bg-solid, #252526));
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.markedit-pdf-viewer-toolbar-left,
+.markedit-pdf-viewer-toolbar-center,
+.markedit-pdf-viewer-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.markedit-pdf-viewer-badge {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #d9383a;
+  color: #ffffff;
+}
+
+.markedit-pdf-viewer-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
+}
+
+.markedit-pdf-viewer-btn {
+  appearance: none;
+  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: inherit;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.markedit-pdf-viewer-btn:hover {
+  background: rgba(128, 128, 128, 0.16);
+}
+
+.markedit-pdf-viewer-page-input {
+  width: 48px;
+  padding: 2px 4px;
+  text-align: center;
+  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.3));
+  border-radius: 4px;
+  background: var(--chrome-bg-solid, transparent);
+  color: inherit;
+  font-size: 12px;
+}
+
+.markedit-pdf-viewer-page-total,
+.markedit-pdf-viewer-zoom-label {
+  font-size: 12px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+}
+
+.markedit-pdf-viewer-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--chrome-border, rgba(128, 128, 128, 0.3));
+  margin: 0 2px;
+}
+
+.markedit-pdf-viewer-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.markedit-pdf-viewer-frame {
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #ffffff;
+}
+
+.markedit-pdf-viewer-pages {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 16px 32px;
+  min-width: max-content;
+  margin: 0 auto;
+}
+
+.markedit-pdf-viewer-page-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: #555555;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.markedit-pdf-viewer-page-img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.markedit-pdf-viewer-page-placeholder {
+  font-size: 12px;
+  opacity: 0.6;
+}
+
+.markedit-pdf-viewer-state {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+.markedit-pdf-viewer-state.is-error {
+  color: #d9383a;
+  opacity: 1;
+}

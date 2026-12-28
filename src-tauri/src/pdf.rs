@@ -366,6 +366,180 @@ pub async fn render_pdf_thumbnails(
     }
 }
 
+#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfDecorationOptions {
+    #[serde(default, alias = "runningHeader")]
+    pub header: String,
+    #[serde(default, alias = "runningFooter")]
+    pub footer: String,
+    #[serde(default = "default_align")]
+    pub header_align: String,
+    #[serde(default = "default_align")]
+    pub footer_align: String,
+    #[serde(default = "default_true", alias = "skipHeaderFooterOnFirstPage")]
+    pub skip_first_page: bool,
+    #[serde(default, alias = "watermark")]
+    pub watermark_text: String,
+    #[serde(default = "default_opacity")]
+    pub watermark_opacity: f64,
+    #[serde(default, alias = "bookTitle")]
+    pub title: String,
+    #[serde(default)]
+    pub date: String,
+}
+
+fn default_align() -> String {
+    "center".to_string()
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_opacity() -> f64 {
+    0.14
+}
+
+impl PdfDecorationOptions {
+    pub fn has_decorations(&self) -> bool {
+        !self.header.trim().is_empty()
+            || !self.footer.trim().is_empty()
+            || !self.watermark_text.trim().is_empty()
+    }
+
+    pub fn expand_tokens(&self, template: &str, page: usize, total: usize) -> String {
+        template
+            .replace("{bookTitle}", &self.title)
+            .replace("{title}", &self.title)
+            .replace("{page}", &page.to_string())
+            .replace("{pages}", &total.to_string())
+            .replace("{date}", &self.date)
+    }
+}
+
+fn css_escape_content(raw: &str) -> String {
+    raw.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', " ")
+        .replace('\r', " ")
+}
+
+fn page_margin_box_value(template: &str, title: &str, date: &str) -> String {
+    let expanded = template
+        .replace("{bookTitle}", title)
+        .replace("{title}", title)
+        .replace("{date}", date);
+    let mut parts = Vec::new();
+    let mut rest = expanded.as_str();
+    while !rest.is_empty() {
+        let next_page = rest.find("{page}");
+        let next_pages = rest.find("{pages}");
+        match (next_page, next_pages) {
+            (Some(p), Some(ps)) if p <= ps => {
+                if p > 0 {
+                    parts.push(format!("\"{}\"", css_escape_content(&rest[..p])));
+                }
+                parts.push("counter(page)".to_string());
+                rest = &rest[p + "{page}".len()..];
+            }
+            (_, Some(ps)) => {
+                if ps > 0 {
+                    parts.push(format!("\"{}\"", css_escape_content(&rest[..ps])));
+                }
+                parts.push("counter(pages)".to_string());
+                rest = &rest[ps + "{pages}".len()..];
+            }
+            (Some(p), None) => {
+                if p > 0 {
+                    parts.push(format!("\"{}\"", css_escape_content(&rest[..p])));
+                }
+                parts.push("counter(page)".to_string());
+                rest = &rest[p + "{page}".len()..];
+            }
+            (None, None) => {
+                parts.push(format!("\"{}\"", css_escape_content(rest)));
+                break;
+            }
+        }
+    }
+    if parts.is_empty() {
+        "\"\"".to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
+/// Injects `@page` running header/footer margin boxes and a repeating print watermark overlay
+/// into staged compiled PDF HTML so WebView2/WKWebView renders decorations cleanly on every page.
+pub fn inject_pdf_html_decorations(html: &str, deco: &PdfDecorationOptions) -> String {
+    if !deco.has_decorations() {
+        return html.to_string();
+    }
+    let mut rules = Vec::new();
+    let header_trimmed = deco.header.trim();
+    if !header_trimmed.is_empty() {
+        let slot = match deco.header_align.to_ascii_lowercase().as_str() {
+            "left" => "@top-left",
+            "right" => "@top-right",
+            _ => "@top-center",
+        };
+        let val = page_margin_box_value(header_trimmed, &deco.title, &deco.date);
+        rules.push(format!(
+            "@page {{ {slot} {{ content: {val}; font-size: 8.5pt; color: #5c6370; }} }}"
+        ));
+        if deco.skip_first_page {
+            rules.push(format!("@page :first {{ {slot} {{ content: none; }} }}"));
+        }
+    }
+    let footer_trimmed = deco.footer.trim();
+    if !footer_trimmed.is_empty() {
+        let slot = match deco.footer_align.to_ascii_lowercase().as_str() {
+            "left" => "@bottom-left",
+            "right" => "@bottom-right",
+            _ => "@bottom-center",
+        };
+        let val = page_margin_box_value(footer_trimmed, &deco.title, &deco.date);
+        rules.push(format!(
+            "@page {{ {slot} {{ content: {val}; font-size: 8.5pt; color: #5c6370; }} }}"
+        ));
+        if deco.skip_first_page {
+            rules.push(format!("@page :first {{ {slot} {{ content: none; }} }}"));
+        }
+    }
+
+    let wm_trimmed = deco.watermark_text.trim();
+    let mut wm_div = String::new();
+    if !wm_trimmed.is_empty() {
+        let alpha = deco.watermark_opacity.clamp(0.03, 0.6);
+        let escaped = wm_trimmed
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        rules.push(format!(
+            ".sm-pdf-watermark {{ position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-45deg); \
+font-size: 56pt; font-weight: 700; color: rgba(110, 110, 118, {alpha:.2}); pointer-events: none; z-index: 9999; white-space: nowrap; }}"
+        ));
+        wm_div = format!("<div class=\"sm-pdf-watermark\" aria-hidden=\"true\">{escaped}</div>\n");
+    }
+
+    let style_block = format!("<style>\n{}\n</style>\n", rules.join("\n"));
+    let with_style = if let Some(idx) = html.find("</head>") {
+        format!("{}{style_block}{}", &html[..idx], &html[idx..])
+    } else {
+        format!("{style_block}{html}")
+    };
+    if wm_div.is_empty() {
+        return with_style;
+    }
+    if let Some(idx) = with_style.find("<body>") {
+        let pos = idx + "<body>".len();
+        format!("{}\n{wm_div}{}", &with_style[..pos], &with_style[pos..])
+    } else {
+        format!("{wm_div}{with_style}")
+    }
+}
+
 /// Writes the selected 1-based pages from a prepared PDF to `dest_path`.
 pub async fn save_selected_pdf_pages(
     window: &tauri::WebviewWindow,
@@ -373,7 +547,9 @@ pub async fn save_selected_pdf_pages(
     export_id: &str,
     dest_path: &Path,
     pages: &[usize],
+    decorations: Option<&PdfDecorationOptions>,
 ) -> Result<(), String> {
+    let _ = decorations;
     let (src_path, page_count) = store
         .get_pdf_file(export_id)
         .ok_or_else(|| "Export session expired. Please try again.".to_string())?;
@@ -1083,6 +1259,29 @@ use macos::{
     render_memory_pdf_thumbnail_macos, render_pdf_pages_to_images_macos,
 };
 
+/// Render a hidden/staged compiled-book webview to a PDF file on disk (`DES-005`).
+pub async fn export_compiled_window_to_pdf(
+    window: &tauri::WebviewWindow,
+    out_path: &Path,
+    page_size: &str,
+    orientation: &str,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        return macos::generate_paginated_pdf_macos(window, out_path, page_size, orientation).await;
+    }
+    #[cfg(windows)]
+    {
+        let _ = (page_size, orientation);
+        return export_webview_pdf(window, out_path).await;
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (window, out_path, page_size, orientation);
+        Err("PDF compilation is not supported on this platform.".to_string())
+    }
+}
+
 /// Render the webview's current page to `path` on Windows.
 #[cfg(windows)]
 pub async fn export_webview_pdf(
@@ -1237,5 +1436,32 @@ mod tests {
             paginated_image_output_path(base, 3, 4, "jpg"),
             PathBuf::from("/tmp/notes/Design Doc-page-3.jpg")
         );
+    }
+
+    #[test]
+    fn pdf_decorations_expand_tokens_and_inject_margin_boxes_and_watermark() {
+        let deco = PdfDecorationOptions {
+            header: "{bookTitle}".to_string(),
+            footer: "{page} / {pages}".to_string(),
+            header_align: "left".to_string(),
+            footer_align: "right".to_string(),
+            skip_first_page: true,
+            watermark_text: "대외비".to_string(),
+            watermark_opacity: 0.15,
+            title: "테스트".to_string(),
+            date: "2026-12-28".to_string(),
+        };
+        assert!(deco.has_decorations());
+        assert_eq!(deco.expand_tokens("{title} {page}/{pages}", 2, 5), "테스트 2/5");
+        let injected = inject_pdf_html_decorations(
+            "<html><head></head><body><p>Body</p></body></html>",
+            &deco,
+        );
+        assert!(injected.contains("@top-left"));
+        assert!(injected.contains("@bottom-right"));
+        assert!(injected.contains("counter(page)"));
+        assert!(injected.contains("counter(pages)"));
+        assert!(injected.contains("@page :first"));
+        assert!(injected.contains("대외비"));
     }
 }
