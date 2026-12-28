@@ -882,9 +882,11 @@ mod macos {
                 let shared = NSPrintInfo::sharedPrintInfo();
                 let print_info = shared.copy();
 
-                let (base_w, base_h) = match paper.as_str() {
-                    "letter" => (612.0, 792.0),
-                    _ => (595.28, 841.89),
+                let (base_w, base_h, is_compact) = match paper.as_str() {
+                    "a5" => (419.53, 595.28, true),
+                    "6x9" => (432.0, 648.0, true),
+                    "letter" => (612.0, 792.0, false),
+                    _ => (595.28, 841.89, false),
                 };
                 // Keep the paper size in portrait dimensions: AppKit rotates the page for the
                 // orientation. Swapping the size as well rotates it twice.
@@ -895,10 +897,13 @@ mod macos {
                 } else {
                     NSPaperOrientation::Portrait
                 });
-                print_info.setTopMargin(36.0);
-                print_info.setBottomMargin(36.0);
-                print_info.setLeftMargin(36.0);
-                print_info.setRightMargin(36.0);
+                let side_margin = if is_compact { 28.0 } else { 32.0 };
+                let vert_margin = if is_compact { 36.0 } else { 38.0 };
+                print_info.setScalingFactor(1.0);
+                print_info.setTopMargin(vert_margin);
+                print_info.setBottomMargin(vert_margin);
+                print_info.setLeftMargin(side_margin);
+                print_info.setRightMargin(side_margin);
                 print_info.setHorizontallyCentered(false);
                 print_info.setVerticallyCentered(false);
                 print_info.setHorizontalPagination(NSPrintingPaginationMode::Fit);

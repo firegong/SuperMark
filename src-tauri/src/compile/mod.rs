@@ -619,18 +619,44 @@ pub async fn compile_package_pdf(
         date: opts.date.clone(),
     };
     let decorated_html = crate::pdf::inject_pdf_html_decorations(&html, &deco);
+    #[cfg(target_os = "macos")]
+    let final_html = {
+        let reset = "<style id=\"supermark-native-pdf-reset\">@page { margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; max-width: none !important; box-sizing: border-box !important; } .sm-pdf-cover { min-height: 0 !important; padding: 0 !important; height: 100vh !important; } .sm-pdf-cover img { max-width: 100% !important; max-height: 96vh !important; }</style>";
+        if let Some(pos) = decorated_html.to_ascii_lowercase().find("</head>") {
+            let mut s = decorated_html;
+            s.insert_str(pos, reset);
+            s
+        } else {
+            format!("{reset}{decorated_html}")
+        }
+    };
+    #[cfg(not(target_os = "macos"))]
+    let final_html = decorated_html;
 
     let seq = COMPILE_UUID_SEQ.fetch_add(1, Ordering::Relaxed);
     let temp_html = std::env::temp_dir().join(format!("supermark_compile_{}_{seq}.html", std::process::id()));
-    fs::write(&temp_html, decorated_html.as_bytes()).map_err(|e| format!("Failed to stage PDF HTML: {e}"))?;
+    fs::write(&temp_html, final_html.as_bytes()).map_err(|e| format!("Failed to stage PDF HTML: {e}"))?;
 
     let file_url = tauri::Url::from_file_path(&temp_html)
         .map_err(|_| "Failed to create file URL for staged PDF HTML".to_string())?;
+    let (base_w, base_h, is_compact) = match opts.page_size.to_ascii_lowercase().as_str() {
+        "a5" => (419.53_f64, 595.28_f64, true),
+        "6x9" => (432.0_f64, 648.0_f64, true),
+        "letter" => (612.0_f64, 792.0_f64, false),
+        _ => (595.28_f64, 841.89_f64, false),
+    };
+    let landscape = opts.orientation.eq_ignore_ascii_case("landscape");
+    let (paper_w, paper_h) = if landscape { (base_h, base_w) } else { (base_w, base_h) };
+    let side_margin = if is_compact { 28.0 } else { 32.0 };
+    let vert_margin = if is_compact { 36.0 } else { 38.0 };
+    let printable_w = (paper_w - side_margin * 2.0).max(200.0);
+    let printable_h = (paper_h - vert_margin * 2.0).max(200.0);
+
     let label = format!("compile-pdf-{seq}");
     let hidden = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(file_url))
         .visible(false)
         .decorations(false)
-        .inner_size(800.0, 1000.0)
+        .inner_size(printable_w, printable_h)
         .build()
         .map_err(|e| {
             let _ = fs::remove_file(&temp_html);

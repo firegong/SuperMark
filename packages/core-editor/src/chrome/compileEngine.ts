@@ -557,7 +557,7 @@ export function createDefaultCompileConfig(
       pdf: {
         pageSize: 'A5',
         orientation: 'portrait',
-        marginMm: { top: 20, right: 16, bottom: 20, left: 16 },
+        marginMm: { top: 14, right: 12, bottom: 14, left: 12 },
         runningHeader: '{bookTitle}',
         runningFooter: '{page} / {pages}',
         headerAlign: 'center',
@@ -1960,7 +1960,7 @@ function buildPrintablePdfHtml(
   margin: ${pdfOpts.marginMm.top}mm ${pdfOpts.marginMm.right}mm ${pdfOpts.marginMm.bottom}mm ${pdfOpts.marginMm.left}mm;
 }
 ${css}
-html, body { height: auto !important; overflow: visible !important; background: #ffffff; color: #111827; padding: 0; }
+html, body { margin: 0; padding: 0; width: 100%; max-width: none; box-sizing: border-box; height: auto !important; overflow: visible !important; background: #ffffff; color: #111827; }
 .sm-pdf-cover {
   page-break-after: always;
   break-after: page;
@@ -2020,9 +2020,9 @@ export async function buildActiveDocumentPrintHtml(
   <meta charset="utf-8" />
   <title>${escapeXmlText(title)}</title>
   <style>
-@page { size: ${pageSizeCss}; margin: 20mm 16mm 20mm 16mm; }
+@page { size: ${pageSizeCss}; margin: 14mm 12mm 14mm 12mm; }
 ${css}
-html, body { height: auto !important; overflow: visible !important; background: #ffffff; color: #111827; padding: 0; }
+html, body { margin: 0; padding: 0; width: 100%; max-width: none; box-sizing: border-box; height: auto !important; overflow: visible !important; background: #ffffff; color: #111827; }
   </style>
 </head>
 <body>
