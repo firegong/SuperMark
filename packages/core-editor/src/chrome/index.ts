@@ -36,7 +36,17 @@ import { openReferencePane, toggleReferencePane } from './referencePane';
 import { selectedLinesDecoration } from '../styling/nodes/selection';
 import { exportDocumentWithPandoc, type PandocExportFormat } from './pandocExport';
 import { resolveKeybinding } from './keybindings';
-import { openFolder, refreshFolder, toggleSidebar, setActiveTab, isSidebarVisible, getCurrentFolderPath } from './sidebar';
+import {
+  openFolder,
+  refreshFolder,
+  toggleSidebar,
+  setActiveTab,
+  isSidebarVisible,
+  isSidebarPinned,
+  setSidebarPinned,
+  toggleSidebarPinned,
+  getCurrentFolderPath,
+} from './sidebar';
 import {
   addBookmarkAtCurrentPosition,
   configureBookmarkPanelHooks,
@@ -134,7 +144,7 @@ export function initChromeUI(): void {
     scrollEditorToLine: (line, align, options) => scrollEditorToLine(line, align, options),
     scrollPreviewToLine: (line, align) => scrollPreviewToLine(line, align),
     closeMobileSidebar: () => {
-      if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true) {
+      if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true && !isSidebarPinned()) {
         toggleSidebar(false);
       }
     },
@@ -452,6 +462,15 @@ export function initChromeUI(): void {
     },
     toggleSidebar(forceState) {
       toggleSidebar(forceState);
+    },
+    isSidebarPinned() {
+      return isSidebarPinned();
+    },
+    setSidebarPinned(pinned) {
+      setSidebarPinned(pinned);
+    },
+    toggleSidebarPinned() {
+      return toggleSidebarPinned();
     },
     setWorkspaceFolder(path, options) {
       void openFolder(path, options);

@@ -87,6 +87,9 @@ declare global {
     openReferencePane(filePath?: string): Promise<void>;
     toggleReferencePane(): void;
     toggleSidebar(forceState?: boolean): void;
+    isSidebarPinned(): boolean;
+    setSidebarPinned(pinned: boolean): void;
+    toggleSidebarPinned(): boolean;
     setWorkspaceFolder(path: string, options?: { revealSidebar?: boolean }): void;
     refreshFolder?(): Promise<void>;
     newTab(): void;

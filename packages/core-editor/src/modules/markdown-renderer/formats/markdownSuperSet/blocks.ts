@@ -307,7 +307,8 @@ function captionText(prefix: string, caption: string | undefined, context: Super
     const spacedNumbered = /^((?:Figure|Fig\.?|Diagram|Table|Code|Listing|그림|도표|표|코드|목록)\s+[A-Za-z0-9.-]+(?:\s*-\s*[A-Za-z0-9]+)?)\s+(.+)$/i.exec(caption);
     if (spacedNumbered !== null) {
       const rest = spacedNumbered[2].trim();
-      const labelHtml = `<span class="msm-caption-label">${escapeHtml(spacedNumbered[1])}:</span>`;
+      const labelToken = spacedNumbered[1].endsWith('.') ? spacedNumbered[1] : `${spacedNumbered[1]}:`;
+      const labelHtml = `<span class="msm-caption-label">${escapeHtml(labelToken)}</span>`;
       return `${labelHtml} ${parseInline(rest, context)}`;
     }
   }

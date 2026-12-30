@@ -35,6 +35,7 @@ import { createScriptRunner } from './src/scriptContext';
 import { setUpQuickLook } from './src/@quicklook';
 import { initChromeUI } from './src/chrome';
 import { initSidebar } from './src/chrome/sidebar';
+import { installSuperbookSidebar } from './src/chrome/superbookSidebar';
 import { initDocumentTabs } from './src/chrome/documentTabs';
 import { initStatusBar } from './src/chrome/statusBar';
 
@@ -186,6 +187,7 @@ function setUpMainApp(config: Config) {
   startObserving();
   initChromeUI();
   initSidebar();
+  installSuperbookSidebar();
   initDocumentTabs();
   initStatusBar();
 

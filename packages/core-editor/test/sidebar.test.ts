@@ -7,6 +7,8 @@ import {
   toggleSidebar,
   setSidebarVisible,
   isSidebarVisible,
+  isSidebarPinned,
+  setSidebarPinned,
   sidebarVisibleWidth,
   openFolder,
   closeFolder,
@@ -20,6 +22,7 @@ describe('VS Code Style Sidebar & Layout', () => {
 
   beforeEach(() => {
     document.body.innerHTML = '';
+    setSidebarPinned(false);
     const editorDiv = document.createElement('div');
     editorDiv.id = 'editor';
     document.body.appendChild(editorDiv);
@@ -379,5 +382,47 @@ describe('VS Code Style Sidebar & Layout', () => {
     closeFolder();
     await new Promise(resolve => setTimeout(resolve, 10));
     expect(calls.some(c => c.cmd === 'unwatch_workspace_folder' && c.args?.folder === '/WatchWS')).toBe(true);
+  });
+
+  test('auto-hides sidebar on outside click and editor typing when unpinned, and keeps it open when pinned', () => {
+    setSidebarPinned(false);
+    setSidebarVisible(true);
+    expect(isSidebarVisible()).toBe(true);
+
+    // Clicking inside sidebar does not hide it
+    document.getElementById('markedit-sidebar')?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(isSidebarVisible()).toBe(true);
+
+    // Clicking outside (editor) auto-hides it
+    const editorEl = document.getElementById('editor');
+    editorEl?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(isSidebarVisible()).toBe(false);
+
+    // Typing inside editor auto-hides it when open and unpinned
+    setSidebarVisible(true);
+    editorEl?.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    expect(isSidebarVisible()).toBe(false);
+
+    // Non-editing key / shortcut (ArrowDown, Cmd+S) does not trigger editor auto-hide
+    setSidebarVisible(true);
+    editorEl?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    editorEl?.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true }));
+    expect(isSidebarVisible()).toBe(true);
+
+    // Pinning opens the sidebar if closed and disables auto-hide
+    setSidebarVisible(false);
+    setSidebarPinned(true);
+    expect(isSidebarPinned()).toBe(true);
+    expect(isSidebarVisible()).toBe(true);
+
+    editorEl?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    editorEl?.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    expect(isSidebarVisible()).toBe(true);
+
+    // Unpinning restores auto-hide
+    setSidebarPinned(false);
+    expect(isSidebarPinned()).toBe(false);
+    editorEl?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    expect(isSidebarVisible()).toBe(false);
   });
 });

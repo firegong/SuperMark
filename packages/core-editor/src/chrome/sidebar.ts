@@ -56,6 +56,7 @@ export interface FolderNode {
 // -----------------------------------------------------------------------------
 
 const STORAGE_KEY_OPEN = 'markedit-sidebar-open';
+const STORAGE_KEY_PINNED = 'markedit-sidebar-pinned';
 const STORAGE_KEY_TAB = 'markedit-sidebar-active-tab';
 const STORAGE_KEY_WIDTH = 'markedit-sidebar-width';
 const STORAGE_KEY_LAST_FOLDER = 'markedit-sidebar-last-folder';
@@ -66,6 +67,8 @@ let gitOpenEventListenerAttached = false;
 const MAX_WIDTH = 600;
 
 let isSidebarOpen = true;
+let sidebarPinned = false;
+let autoHideListenersAttached = false;
 let activeTabId: SidebarTab = 'files';
 let sidebarWidth = DEFAULT_WIDTH;
 
@@ -393,6 +396,11 @@ export function initSidebar(): void {
       scheduleWorkspaceAutoRefresh(null, 250);
     });
   }
+
+  // Restore pin state and notify host/toolbar
+  sidebarPinned = safeGetStorage(STORAGE_KEY_PINNED, 'false') === 'true';
+  publishSidebarPinState();
+  attachSidebarAutoHideListeners();
 
   // Restore last opened workspace folder on desktop hosts (Apple Swift hosts drive bookmark restore).
   const isNativeAppleHost = window as unknown as {
@@ -828,6 +836,105 @@ function updateHeaderActions(tabDef: SidebarTabDefinition): void {
 // -----------------------------------------------------------------------------
 // Show / Hide / Toggle Sidebar
 // -----------------------------------------------------------------------------
+
+function publishSidebarPinState(): void {
+  window.dispatchEvent(new CustomEvent('markedit-sidebar-pin-changed', {
+    detail: { pinned: sidebarPinned },
+  }));
+  const inv = invoke();
+  if (inv === undefined) {
+    return;
+  }
+  void (async () => {
+    try {
+      await inv('sidebar_pinned_changed', { pinned: sidebarPinned });
+    } catch {
+      // Ignore hosts that do not listen to sidebar_pinned_changed.
+    }
+  })();
+}
+
+function isInsideSidebarKeepOpenArea(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  return target.closest(
+    '#markedit-sidebar, #markedit-activity-bar, #supermark-top-toolbar, .markedit-sidebar-resizer, .markedit-chrome-context-backdrop, .markedit-chrome-context-menu, .markedit-chrome-modal-backdrop, .markedit-chrome-modal, .markedit-chrome-panel, .markedit-tools-dropdown, .supermark-bookmark-popover',
+  ) !== null;
+}
+
+function isEditorEditKey(event: KeyboardEvent): boolean {
+  if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+    return event.key.length === 1
+      || event.key === 'Enter'
+      || event.key === 'Backspace'
+      || event.key === 'Delete'
+      || event.key === 'Tab';
+  }
+  if ((event.metaKey || event.ctrlKey) && !event.altKey) {
+    const lower = event.key.toLowerCase();
+    return lower === 'v' || lower === 'x' || lower === 'z';
+  }
+  return false;
+}
+
+function attachSidebarAutoHideListeners(): void {
+  if (autoHideListenersAttached) {
+    return;
+  }
+  autoHideListenersAttached = true;
+
+  document.addEventListener('pointerdown', (event) => {
+    if (!isSidebarOpen || sidebarPinned) {
+      return;
+    }
+    if (isInsideSidebarKeepOpenArea(event.target)) {
+      return;
+    }
+    setSidebarVisible(false);
+  }, true);
+
+  const onEditorEdit = (event: Event): void => {
+    if (!isSidebarOpen || sidebarPinned) {
+      return;
+    }
+    if (event.target instanceof Element && event.target.closest('#editor') !== null) {
+      setSidebarVisible(false);
+    }
+  };
+  document.addEventListener('beforeinput', onEditorEdit, true);
+  document.addEventListener('compositionstart', onEditorEdit, true);
+
+  document.addEventListener('keydown', (event) => {
+    if (!isSidebarOpen || sidebarPinned) {
+      return;
+    }
+    if (!(event.target instanceof Element) || event.target.closest('#editor') === null) {
+      return;
+    }
+    if (isEditorEditKey(event)) {
+      setSidebarVisible(false);
+    }
+  }, true);
+}
+
+export function isSidebarPinned(): boolean {
+  return sidebarPinned;
+}
+
+export function setSidebarPinned(pinned: boolean): void {
+  sidebarPinned = pinned;
+  safeSetStorage(STORAGE_KEY_PINNED, pinned ? 'true' : 'false');
+  if (pinned && !isSidebarOpen) {
+    setSidebarVisible(true);
+  }
+  publishSidebarPinState();
+}
+
+export function toggleSidebarPinned(): boolean {
+  setSidebarPinned(!sidebarPinned);
+  return sidebarPinned;
+}
 
 export function isSidebarVisible(): boolean {
   return isSidebarOpen && sidebarRoot !== null && !sidebarRoot.classList.contains('is-hidden');

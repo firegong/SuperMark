@@ -685,4 +685,13 @@ describe('SuperMarkdown: SuperMark Caption Guidelines', () => {
     const boldLinePre = render('**Table 3: 굵은 제목**\n| A |\n|---|\n| 1 |');
     expect(boldLinePre).toContain('<caption class="msm-caption"><span class="msm-caption-label">Table 3:</span> 굵은 제목</caption>');
   });
+
+  test('avoids double punctuation (.:) for spaced figure captions ending with a period', () => {
+    const dotted = render('![그림 1-1. LIN 클러스터 구성](fig.png)');
+    expect(dotted).toContain('<span class="msm-caption-label">그림 1-1.</span> LIN 클러스터 구성');
+    expect(dotted).not.toContain('그림 1-1.:');
+
+    const colon = render('![그림 1-1: 아키텍처](arch.png)');
+    expect(colon).toContain('<span class="msm-caption-label">그림 1-1:</span> 아키텍처');
+  });
 });

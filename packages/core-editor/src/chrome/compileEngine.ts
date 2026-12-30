@@ -414,15 +414,23 @@ export function sanitizeOutputFileName(title: string, format: CompileFormat): st
   return `${cleaned.length > 0 ? cleaned : 'book'}.${ext}`;
 }
 
+function stripLeadingNumberPrefix(relPath: string): string {
+  const normalized = relPath.replace(/\\/g, '/').toLowerCase();
+  const slashIdx = normalized.lastIndexOf('/');
+  const dir = slashIdx >= 0 ? normalized.slice(0, slashIdx + 1) : '';
+  const base = slashIdx >= 0 ? normalized.slice(slashIdx + 1) : normalized;
+  return dir + base.replace(/^\d+[-_.\s]+/, '');
+}
+
 function inferGroupForPath(relPath: string): CompileGroup {
-  const lower = relPath.toLowerCase();
+  const lower = stripLeadingNumberPrefix(relPath);
   if (
-    /(^|\/)(front[-_ ]?matter|preface|foreword|dedication|copyright|intro[-_ ]?note|서문|머리말|판권)\b/.test(lower)
+    /(^|\/)(front[-_ ]?matter|preface|foreword|dedication|copyright|intro[-_ ]?note|서문|머리말|판권)/.test(lower)
   ) {
     return 'frontMatter';
   }
   if (
-    /(^|\/)(back[-_ ]?matter|appendix|appendices|afterword|epilogue|colophon|glossary|bibliography|부록|후기|맺음말)\b/.test(lower)
+    /(^|\/)(back[-_ ]?matter|appendix|appendices|afterword|epilogue|colophon|glossary|bibliography|부록|후기|맺음말)/.test(lower)
   ) {
     return 'backMatter';
   }
@@ -430,7 +438,7 @@ function inferGroupForPath(relPath: string): CompileGroup {
 }
 
 function inferSectionTypeForPath(relPath: string, group: CompileGroup): Exclude<SectionType, 'auto'> {
-  const lower = relPath.toLowerCase();
+  const lower = stripLeadingNumberPrefix(relPath);
   if (group === 'frontMatter') {
     return 'front-matter';
   }
@@ -686,12 +694,21 @@ function toKoreanNumeral(num: number): string {
   return String(n);
 }
 
+function hasExistingStructuralPrefix(title: string): boolean {
+  const numbered = /^(?:제\s*\d+\s*(?:장|부|편|절)|\d+\s*(?:장|부|편)|chapter\s+\d+|ch\.?\s*\d+|part\s+(?:[ivxlcdm]+|\d+)|appendix\s+[a-z0-9]+|부록\s*[a-z0-9]*)(?:[\s.:：—–-]|$)/i;
+  const matterLabel = /^(?:머리말|서문|들어가며|여는\s*글|프롤로그|에필로그|맺음말|후기|판권지?|부록|참고\s*문헌|용어\s*사전|감사의\s*글|preface|foreword|prologue|epilogue|afterword|colophon|appendix|appendices|glossary|bibliography|acknowledg(?:e)?ments?)(?:[\s.:：—–-]|$)/i;
+  return numbered.test(title) || matterLabel.test(title);
+}
+
 export function formatNumberingPattern(pattern: string, index: number, title: string): string {
   const cleanTitle = title.trim();
   if (pattern.trim().length === 0) {
     return cleanTitle;
   }
   const hasTitleToken = pattern.includes('{title}');
+  if (hasTitleToken && cleanTitle.length > 0 && hasExistingStructuralPrefix(cleanTitle)) {
+    return cleanTitle;
+  }
   const formatted = pattern
     .replace(/\{n\}/g, String(index))
     .replace(/\{N\}/g, String(index).padStart(2, '0'))
@@ -1002,6 +1019,19 @@ function escapeXmlAttr(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function isAsciiClassToken(token: string): boolean {
+  if (token.length === 0) {
+    return false;
+  }
+  for (let i = 0; i < token.length; i += 1) {
+    const code = token.charCodeAt(i);
+    if (code < 0x21 || code > 0x7e) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const EPUB2_CONTAINER_TAGS = new Set([
   'section', 'article', 'aside', 'nav', 'header', 'footer', 'main', 'figure',
 ]);
@@ -1054,7 +1084,7 @@ function serializeXmlNode(
   for (let i = 0; i < el.attributes.length; i += 1) {
     const attr = el.attributes[i];
     const name = attr.name.toLowerCase();
-    if (name.startsWith('on')) {
+    if (name.startsWith('on') || name === 'data-line') {
       continue;
     }
     if (epubVersion === '2' && (name.startsWith('data-') || name.startsWith('aria-') || name.startsWith('epub:'))) {
@@ -1071,8 +1101,13 @@ function serializeXmlNode(
       const outName = name === 'viewbox' ? 'viewBox' : attr.name;
       if (name === 'class') {
         hasClass = true;
-        const merged = injectedClass !== null ? `${injectedClass} ${rawVal}`.trim() : rawVal;
-        attrs.push(`class="${escapeXmlAttr(merged)}"`);
+        const filteredClasses = rawVal.split(/\s+/).filter(isAsciiClassToken).join(' ');
+        const merged = injectedClass !== null
+          ? `${injectedClass} ${filteredClasses}`.trim()
+          : filteredClasses;
+        if (merged.length > 0) {
+          attrs.push(`class="${escapeXmlAttr(merged)}"`);
+        }
       } else {
         attrs.push(`${outName}="${escapeXmlAttr(rawVal)}"`);
       }
@@ -1095,6 +1130,9 @@ function serializeXmlNode(
   let inner = '';
   for (let i = 0; i < el.childNodes.length; i += 1) {
     inner += serializeXmlNode(el.childNodes[i], state, epubVersion);
+  }
+  if (tag === 'span' && attrs.length === 0) {
+    return inner;
   }
   return `<${tag}${attrStr}>${inner}</${tag}>`;
 }
@@ -1540,11 +1578,26 @@ figcaption {
   opacity: 0.78;
   margin-top: 0.35em;
 }
+.msm-caption-label {
+  font-weight: 600;
+}
+caption.msm-caption {
+  caption-side: top;
+  text-align: left;
+  font-size: 0.9em;
+  margin-bottom: 0.4em;
+  opacity: 0.85;
+}
 table {
   width: 100%;
   border-collapse: collapse;
   margin: 1.1em 0;
   font-size: 0.92em;
+}
+thead {
+  display: table-header-group;
+}
+tr {
   break-inside: avoid;
   page-break-inside: avoid;
 }
@@ -1567,6 +1620,22 @@ code {
   border-radius: 3px;
   background-color: rgba(128, 128, 128, 0.13);
 }
+.markedit-preview-code-block {
+  margin: 1em 0;
+}
+.markedit-preview-code-lang {
+  display: inline-block;
+  font-family: "D2Coding", "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  font-size: 0.72em;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.18em 0.55em;
+  margin-bottom: 0.25em;
+  border-radius: 4px;
+  opacity: 0.78;
+  background-color: rgba(128, 128, 128, 0.16);
+}
 pre {
   font-size: 0.84em;
   line-height: 1.5;
@@ -1576,8 +1645,9 @@ pre {
   border: 1px solid rgba(128, 128, 128, 0.22);
   overflow-x: auto;
   white-space: pre-wrap;
-  break-inside: avoid;
-  page-break-inside: avoid;
+}
+.markedit-preview-code-block > pre {
+  margin-top: 0;
 }
 pre code {
   padding: 0;
@@ -1590,14 +1660,65 @@ blockquote {
   background-color: rgba(128, 128, 128, 0.06);
   opacity: 0.95;
 }
-.msm-alert, .markdown-alert {
+.msm-alert, .markdown-alert, .markedit-preview-alert, .msm-callout {
   margin: 1em 0;
   padding: 0.65em 0.95em;
   border-left: 3.5px solid #2563eb;
   border-radius: 4px;
   background-color: rgba(37, 99, 235, 0.08);
-  break-inside: avoid;
-  page-break-inside: avoid;
+}
+.markedit-preview-alert.is-tip, .msm-callout-tip {
+  border-left-color: #16a34a;
+  background-color: rgba(22, 163, 74, 0.08);
+}
+.markedit-preview-alert.is-important, .msm-callout-important {
+  border-left-color: #7c3aed;
+  background-color: rgba(124, 58, 237, 0.08);
+}
+.markedit-preview-alert.is-warning, .msm-callout-warning {
+  border-left-color: #d97706;
+  background-color: rgba(217, 119, 6, 0.08);
+}
+.markedit-preview-alert.is-caution, .msm-callout-caution {
+  border-left-color: #dc2626;
+  background-color: rgba(220, 38, 38, 0.08);
+}
+.markedit-preview-alert-title {
+  font-weight: 600;
+  margin-bottom: 0.35em;
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+}
+.markedit-preview-alert-icon {
+  font-style: normal;
+  line-height: 1;
+}
+.markedit-preview-alert-content > :last-child {
+  margin-bottom: 0;
+}
+nav#toc ol, #toc ol {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.35em 0;
+}
+nav#toc ol ol, #toc ol ol {
+  padding-left: 1.25em;
+}
+nav#toc li, #toc li {
+  margin: 0.28em 0;
+  line-height: 1.45;
+}
+nav#toc a, #toc a {
+  color: inherit;
+  text-decoration: none;
+}
+math[display="block"] {
+  display: block;
+  text-align: center;
+  margin: 0.9em auto;
+  overflow-x: auto;
+  max-width: 100%;
 }
 .msm-ornamental-break {
   text-align: center;
@@ -1615,9 +1736,13 @@ blockquote {
   padding: 0;
 }
 .sm-cover img {
-  max-height: 98vh;
+  max-width: 100%;
+  max-height: 94vh;
   width: auto;
+  height: auto;
   object-fit: contain;
+  display: block;
+  margin: 0 auto;
 }
 .sm-titlepage {
   text-align: center;

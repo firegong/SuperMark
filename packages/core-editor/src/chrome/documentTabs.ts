@@ -70,6 +70,7 @@ let tabListEl: HTMLElement | null = null;
 let propertiesBtnEl: HTMLButtonElement | null = null;
 let hybridBtnEl: HTMLButtonElement | null = null;
 let toolsBtnEl: HTMLButtonElement | null = null;
+let toolsMenuAnchorEl: HTMLButtonElement | null = null;
 let toolsMenuEl: HTMLElement | null = null;
 let toolsMenuCleanup: (() => void) | null = null;
 let viewStateListener: ((event: Event) => void) | null = null;
@@ -250,6 +251,10 @@ function closeToolsMenu(): void {
     toolsMenuEl.remove();
     toolsMenuEl = null;
   }
+  if (toolsMenuAnchorEl !== null) {
+    toolsMenuAnchorEl.setAttribute('aria-expanded', 'false');
+    toolsMenuAnchorEl = null;
+  }
   if (toolsBtnEl !== null) {
     toolsBtnEl.setAttribute('aria-expanded', 'false');
   }
@@ -266,11 +271,12 @@ interface ToolsMenuSeparator {
   type: 'separator';
 }
 
-function openToolsMenu(anchor: HTMLButtonElement): void {
+export function openToolsMenu(anchor: HTMLButtonElement): void {
   if (toolsMenuEl !== null) {
     closeToolsMenu();
     return;
   }
+  toolsMenuAnchorEl = anchor;
 
   const liveActive = isEditorLivePreview();
   const entries: (ToolsMenuEntry | ToolsMenuSeparator)[] = [

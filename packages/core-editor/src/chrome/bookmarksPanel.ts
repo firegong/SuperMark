@@ -613,11 +613,14 @@ export function getActiveDocumentBookmarkSummaries(): ActiveDocumentBookmarkSumm
 }
 
 export function publishActiveDocumentBookmarks(): void {
+  const bookmarks = getActiveDocumentBookmarkSummaries();
+  window.dispatchEvent(new CustomEvent('markedit-bookmarks-changed', {
+    detail: { count: bookmarks.length },
+  }));
   const invoke = tauriInvoke();
   if (invoke === undefined) {
     return;
   }
-  const bookmarks = getActiveDocumentBookmarkSummaries();
   void (async () => {
     try {
       await invoke('bookmarks_state_changed', { bookmarks });

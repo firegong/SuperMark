@@ -480,4 +480,49 @@ describe('compileEngine', () => {
     expect(String(mobiCall?.args?.base64Data ?? '').length).toBeGreaterThan(100);
     expect(mobiCall?.args?.suggestedFileName).toBe('Multi-Format.mobi');
   });
+
+  test('classifies numbered front/back matter files properly', () => {
+    const config = createDefaultCompileConfig('LIN Book', [
+      'KR/00_preface.md',
+      'KR/01_overview.md',
+      'KR/19_appendix.md',
+    ]);
+    const profile = config.profiles[0];
+    expect(profile.frontMatter.map(i => i.path)).toEqual(['KR/00_preface.md']);
+    expect(profile.frontMatter[0].sectionType).toBe('front-matter');
+    expect(profile.body.map(i => i.path)).toEqual(['KR/01_overview.md']);
+    expect(profile.body[0].sectionType).toBe('chapter');
+    expect(profile.backMatter.map(i => i.path)).toEqual(['KR/19_appendix.md']);
+    expect(profile.backMatter[0].sectionType).toBe('appendix');
+  });
+
+  test('formatNumberingPattern avoids double-prefixing existing structural titles', () => {
+    expect(formatNumberingPattern('제{n}장. {title}', 2, '1장. LIN의 탄생 배경과 위치')).toBe('1장. LIN의 탄생 배경과 위치');
+    expect(formatNumberingPattern('제{n}장. {title}', 1, '머리말. 이 책의 구성')).toBe('머리말. 이 책의 구성');
+    expect(formatNumberingPattern('제{n}장. {title}', 20, '부록. 용어 대응')).toBe('부록. 용어 대응');
+    expect(formatNumberingPattern('제{n}장. {title}', 2, 'Chapter 2. Basics')).toBe('Chapter 2. Basics');
+    expect(formatNumberingPattern('제{n}장. {title}', 3, '도입')).toBe('제3장. 도입');
+    expect(formatNumberingPattern('Chapter {n}. {title}', 1, 'Setup')).toBe('Chapter 1. Setup');
+  });
+
+  test('htmlToStrictXhtml strips data-line, non-ASCII classes, and unwraps empty spans', () => {
+    const raw = '<div class="markedit-preview-alert is-note" data-line="12"><pre><code><span class="\u037c17">void</span> <span class="\u037c18 kept">fn</span>()</code></pre></div>';
+    const { xhtml } = htmlToStrictXhtml(raw);
+    expect(xhtml).not.toContain('data-line');
+    expect(xhtml).not.toContain('\u037c17');
+    expect(xhtml).not.toContain('\u037c18');
+    expect(xhtml).toContain('<code>void <span class="kept">fn</span>()</code>');
+    expect(xhtml).toContain('class="markedit-preview-alert is-note"');
+  });
+
+  test('buildCompileCss styles callouts, code lang badge, TOC reset, MathML, and safe pagination', () => {
+    const css = buildCompileCss('technical', { language: 'ko' });
+    expect(css).toContain('.markedit-preview-alert');
+    expect(css).toContain('.markedit-preview-code-lang');
+    expect(css).toContain('nav#toc ol');
+    expect(css).toContain('math[display="block"]');
+    expect(css).toMatch(/tr\s*\{[^}]*break-inside:\s*avoid/);
+    expect(css).not.toMatch(/table\s*\{[^}]*break-inside:\s*avoid/);
+    expect(css).not.toMatch(/\bpre\s*\{[^}]*break-inside:\s*avoid/);
+  });
 });
