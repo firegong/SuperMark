@@ -27,16 +27,16 @@ import {
 import { createVersionHistoryModal } from './versionHistoryModal';
 import { createTemplateModal } from './templateModal';
 import { createGraphModal } from './graphModal';
-import { createDailyCalendarModal, openDailyNote } from './dailyNotes';
 import { createDiagnosticsModal } from './diagnosticsModal';
 import { createGitCloneModal } from './gitCloneModal';
 import { createCompileModal, quickCompileActiveProfile } from './compileModal';
+import { createFrontmatterModal } from './frontmatterCard';
 import { buildActiveDocumentPrintHtml } from './compileEngine';
 import { openReferencePane, toggleReferencePane } from './referencePane';
 import { selectedLinesDecoration } from '../styling/nodes/selection';
 import { exportDocumentWithPandoc, type PandocExportFormat } from './pandocExport';
 import { resolveKeybinding } from './keybindings';
-import { openFolder, toggleSidebar, setActiveTab, isSidebarVisible, getCurrentFolderPath } from './sidebar';
+import { openFolder, refreshFolder, toggleSidebar, setActiveTab, isSidebarVisible, getCurrentFolderPath } from './sidebar';
 import {
   addBookmarkAtCurrentPosition,
   configureBookmarkPanelHooks,
@@ -406,22 +406,6 @@ export function initChromeUI(): void {
       root.appendChild(activePanel);
       modal.focus();
     },
-    openDailyNote(dateStr) {
-      void openDailyNote(dateStr);
-    },
-    openDailyCalendarModal() {
-      closeActive();
-
-      const modal = createDailyCalendarModal(() => {
-        activePanel = null;
-        activeCloseHandler = null;
-      });
-
-      activePanel = modal.element;
-      activeCloseHandler = modal.close;
-      root.appendChild(activePanel);
-      modal.focus();
-    },
     openDiagnosticsModal() {
       closeActive();
 
@@ -471,6 +455,9 @@ export function initChromeUI(): void {
     },
     setWorkspaceFolder(path, options) {
       void openFolder(path, options);
+    },
+    refreshFolder() {
+      return refreshFolder();
     },
     newTab() {
       createNewTab();
@@ -639,6 +626,19 @@ export function initChromeUI(): void {
       root.appendChild(activePanel);
       modal.focus();
     },
+    openDocumentProperties() {
+      closeActive();
+      const modal = createFrontmatterModal({
+        onClose: () => {
+          activePanel = null;
+          activeCloseHandler = null;
+        },
+      });
+      activePanel = modal.element;
+      activeCloseHandler = modal.close;
+      root.appendChild(activePanel);
+      modal.focus();
+    },
     quickCompile() {
       void quickCompileActiveProfile();
     },
@@ -775,7 +775,6 @@ export function initChromeUI(): void {
     searchInFiles: () => { if (!isSidebarVisible()) toggleSidebar(true); setActiveTab('search', true); },
     openFiles: () => { if (!isSidebarVisible()) toggleSidebar(true); setActiveTab('files', true); },
     toggleSidebar: () => toggleSidebar(),
-    openDailyNote: () => { void openDailyNote(); },
     openGraph: () => chromeUI.openGraphModal(),
     toggleReferencePane: () => toggleReferencePane(),
     openCompileModal: () => chromeUI.openCompileModal(),

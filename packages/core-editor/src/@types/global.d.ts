@@ -82,14 +82,13 @@ declare global {
     openVersionHistory(): void;
     openTemplatesModal(): void;
     openGraphModal(initialMode?: 'workspace' | 'local'): void;
-    openDailyNote(dateStr?: string): void;
-    openDailyCalendarModal(): void;
     openDiagnosticsModal(): void;
     openGitCloneModal(): void;
     openReferencePane(filePath?: string): Promise<void>;
     toggleReferencePane(): void;
     toggleSidebar(forceState?: boolean): void;
     setWorkspaceFolder(path: string, options?: { revealSidebar?: boolean }): void;
+    refreshFolder?(): Promise<void>;
     newTab(): void;
     setUiFontSize(size: number): void;
     setUiFontFamily(family: string): void;
@@ -154,6 +153,7 @@ declare global {
     exportHtml(): void;
     exportWithPandoc(format: 'docx' | 'epub' | 'hwpx' | 'html'): void;
     openCompileModal(options?: { folderPath?: string }): void;
+    openDocumentProperties(): void;
     quickCompile(): void;
     getPrintableDocumentHtml(options?: { pageSize?: string; orientation?: string; language?: string }): Promise<{ html: string; title: string; suggestedFileName: string }>;
     closeAll(): void;

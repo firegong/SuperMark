@@ -2823,6 +2823,14 @@ export async function exportMarkdownPdf(initialFormat: PaginatedExportFormat = '
     console.warn('[MarkEdit] PDF export is available in the desktop app only.');
     return;
   }
+  const w = window as unknown as {
+    __SUPERMARK_IPAD__?: boolean;
+    __SUPERMARK_MACOS_NATIVE__?: boolean;
+  };
+  if (w.__SUPERMARK_IPAD__ === true || w.__SUPERMARK_MACOS_NATIVE__ === true) {
+    await invoke('open_native_pdf_export');
+    return;
+  }
   if (exportLayoutInFlight) {
     return;
   }

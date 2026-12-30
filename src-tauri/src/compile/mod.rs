@@ -619,12 +619,52 @@ pub async fn compile_package_pdf(
         date: opts.date.clone(),
     };
     let decorated_html = crate::pdf::inject_pdf_html_decorations(&html, &deco);
+    let (base_w, base_h, is_compact) = match opts.page_size.to_ascii_lowercase().as_str() {
+        "a5" => (419.53_f64, 595.28_f64, true),
+        "6x9" => (432.0_f64, 648.0_f64, true),
+        "letter" => (612.0_f64, 792.0_f64, false),
+        _ => (595.28_f64, 841.89_f64, false),
+    };
+    let landscape = opts.orientation.eq_ignore_ascii_case("landscape");
+    let (paper_w, paper_h) = if landscape { (base_h, base_w) } else { (base_w, base_h) };
+    let has_header = !opts.running_header.trim().is_empty();
+    let has_footer = !opts.running_footer.trim().is_empty();
+    let side_margin = if is_compact { 34.0_f64 } else { 40.0_f64 };
+    let top_margin = if is_compact {
+        if has_header { 44.0_f64 } else { 34.0_f64 }
+    } else if has_header {
+        48.0_f64
+    } else {
+        38.0_f64
+    };
+    let bottom_margin = if is_compact {
+        if has_footer { 42.0_f64 } else { 34.0_f64 }
+    } else if has_footer {
+        44.0_f64
+    } else {
+        38.0_f64
+    };
+    let printable_w = (paper_w - side_margin * 2.0).max(200.0);
+    let printable_h = (paper_h - top_margin - bottom_margin).max(200.0);
+    let cover_max_h = (printable_h * 0.90).floor().max(120.0);
+    let cover_max_w = (printable_w * 0.98).floor().max(120.0);
+    let default_font_pt = if is_compact { "10pt" } else { "11pt" };
+    let css_to_pt = 96.0_f64 / 72.0_f64;
+
     #[cfg(target_os = "macos")]
     let final_html = {
-        let reset = "<style id=\"supermark-native-pdf-reset\">@page { margin: 0 !important; } html, body { margin: 0 !important; padding: 0 !important; width: 100% !important; max-width: none !important; box-sizing: border-box !important; } .sm-pdf-cover { min-height: 0 !important; padding: 0 !important; height: 100vh !important; } .sm-pdf-cover img { max-width: 100% !important; max-height: 96vh !important; }</style>";
-        if let Some(pos) = decorated_html.to_ascii_lowercase().find("</head>") {
+        let lower_html = decorated_html.to_ascii_lowercase();
+        let viewport_meta = if lower_html.contains("name=\"viewport\"") || lower_html.contains("name='viewport'") {
+            ""
+        } else {
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n"
+        };
+        let reset = format!(
+            "{viewport_meta}<style id=\"supermark-native-pdf-reset\">@page {{ size: {paper_w:.2}pt {paper_h:.2}pt; margin: {top_margin:.2}pt {side_margin:.2}pt {bottom_margin:.2}pt {side_margin:.2}pt !important; }} html, body {{ margin: 0 !important; padding: 0 !important; width: 100% !important; max-width: none !important; box-sizing: border-box !important; font-size: {default_font_pt}; overflow-wrap: break-word; }} pre, code, table, img, svg {{ max-width: 100% !important; box-sizing: border-box !important; }} pre {{ white-space: pre-wrap !important; overflow-wrap: anywhere !important; }} .sm-pdf-cover {{ display: block !important; text-align: center !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; width: 100% !important; height: auto !important; max-height: {cover_max_h:.0}pt !important; overflow: hidden !important; break-inside: avoid !important; page-break-inside: avoid !important; break-after: page !important; page-break-after: always !important; }} .sm-pdf-cover img {{ display: block !important; margin: 0 auto !important; max-width: {cover_max_w:.0}pt !important; max-height: {cover_max_h:.0}pt !important; width: auto !important; height: auto !important; }}</style>"
+        );
+        if let Some(pos) = lower_html.find("</head>") {
             let mut s = decorated_html;
-            s.insert_str(pos, reset);
+            s.insert_str(pos, &reset);
             s
         } else {
             format!("{reset}{decorated_html}")
@@ -639,24 +679,12 @@ pub async fn compile_package_pdf(
 
     let file_url = tauri::Url::from_file_path(&temp_html)
         .map_err(|_| "Failed to create file URL for staged PDF HTML".to_string())?;
-    let (base_w, base_h, is_compact) = match opts.page_size.to_ascii_lowercase().as_str() {
-        "a5" => (419.53_f64, 595.28_f64, true),
-        "6x9" => (432.0_f64, 648.0_f64, true),
-        "letter" => (612.0_f64, 792.0_f64, false),
-        _ => (595.28_f64, 841.89_f64, false),
-    };
-    let landscape = opts.orientation.eq_ignore_ascii_case("landscape");
-    let (paper_w, paper_h) = if landscape { (base_h, base_w) } else { (base_w, base_h) };
-    let side_margin = if is_compact { 28.0 } else { 32.0 };
-    let vert_margin = if is_compact { 36.0 } else { 38.0 };
-    let printable_w = (paper_w - side_margin * 2.0).max(200.0);
-    let printable_h = (paper_h - vert_margin * 2.0).max(200.0);
 
     let label = format!("compile-pdf-{seq}");
     let hidden = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(file_url))
         .visible(false)
         .decorations(false)
-        .inner_size(printable_w, printable_h)
+        .inner_size(printable_w * css_to_pt, printable_h * css_to_pt)
         .build()
         .map_err(|e| {
             let _ = fs::remove_file(&temp_html);

@@ -315,4 +315,69 @@ describe('VS Code Style Sidebar & Layout', () => {
     closeFolder();
     expect(localStorage.getItem('markedit-sidebar-last-folder')).toBeNull();
   });
+
+  test('watches workspace folder, auto-refreshes on external change, preserves scroll, and defers during rename', async () => {
+    const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+    let files = [
+      { name: 'index.md', path: '/WatchWS/index.md', is_dir: false, children: [] },
+    ];
+    mockInvoke.mockImplementation(async (cmd, args) => {
+      calls.push({ cmd, args: args as Record<string, unknown> | undefined });
+      if (cmd === 'list_folder_tree') {
+        return {
+          name: 'WatchWS',
+          path: '/WatchWS',
+          is_dir: true,
+          children: files.map(f => ({ ...f })),
+        };
+      }
+      return [];
+    });
+
+    await openFolder('/WatchWS');
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(calls.some(c => c.cmd === 'watch_workspace_folder' && c.args?.folder === '/WatchWS')).toBe(true);
+
+    const pane = document.getElementById('markedit-pane-files') as HTMLElement;
+    pane.scrollTop = 42;
+
+    // Same tree signature does not re-render DOM
+    const beforeSame = document.querySelector('.markedit-filetree');
+    const notify = (window as unknown as { __markeditWorkspaceChanged?: (folder?: string) => void }).__markeditWorkspaceChanged;
+    expect(typeof notify).toBe('function');
+    notify?.('/WatchWS');
+    await new Promise(resolve => setTimeout(resolve, 360));
+    expect(document.querySelector('.markedit-filetree')).toBe(beforeSame);
+
+    // Different folder event is ignored
+    files = [
+      ...files,
+      { name: 'external.md', path: '/WatchWS/external.md', is_dir: false, children: [] },
+    ];
+    notify?.('/OtherWS');
+    await new Promise(resolve => setTimeout(resolve, 360));
+    expect(document.querySelector('.markedit-sidebar-content')?.textContent).not.toContain('external.md');
+
+    // Inline rename defers refresh until rename completes
+    const label = document.querySelector<HTMLElement>('.markedit-filetree-item[data-path="/WatchWS/index.md"] .markedit-filetree-label');
+    if (label !== null) {
+      label.contentEditable = 'true';
+    }
+    notify?.('/WatchWS');
+    await new Promise(resolve => setTimeout(resolve, 360));
+    expect(document.querySelector('.markedit-sidebar-content')?.textContent).not.toContain('external.md');
+
+    // Once rename ends, matching event updates the tree and preserves scroll position
+    if (label !== null) {
+      label.contentEditable = 'false';
+    }
+    notify?.('/WatchWS');
+    await new Promise(resolve => setTimeout(resolve, 360));
+    expect(document.querySelector('.markedit-sidebar-content')?.textContent).toContain('external.md');
+    expect(pane.scrollTop).toBe(42);
+
+    closeFolder();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(calls.some(c => c.cmd === 'unwatch_workspace_folder' && c.args?.folder === '/WatchWS')).toBe(true);
+  });
 });

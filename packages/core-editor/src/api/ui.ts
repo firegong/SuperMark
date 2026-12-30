@@ -56,9 +56,20 @@ export function showContextMenu(items: MenuItem[], location?: WebPoint, options?
   }
 }
 
+function isAppleNativeHost(): boolean {
+  const w = window as unknown as {
+    __SUPERMARK_IPAD__?: boolean;
+    __SUPERMARK_MACOS_NATIVE__?: boolean;
+  };
+  return w.__SUPERMARK_IPAD__ === true || w.__SUPERMARK_MACOS_NATIVE__ === true;
+}
+
 export function showAlert(spec: Alert): Promise<number> {
   const alert = typeof spec === 'string' ? { title: spec } : spec;
-  if (window.webkit?.messageHandlers?.bridge === undefined && window.chromeUI?.showAlert !== undefined) {
+  if (
+    (window.webkit?.messageHandlers?.bridge === undefined || isAppleNativeHost())
+    && window.chromeUI?.showAlert !== undefined
+  ) {
     return window.chromeUI.showAlert(alert);
   }
   return window.nativeModules.api.showAlert(alert);
@@ -66,7 +77,10 @@ export function showAlert(spec: Alert): Promise<number> {
 
 export function showTextBox(spec?: TextBox): Promise<string | undefined> {
   const textBox = typeof spec === 'string' ? { title: spec } : spec;
-  if (window.webkit?.messageHandlers?.bridge === undefined && window.chromeUI?.showTextBox !== undefined) {
+  if (
+    (window.webkit?.messageHandlers?.bridge === undefined || isAppleNativeHost())
+    && window.chromeUI?.showTextBox !== undefined
+  ) {
     return window.chromeUI.showTextBox(textBox ?? {});
   }
   return window.nativeModules.api.showTextBox(textBox ?? {});

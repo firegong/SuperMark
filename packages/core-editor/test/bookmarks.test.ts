@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import {
   PRESET_BOOKMARK_TAGS,
+  areSameBookmarkPaths,
   extractAnchorTextForLine,
   getBookmarkTagMeta,
+  getBookmarksForDocument,
   loadBookmarks,
   parseBookmarksJson,
   removeBookmarkEntry,
@@ -311,6 +313,150 @@ describe('bookmarks persistence and sidebar panel', () => {
 
     expect(await deleteBookmarkEntryById(summaries[0].id)).toBe(true);
     expect(getActiveDocumentBookmarkSummaries()).toHaveLength(0);
+
+    setDocumentPath(null);
+  });
+
+  test('normalizes /private prefix variance for stored paths and same-doc matching', async () => {
+    expect(areSameBookmarkPaths('/private/var/mobile/doc.md', '/var/mobile/doc.md')).toBe(true);
+    expect(areSameBookmarkPaths('/private/tmp/ws/a.md', '/tmp/ws/a.md')).toBe(true);
+    expect(areSameBookmarkPaths('/var/mobile/a.md', '/var/mobile/b.md')).toBe(false);
+    expect(toStoredBookmarkPath('/private/var/mobile/ws/docs/note.md', '/var/mobile/ws')).toBe('docs/note.md');
+    expect(toStoredBookmarkPath('/var/mobile/ws/docs/note.md', '/private/var/mobile/ws')).toBe('docs/note.md');
+
+    await saveBookmarks('/var/mobile/ws', [
+      {
+        id: 'bm_priv',
+        path: 'docs/note.md',
+        line: 1,
+        anchorText: 'Hello',
+        tag: 'reading',
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ]);
+    expect(getBookmarksForDocument('/private/var/mobile/ws/docs/note.md', '/var/mobile/ws')).toHaveLength(1);
+    expect(getBookmarksForDocument('/var/mobile/ws/docs/note.md', '/private/var/mobile/ws')).toHaveLength(1);
+  });
+
+  test('avoids open_document for active doc with /private variance and shows toast when missing file fails', async () => {
+    const openCalls: string[] = [];
+    const scrollCalls: number[] = [];
+    (window as unknown as {
+      __TAURI_INTERNALS__?: {
+        invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+      };
+    }).__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        if (cmd === 'workspace_bookmarks_load') {
+          return savedFiles.get(String(args?.folder ?? '')) ?? '';
+        }
+        if (cmd === 'workspace_bookmarks_save') {
+          savedFiles.set(String(args?.folder ?? ''), String(args?.content ?? ''));
+          return true;
+        }
+        if (cmd === 'open_document') {
+          const target = String(args?.path ?? '');
+          openCalls.push(target);
+          if (target.endsWith('missing.md')) {
+            throw new Error('File not found: missing.md');
+          }
+          return null;
+        }
+        return null;
+      },
+    };
+    (window as unknown as { webModules?: Record<string, unknown> }).webModules = {
+      core: {
+        getEditorText: () => 'Line 0\nLine 1\nTarget line text',
+      },
+    };
+    configureBookmarkPanelHooks({
+      getFolderPath: () => '/var/mobile/ws',
+      getPreviewMode: () => 'editor',
+      scrollEditorToLine: line => {
+        scrollCalls.push(line);
+        return true;
+      },
+    });
+    await saveBookmarks('/var/mobile/ws', [
+      {
+        id: 'bm_same',
+        path: 'docs/active.md',
+        line: 2,
+        anchorText: 'Target line text',
+        tag: 'reading',
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+      {
+        id: 'bm_missing',
+        path: 'docs/missing.md',
+        line: 1,
+        anchorText: 'Gone',
+        tag: 'todo',
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ]);
+
+    setDocumentPath('/private/var/mobile/ws/docs/active.md');
+    expect(await jumpToBookmarkById('bm_same')).toBe(true);
+    expect(openCalls).toHaveLength(0);
+    expect(scrollCalls).toContain(2);
+
+    expect(await jumpToBookmarkById('bm_missing')).toBe(true);
+    expect(openCalls).toHaveLength(1);
+    expect(document.querySelector('.markedit-bookmark-toast')?.textContent).toContain('파일을 찾을 수 없습니다');
+
+    setDocumentPath(null);
+  });
+
+  test('switches scopes and filters by search query in sidebar bookmarks panel', async () => {
+    currentFolder = '/var/mobile/ws';
+    setDocumentPath('/private/var/mobile/ws/a.md');
+    await saveBookmarks('/var/mobile/ws', [
+      {
+        id: 'bm_a',
+        path: 'a.md',
+        line: 2,
+        anchorText: 'Alpha snippet',
+        tag: 'reading',
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+      {
+        id: 'bm_b',
+        path: 'b.md',
+        line: 5,
+        anchorText: 'Beta snippet',
+        tag: 'important',
+        note: 'Exam focus',
+        updatedAt: '2026-12-24T00:00:00.000Z',
+      },
+    ]);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderBookmarksPanel(container);
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    expect(container.querySelectorAll('.markedit-bookmarks-item')).toHaveLength(2);
+
+    const scopeBtns = Array.from(container.querySelectorAll<HTMLButtonElement>('.markedit-bookmarks-scope-btn'));
+    const docBtn = scopeBtns.find(b => b.textContent.includes('현재 문서'));
+    const allBtn = scopeBtns.find(b => b.textContent.includes('전체 폴더'));
+    docBtn?.click();
+    expect(container.querySelectorAll('.markedit-bookmarks-item')).toHaveLength(1);
+    expect(container.textContent).toContain('Alpha snippet');
+
+    allBtn?.click();
+    expect(container.querySelectorAll('.markedit-bookmarks-item')).toHaveLength(2);
+
+    const filterInput = container.querySelector<HTMLInputElement>('.markedit-bookmarks-filter');
+    expect(filterInput).not.toBeNull();
+    if (filterInput !== null) {
+      filterInput.value = 'Exam';
+      filterInput.dispatchEvent(new Event('input'));
+    }
+    expect(container.querySelectorAll('.markedit-bookmarks-item')).toHaveLength(1);
+    expect(container.textContent).toContain('Beta snippet');
 
     setDocumentPath(null);
   });

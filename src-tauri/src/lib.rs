@@ -1717,7 +1717,38 @@ fn git_default_clone_dir() -> String {
 }
 
 #[tauri::command]
-fn clear_workspace_folder() {}
+fn clear_workspace_folder(app: AppHandle, folder: Option<String>) {
+    if let Some(dir) = folder.filter(|p| !p.trim().is_empty()) {
+        if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+            let _ = watcher.unwatch_workspace(dir);
+        }
+    }
+}
+
+#[tauri::command]
+async fn watch_workspace_folder(
+    app: AppHandle,
+    folder: String,
+    _expanded_dirs: Option<Vec<String>>,
+) -> Result<(), String> {
+    if folder.trim().is_empty() {
+        return Ok(());
+    }
+    if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+        watcher.watch_workspace(std::path::PathBuf::from(folder))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn unwatch_workspace_folder(app: AppHandle, folder: Option<String>) -> Result<(), String> {
+    if let Some(dir) = folder.filter(|p| !p.trim().is_empty()) {
+        if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+            let _ = watcher.unwatch_workspace(dir);
+        }
+    }
+    Ok(())
+}
 
 #[tauri::command]
 fn git_list_cloned_repos() -> Vec<git::ClonedRepoSummary> {
@@ -2038,36 +2069,6 @@ async fn workspace_citations(
 ) -> Result<citations::CitationsIndex, String> {
     tauri::async_runtime::spawn_blocking(move || {
         citations::workspace_citations(folder.as_deref(), current_doc_path.as_deref())
-    })
-    .await
-    .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-async fn ensure_daily_note(
-    workspace_folder: String,
-    date_str: String,
-    notes_folder: Option<String>,
-    template_name: Option<String>,
-) -> Result<templates::DailyNoteResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let settings = SettingsManager::new().load_user_settings();
-        let folder = notes_folder.unwrap_or(settings.daily_notes_folder);
-        let tpl = template_name.or(Some(settings.daily_notes_template));
-        templates::ensure_daily_note(&workspace_folder, &date_str, &folder, tpl.as_deref())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-async fn list_daily_note_dates(
-    workspace_folder: String,
-    notes_folder: Option<String>,
-) -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let folder = notes_folder.unwrap_or_else(|| SettingsManager::new().load_user_settings().daily_notes_folder);
-        templates::list_daily_note_dates(&workspace_folder, &folder)
     })
     .await
     .map_err(|e| e.to_string())
@@ -2616,6 +2617,18 @@ pub fn run() {
                     return;
                 }
 
+                // Notify Explorer folder trees when external changes happen inside a watched workspace.
+                if let Some(w) = &watcher {
+                    if let Some(ws_root) = w.matching_workspace_for_event(&path) {
+                        let ws_json = serde_json::to_string(&ws_root.to_string_lossy().into_owned())
+                            .unwrap_or_else(|_| "null".to_string());
+                        let ws_script = format!("window.__markeditWorkspaceChanged?.({ws_json});");
+                        for (_, window) in app.webview_windows() {
+                            let _ = window.eval(&ws_script);
+                        }
+                    }
+                }
+
                 // Find the window whose document is this file (compare normalized paths).
                 let norm = crate::document::watcher::normalize_path(&path);
                 let target_label = app
@@ -2962,6 +2975,8 @@ pub fn run() {
             get_restored_window_tabs,
             watch_document,
             watch_preview_assets,
+            watch_workspace_folder,
+            unwatch_workspace_folder,
             read_file_base64,
             fetch_url_data_url,
             copy_preview_clipboard,
@@ -2984,8 +2999,6 @@ pub fn run() {
             workspace_diagnostics,
             delete_orphan_assets,
             workspace_citations,
-            ensure_daily_note,
-            list_daily_note_dates,
             pandoc_status,
             pandoc_export,
             compile::compile_config_load,

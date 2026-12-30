@@ -28,9 +28,23 @@ pub fn is_preview_image(path: &Path) -> bool {
     )
 }
 
+/// Returns true for noisy internal paths that should not trigger a folder-tree refresh.
+pub fn is_noisy_workspace_path(path: &Path) -> bool {
+    let norm = normalize_path(path).to_string_lossy().into_owned();
+    if norm.ends_with("/.DS_Store") || norm == ".DS_Store" {
+        return true;
+    }
+    norm.contains("/.git/objects/")
+        || norm.contains("/.git/logs/")
+        || norm.contains("/.git/refs/")
+        || norm.contains("/node_modules/")
+}
+
 pub struct ExternalFileWatcher {
     watcher: Mutex<Option<RecommendedWatcher>>,
     watched_paths: Arc<Mutex<std::collections::HashSet<PathBuf>>>,
+    watched_workspaces: Arc<Mutex<std::collections::HashSet<PathBuf>>>,
+    workspace_last_notified: Arc<Mutex<HashMap<PathBuf, Instant>>>,
     /// Paths we recently saved ourselves; the watcher ignores them for ~2s
     /// so our own writes do not trigger a reload prompt.
     ignored: Arc<Mutex<HashMap<PathBuf, Instant>>>,
@@ -42,6 +56,8 @@ impl ExternalFileWatcher {
         F: Fn(PathBuf) + Send + Sync + 'static,
     {
         let watched_paths = Arc::new(Mutex::new(std::collections::HashSet::new()));
+        let watched_workspaces = Arc::new(Mutex::new(std::collections::HashSet::new()));
+        let workspace_last_notified = Arc::new(Mutex::new(HashMap::new()));
         let ignored = Arc::new(Mutex::new(HashMap::new()));
         let ignored_cb = ignored.clone();
         let callback = Arc::new(on_modified);
@@ -74,8 +90,87 @@ impl ExternalFileWatcher {
         Ok(Self {
             watcher: Mutex::new(Some(watcher)),
             watched_paths,
+            watched_workspaces,
+            workspace_last_notified,
             ignored,
         })
+    }
+
+    pub fn watch_workspace(&self, folder: impl AsRef<Path>) -> Result<(), String> {
+        let folder_path = folder.as_ref();
+        if !folder_path.is_dir() {
+            return Err(format!("not a directory: {}", folder_path.display()));
+        }
+        let target = normalize_path(folder_path);
+        let mut guard = self.watcher.lock().expect("watcher lock");
+        if let Some(watcher) = guard.as_mut() {
+            let mut ws = self.watched_workspaces.lock().expect("watched_workspaces lock");
+            if !ws.contains(&target) {
+                watcher
+                    .watch(folder_path, RecursiveMode::Recursive)
+                    .map_err(|e| e.to_string())?;
+                ws.insert(target);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn unwatch_workspace(&self, folder: impl AsRef<Path>) -> Result<(), String> {
+        let target = normalize_path(folder.as_ref());
+        let mut ws = self.watched_workspaces.lock().expect("watched_workspaces lock");
+        if ws.remove(&target) {
+            let mut guard = self.watcher.lock().expect("watcher lock");
+            if let Some(watcher) = guard.as_mut() {
+                let _ = watcher.unwatch(folder.as_ref());
+            }
+            self.workspace_last_notified
+                .lock()
+                .expect("workspace_last_notified lock")
+                .remove(&target);
+        }
+        Ok(())
+    }
+
+    pub fn is_watching_workspace(&self, folder: impl AsRef<Path>) -> bool {
+        let target = normalize_path(folder.as_ref());
+        self.watched_workspaces
+            .lock()
+            .expect("watched_workspaces lock")
+            .contains(&target)
+    }
+
+    /// Returns the matching workspace root if `event_path` belongs to a watched workspace,
+    /// is not a noisy internal file, and the workspace has not been notified in the last 250ms.
+    pub fn matching_workspace_for_event(&self, event_path: &Path) -> Option<PathBuf> {
+        if is_noisy_workspace_path(event_path) {
+            return None;
+        }
+        let norm_event = normalize_path(event_path);
+        let event_str = norm_event.to_string_lossy();
+        let matched = {
+            let ws = self.watched_workspaces.lock().expect("watched_workspaces lock");
+            ws.iter()
+                .find(|root| {
+                    let root_str = root.to_string_lossy();
+                    let root_trimmed = root_str.trim_end_matches('/');
+                    event_str == root_trimmed
+                        || event_str.starts_with(&format!("{root_trimmed}/"))
+                })
+                .cloned()
+        }?;
+
+        let now = Instant::now();
+        let mut last_map = self
+            .workspace_last_notified
+            .lock()
+            .expect("workspace_last_notified lock");
+        if let Some(prev) = last_map.get(&matched) {
+            if now.duration_since(*prev) < Duration::from_millis(250) {
+                return None;
+            }
+        }
+        last_map.insert(matched.clone(), now);
+        Some(matched)
     }
 
     pub fn watch(&self, path: impl AsRef<Path>) -> Result<(), String> {
@@ -197,6 +292,36 @@ mod tests {
         assert!(is_preview_image(std::path::Path::new("/tmp/diagram.svg")));
         assert!(!is_preview_image(std::path::Path::new("/tmp/notes.md")));
         assert!(!is_preview_image(std::path::Path::new("/tmp/no-extension")));
+    }
+
+    #[test]
+    fn workspace_watcher_matches_files_filters_noise_and_throttles() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("supermark-ws-watch-{unique}"));
+        std::fs::create_dir_all(&dir).expect("create dir");
+
+        let watcher = ExternalFileWatcher::new(|_| {}).expect("watcher");
+        watcher.watch_workspace(&dir).expect("watch_workspace");
+        assert!(watcher.is_watching_workspace(&dir));
+
+        // Noisy internal files are ignored.
+        assert!(watcher.matching_workspace_for_event(&dir.join(".DS_Store")).is_none());
+        assert!(watcher
+            .matching_workspace_for_event(&dir.join(".git/objects/ab/cdef"))
+            .is_none());
+
+        // Real workspace file triggers a match, then throttles immediate repeat bursts.
+        let note = dir.join("note.md");
+        assert!(watcher.matching_workspace_for_event(&note).is_some());
+        assert!(watcher.matching_workspace_for_event(&dir.join("other.md")).is_none());
+
+        watcher.unwatch_workspace(&dir).expect("unwatch_workspace");
+        assert!(!watcher.is_watching_workspace(&dir));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -12,7 +12,8 @@ import {
   snapshotHistoryCleanState,
 } from '../modules/history';
 import { getLineBreak, normalizeLineBreaks } from '../modules/lineEndings';
-import { isPdfFilePath } from '../common/documentKind';
+import { isMarkdownFilePath, isPdfFilePath } from '../common/documentKind';
+import { hasActiveDocumentFrontmatter } from './frontmatterCard';
 import { isEditorLivePreview } from './liveEditorPreview';
 import { hidePdfViewer, releasePdfViewerPath, showPdfViewerForPath } from './pdfViewerPane';
 import { getStatusBarDocumentMeta, setStatusBarDocumentMeta } from './statusBar';
@@ -66,11 +67,13 @@ const TAB_STRIP_ID = 'markedit-tab-strip';
 const MAX_CLOSED_TABS = 15;
 
 let tabListEl: HTMLElement | null = null;
+let propertiesBtnEl: HTMLButtonElement | null = null;
 let hybridBtnEl: HTMLButtonElement | null = null;
 let toolsBtnEl: HTMLButtonElement | null = null;
 let toolsMenuEl: HTMLElement | null = null;
 let toolsMenuCleanup: (() => void) | null = null;
 let viewStateListener: ((event: Event) => void) | null = null;
+let frontmatterChangeListener: (() => void) | null = null;
 let tabs: DocumentTab[] = [];
 let activeTabId: string | null = null;
 let closedTabs: ClosedTabEntry[] = [];
@@ -80,7 +83,10 @@ let suppressStateSync = false;
 
 interface ToolsChromeUI {
   toggleEditorLivePreview?: () => void;
-  openDailyNote?: () => void;
+  openDocumentProperties?: () => void;
+  markReadingPosition?: () => Promise<boolean> | void;
+  openBookmarkPicker?: () => void;
+  openBookmarksPanel?: () => void;
   openGraphModal?: (initialMode?: string) => void;
   toggleReferencePane?: () => void;
   openCommandPalette?: () => void;
@@ -176,6 +182,53 @@ function buildEllipsisCircleIcon(): SVGElement {
   return svg;
 }
 
+function buildPropertiesIcon(): SVGElement {
+  const svg = createSvgElement('svg', {
+    width: '14',
+    height: '14',
+    viewBox: '0 0 14 14',
+    fill: 'none',
+    'aria-hidden': 'true',
+  });
+  createSvgElement('rect', {
+    x: '1.8',
+    y: '2.2',
+    width: '10.4',
+    height: '9.6',
+    rx: '1.6',
+    stroke: 'currentColor',
+    'stroke-width': '1.2',
+  }, svg);
+  for (const y of ['5', '7', '9']) {
+    createSvgElement('circle', { cx: '4.1', cy: y, r: '0.65', fill: 'currentColor' }, svg);
+    createSvgElement('line', {
+      x1: '5.8',
+      y1: y,
+      x2: '10',
+      y2: y,
+      stroke: 'currentColor',
+      'stroke-width': '1.1',
+      'stroke-linecap': 'round',
+    }, svg);
+  }
+  return svg;
+}
+
+function syncPropertiesBtnState(): void {
+  if (propertiesBtnEl === null) {
+    return;
+  }
+  const active = tabs.find(t => t.id === activeTabId);
+  const isMd = active?.kind !== 'pdf' && isMarkdownFilePath(getDocumentPath());
+  propertiesBtnEl.hidden = !isMd;
+  const hasYaml = isMd && hasActiveDocumentFrontmatter();
+  propertiesBtnEl.classList.toggle('is-active', hasYaml);
+  propertiesBtnEl.setAttribute('aria-pressed', String(hasYaml));
+  propertiesBtnEl.title = hasYaml
+    ? 'Document Properties (YAML Present)'
+    : 'Document Properties (YAML)';
+}
+
 function syncHybridBtnState(forcedValue?: boolean): void {
   if (hybridBtnEl === null) {
     return;
@@ -242,14 +295,35 @@ function openToolsMenu(anchor: HTMLButtonElement): void {
         getToolsChromeUI()?.toggleEditorLivePreview?.();
       },
     },
-    { type: 'separator' },
     {
       type: 'item',
-      label: "Today's Daily Note",
+      label: 'Document Properties (YAML)…',
       run: () => {
-        getToolsChromeUI()?.openDailyNote?.();
+        getToolsChromeUI()?.openDocumentProperties?.();
       },
     },
+    {
+      type: 'item',
+      label: 'Mark as Next Read (다음 읽을 곳)',
+      run: () => {
+        void getToolsChromeUI()?.markReadingPosition?.();
+      },
+    },
+    {
+      type: 'item',
+      label: 'Bookmark / Tag Position…',
+      run: () => {
+        getToolsChromeUI()?.openBookmarkPicker?.();
+      },
+    },
+    {
+      type: 'item',
+      label: 'Show Bookmarks',
+      run: () => {
+        getToolsChromeUI()?.openBookmarksPanel?.();
+      },
+    },
+    { type: 'separator' },
     {
       type: 'item',
       label: 'Knowledge Graph',
@@ -630,6 +704,17 @@ export function renderDocumentTabs(): void {
       menu.style.left = `${event.clientX}px`;
       menu.style.top = `${event.clientY}px`;
 
+      const closeMenu = () => {
+        backdrop.remove();
+        document.removeEventListener('keydown', onEscape, true);
+      };
+      const onEscape = (keyEvent: KeyboardEvent) => {
+        if (keyEvent.key === 'Escape') {
+          closeMenu();
+        }
+      };
+      document.addEventListener('keydown', onEscape, true);
+
       const menuActions: { label: string; enabled: boolean; run: () => void }[] = [
         { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', enabled: true, run: () => togglePinTab(tab.id) },
         { label: 'Close Tab', enabled: !tab.pinned, run: () => { void closeTab(tab.id); } },
@@ -640,13 +725,13 @@ export function renderDocumentTabs(): void {
       for (const entry of menuActions) {
         const row = createElement(
           'div',
-          `markedit-chrome-context-item${entry.enabled ? '' : ' is-disabled'}`,
+          `markedit-chrome-context-item${entry.enabled ? '' : ' markedit-chrome-disabled'}`,
           menu,
           entry.label,
         );
         if (entry.enabled) {
           row.addEventListener('click', () => {
-            backdrop.remove();
+            closeMenu();
             entry.run();
           });
         }
@@ -654,10 +739,21 @@ export function renderDocumentTabs(): void {
 
       backdrop.addEventListener('mousedown', e => {
         if (e.target === backdrop) {
-          backdrop.remove();
+          closeMenu();
         }
       });
+      backdrop.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        closeMenu();
+      });
       (document.querySelector('.markedit-chrome-root') ?? document.body).appendChild(backdrop);
+
+      const rect = menu.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const pad = 8;
+        menu.style.left = `${Math.max(pad, Math.min(event.clientX, window.innerWidth - rect.width - pad))}px`;
+        menu.style.top = `${Math.max(pad, Math.min(event.clientY, window.innerHeight - rect.height - pad))}px`;
+      }
     });
 
     if (isActive && typeof label.scrollIntoView === 'function') {
@@ -1019,6 +1115,90 @@ export async function closeOtherTabs(keepTabId: string): Promise<void> {
   }
 }
 
+function matchesTabTargetPath(filePath: string | null, targetPath: string, isDir: boolean): boolean {
+  const key = normalizePathKey(filePath);
+  const targetKey = normalizePathKey(targetPath)?.replace(/\/+$/, '') ?? null;
+  if (key === null || targetKey === null) {
+    return false;
+  }
+  return isDir ? key === targetKey || key.startsWith(`${targetKey}/`) : key === targetKey;
+}
+
+export function closeTabsForPath(targetPath: string, isDir: boolean): void {
+  if (tabs.length === 0) {
+    return;
+  }
+  const removed = tabs.filter(t => matchesTabTargetPath(t.filePath, targetPath, isDir));
+  if (removed.length === 0) {
+    return;
+  }
+  for (const tab of removed) {
+    if (tab.kind === 'pdf') {
+      releasePdfViewerPath(tab.filePath);
+    }
+  }
+  const activeWasRemoved = removed.some(t => t.id === activeTabId);
+  tabs = tabs.filter(t => !matchesTabTargetPath(t.filePath, targetPath, isDir));
+  if (tabs.length === 0) {
+    const freshTab = buildUntitledTab();
+    tabs = [freshTab];
+    activeTabId = freshTab.id;
+    void applyTabToEditor(freshTab);
+  } else if (activeWasRemoved) {
+    const chosen = [...tabs].sort((a, b) => b.lastAccessedAt - a.lastAccessedAt)[0];
+    activeTabId = chosen.id;
+    chosen.lastAccessedAt = nextAccessedAt();
+    void applyTabToEditor(chosen);
+  }
+  renderDocumentTabs();
+  syncTabsToHost();
+}
+
+export function updateTabsForRename(oldPath: string, newPath: string, isDir: boolean): void {
+  if (tabs.length === 0) {
+    return;
+  }
+  const oldNorm = oldPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const newNorm = newPath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const oldKey = oldNorm.toLowerCase();
+  let changed = false;
+  let activeNewPath: string | null = null;
+
+  for (const tab of tabs) {
+    if (tab.filePath === null) {
+      continue;
+    }
+    const tabNorm = tab.filePath.replace(/\\/g, '/');
+    const tabKey = tabNorm.toLowerCase();
+    if (!isDir && tabKey === oldKey) {
+      tab.filePath = newPath;
+      tab.title = titleForPath(newPath);
+      changed = true;
+      if (tab.id === activeTabId) {
+        activeNewPath = newPath;
+      }
+    } else if (isDir && (tabKey === oldKey || tabKey.startsWith(`${oldKey}/`))) {
+      const suffix = tabNorm.slice(oldNorm.length);
+      const updatedPath = `${newNorm}${suffix}`;
+      tab.filePath = updatedPath;
+      tab.title = titleForPath(updatedPath);
+      changed = true;
+      if (tab.id === activeTabId) {
+        activeNewPath = updatedPath;
+      }
+    }
+  }
+
+  if (!changed) {
+    return;
+  }
+  if (activeNewPath !== null) {
+    setDocumentPath(activeNewPath);
+  }
+  renderDocumentTabs();
+  syncTabsToHost();
+}
+
 export async function reopenLastClosedTab(): Promise<boolean> {
   const entry = closedTabs.shift();
   if (entry === undefined) {
@@ -1201,11 +1381,16 @@ export function resetTabsForTesting(): void {
     window.removeEventListener('markedit-view-state-changed', viewStateListener);
     viewStateListener = null;
   }
+  if (frontmatterChangeListener !== null) {
+    window.removeEventListener('markedit-frontmatter-changed', frontmatterChangeListener);
+    frontmatterChangeListener = null;
+  }
   tabs = [];
   closedTabs = [];
   activeTabId = null;
   nextTabSeq = 1;
   tabListEl = null;
+  propertiesBtnEl = null;
   hybridBtnEl = null;
   toolsBtnEl = null;
   listenersAttached = false;
@@ -1220,8 +1405,10 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
   const existing = document.getElementById(TAB_STRIP_ID);
   if (existing !== null) {
     tabListEl = existing.querySelector('.markedit-doc-tab-list');
+    propertiesBtnEl = existing.querySelector('.markedit-properties-btn');
     hybridBtnEl = existing.querySelector('.markedit-hybrid-toggle-btn');
     toolsBtnEl = existing.querySelector('.markedit-tools-menu-btn');
+    syncPropertiesBtnState();
     syncHybridBtnState();
     renderDocumentTabs();
     return existing;
@@ -1251,6 +1438,20 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
     const actions = createElement('div', 'markedit-doc-tab-actions', strip);
     const sep = createElement('span', 'markedit-doc-tab-actions-sep', actions);
     sep.setAttribute('aria-hidden', 'true');
+
+    const propsBtn = createElement(
+      'button',
+      'markedit-doc-tab-action-btn markedit-properties-btn',
+      actions,
+    );
+    propsBtn.type = 'button';
+    propsBtn.setAttribute('aria-label', 'Document Properties (YAML)');
+    propsBtn.appendChild(buildPropertiesIcon());
+    propsBtn.addEventListener('click', () => {
+      getToolsChromeUI()?.openDocumentProperties?.();
+    });
+    propertiesBtnEl = propsBtn;
+    syncPropertiesBtnState();
 
     const hybridBtn = createElement(
       'button',
@@ -1283,6 +1484,7 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
     });
     toolsBtnEl = toolsBtn;
   } else {
+    propertiesBtnEl = null;
     hybridBtnEl = null;
     toolsBtnEl = null;
   }
@@ -1308,14 +1510,22 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
     };
     window.addEventListener('markedit-view-state-changed', viewStateListener);
 
+    frontmatterChangeListener = () => {
+      syncPropertiesBtnState();
+    };
+    window.addEventListener('markedit-frontmatter-changed', frontmatterChangeListener);
+
     window.addEventListener('markedit-selection-change', () => {
       refreshActiveTabStateFromEditor();
+      syncPropertiesBtnState();
     });
     window.addEventListener('markedit-editor-reset', () => {
       refreshActiveTabStateFromEditor();
+      syncPropertiesBtnState();
     });
     onDocumentPathChange(() => {
       refreshActiveTabStateFromEditor();
+      syncPropertiesBtnState();
     });
 
     window.addEventListener('keydown', event => {

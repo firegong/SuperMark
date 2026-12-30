@@ -26,6 +26,19 @@ import { getOpenTabTextMap } from './documentTabs';
 import { getCurrentFolderPath } from './sidebar';
 import { createButton, createElement, setupModalTitleBar } from './utils';
 
+/** Margin presets (mm) matched to each paper size so changing paper rescales the layout. */
+const PAPER_MARGINS_MM: Record<string, { top: number; right: number; bottom: number; left: number }> = {
+  A4: { top: 20, right: 20, bottom: 20, left: 20 },
+  Letter: { top: 20, right: 20, bottom: 20, left: 20 },
+  A5: { top: 16, right: 14, bottom: 16, left: 14 },
+  '6x9': { top: 16, right: 14, bottom: 16, left: 14 },
+};
+
+function applyPaperMargins(pdfOpts: CompileProfile['options']['pdf']): void {
+  const preset = PAPER_MARGINS_MM[pdfOpts.pageSize];
+  pdfOpts.marginMm = { ...preset };
+}
+
 interface CompileModalOptions {
   onClose: () => void;
   initialFolderPath?: string | null;
@@ -37,7 +50,7 @@ const FORMAT_OPTIONS: { id: CompileFormat; label: string; badge?: string }[] = [
   { id: 'kepub', label: 'KEPUB (Kobo)' },
   { id: 'fb2', label: 'FB2 (FictionBook 2)' },
   { id: 'mobi', label: 'MOBI (Kindle)' },
-  { id: 'pdf', label: 'PDF (Print / Screen)' },
+  { id: 'pdf', label: 'Export PDF' },
   { id: 'html', label: 'Standalone HTML' },
   { id: 'markdown', label: 'Merged Markdown (.md)' },
   { id: 'docx', label: 'Word (.docx)', badge: 'Pandoc' },
@@ -641,6 +654,7 @@ export function createCompileModal(options: CompileModalOptions): {
       }
       szSelect.addEventListener('change', () => {
         pdfOpts.pageSize = szSelect.value as 'A4' | 'Letter' | 'A5' | '6x9';
+        applyPaperMargins(pdfOpts);
       });
       const orientSel = createElement('select', 'markedit-chrome-input', sizeRow);
       for (const oDef of [{ id: 'portrait', label: '세로' }, { id: 'landscape', label: '가로' }] as const) {
@@ -1062,6 +1076,7 @@ export function createCompileModal(options: CompileModalOptions): {
       }
       pdfSelect.addEventListener('change', () => {
         profile.options.pdf.pageSize = pdfSelect.value as 'A4' | 'Letter' | 'A5' | '6x9';
+        applyPaperMargins(profile.options.pdf);
       });
       addTextField(scroll, 'PDF 머리글 (Header)', profile.options.pdf.runningHeader, val => {
         profile.options.pdf.runningHeader = val;

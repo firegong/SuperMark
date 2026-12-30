@@ -70,8 +70,6 @@ export interface UserSettings {
   suggestWhileTyping: boolean;
   autoCharacterPairs: boolean;
   imagePasteFolder: string;
-  dailyNotesFolder?: string;
-  dailyNotesTemplate?: string;
   autoArrows: boolean;
   arrowReplacements: string;
   smartQuotesEnabled: boolean;
@@ -279,8 +277,6 @@ export function normalizeUserSettings(
     suggestWhileTyping: false,
     autoCharacterPairs: true,
     imagePasteFolder: 'assets',
-    dailyNotesFolder: 'daily',
-    dailyNotesTemplate: 'Daily Note',
     autoArrows: true,
     arrowReplacements: '{"->":"→","=>":"⇒"}',
     smartQuotesEnabled: true,
@@ -357,12 +353,6 @@ export function normalizeUserSettings(
     ),
     imagePasteFolder: String(
       pickValue(raw, ['imagePasteFolder', 'editor.imagePasteFolder'], base.imagePasteFolder),
-    ),
-    dailyNotesFolder: String(
-      pickValue(raw, ['dailyNotesFolder', 'editor.dailyNotesFolder'], base.dailyNotesFolder ?? 'daily'),
-    ),
-    dailyNotesTemplate: String(
-      pickValue(raw, ['dailyNotesTemplate', 'editor.dailyNotesTemplate'], base.dailyNotesTemplate ?? 'Daily Note'),
     ),
     autoArrows: Boolean(
       pickValue(raw, ['autoArrows', 'editor.autoArrows'], base.autoArrows),
@@ -1125,9 +1115,6 @@ export function createSettingsModal(
         window.config.imagePasteFolder = folder;
         break;
       }
-      case 'dailyNotesFolder':
-      case 'dailyNotesTemplate':
-        break;
       case 'smartQuotesEnabled':
         configModule?.setSmartQuotesEnabled?.({ enabled: Boolean(value) });
         break;
@@ -1909,12 +1896,6 @@ export function createSettingsModal(
     }));
     section.appendChild(createSelect('Default Line Endings', lineBreakOptions, settings.defaultLineBreak, value => {
       void updateSetting('defaultLineBreak', value);
-    }));
-    section.appendChild(createTextField('Daily Notes Folder', settings.dailyNotesFolder ?? 'daily', 'daily', value => {
-      void updateSetting('dailyNotesFolder', value);
-    }));
-    section.appendChild(createTextField('Daily Notes Template', settings.dailyNotesTemplate ?? 'Daily Note', 'Daily Note', value => {
-      void updateSetting('dailyNotesTemplate', value);
     }));
     const rendererOptions = listMarkdownRenderers().map(engine => ({ value: engine.id, label: engine.name }));
     section.appendChild(createSelect('Markdown Parser', rendererOptions, settings.markdownRenderer, value => {

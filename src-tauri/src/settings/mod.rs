@@ -138,14 +138,6 @@ fn default_focus_mode_scope() -> String {
     "line".to_string()
 }
 
-fn default_daily_notes_folder() -> String {
-    "daily".to_string()
-}
-
-fn default_daily_notes_template() -> String {
-    "Daily Note".to_string()
-}
-
 fn default_code_execution_timeout_secs() -> u32 {
     5
 }
@@ -230,12 +222,6 @@ pub struct UserSettings {
     /// Folder (relative to the document or using VS Code tokens like `${documentBaseName}`) where pasted images are saved.
     #[serde(rename = "editor.imagePasteFolder")]
     pub image_paste_folder: String,
-    #[serde(rename = "editor.dailyNotesFolder")]
-    #[serde(default = "default_daily_notes_folder")]
-    pub daily_notes_folder: String,
-    #[serde(rename = "editor.dailyNotesTemplate")]
-    #[serde(default = "default_daily_notes_template")]
-    pub daily_notes_template: String,
 
     #[serde(rename = "general.appearance")]
     pub appearance: String,
@@ -436,8 +422,6 @@ impl Default for UserSettings {
             smart_quotes_enabled: true,
             selection_toolbar: true,
             image_paste_folder: default_image_paste_folder(),
-            daily_notes_folder: default_daily_notes_folder(),
-            daily_notes_template: default_daily_notes_template(),
             appearance: "system".to_string(),
             new_filename_extension: "md".to_string(),
             default_text_encoding: "UTF-8".to_string(),
@@ -572,14 +556,6 @@ impl UserSettings {
                 "imagePasteFolder".to_string(),
                 json!(self.image_paste_folder),
             );
-            obj.insert(
-                "dailyNotesFolder".to_string(),
-                json!(self.daily_notes_folder),
-            );
-            obj.insert(
-                "dailyNotesTemplate".to_string(),
-                json!(self.daily_notes_template),
-            );
             obj.insert("appearance".to_string(), json!(self.appearance));
             obj.insert(
                 "newFilenameExtension".to_string(),
@@ -677,8 +653,6 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
             Some("assistant.selectionToolbar")
         }
         "editor.imagePasteFolder" | "imagePasteFolder" => Some("editor.imagePasteFolder"),
-        "editor.dailyNotesFolder" | "dailyNotesFolder" => Some("editor.dailyNotesFolder"),
-        "editor.dailyNotesTemplate" | "dailyNotesTemplate" => Some("editor.dailyNotesTemplate"),
         "general.appearance" | "appearance" => Some("general.appearance"),
         "general.newFilenameExtension" | "newFilenameExtension" => {
             Some("general.newFilenameExtension")

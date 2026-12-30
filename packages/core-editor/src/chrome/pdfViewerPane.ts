@@ -6,6 +6,7 @@ interface PdfPageSize {
 }
 
 interface PdfViewerInfoResponse {
+  version?: string;
   pageCount: number;
   pages: PdfPageSize[];
 }
@@ -15,10 +16,48 @@ interface PdfRenderPageResponse {
   base64: string;
   width: number;
   height: number;
+  lines?: PdfTextLine[];
+}
+
+interface PdfTextLine {
+  t: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 const blobUrlCache = new Map<string, string>();
 const renderedPageCache = new Map<string, string>();
+const textLayerCache = new Map<string, PdfTextLine[]>();
+
+function attachTextLayer(card: HTMLElement, lines: PdfTextLine[]): void {
+  card.querySelector('.markedit-pdf-viewer-text-layer')?.remove();
+  if (lines.length === 0) {
+    return;
+  }
+  const layer = createElement('div', 'markedit-pdf-viewer-text-layer', card);
+  const pageW = card.clientWidth || card.getBoundingClientRect().width;
+  for (const line of lines) {
+    const span = createElement('span', undefined, layer, line.t);
+    span.style.left = `${line.x * 100}%`;
+    span.style.top = `${line.y * 100}%`;
+    span.style.fontSize = `${Math.max(4, line.h * (card.clientHeight || pageW * 1.414) * 0.9)}px`;
+    span.style.height = `${line.h * 100}%`;
+    span.dataset.targetW = String(line.w);
+  }
+  // Stretch each line to the exact PDF line width so selection boxes align with the glyphs.
+  requestAnimationFrame(() => {
+    const cardW = card.clientWidth;
+    layer.querySelectorAll<HTMLElement>('span').forEach(span => {
+      const target = Number(span.dataset.targetW ?? '0') * cardW;
+      const actual = span.getBoundingClientRect().width;
+      if (target > 0 && actual > 0) {
+        span.style.transform = `scaleX(${target / actual})`;
+      }
+    });
+  });
+}
 
 let paneEl: HTMLElement | null = null;
 let titleEl: HTMLElement | null = null;
@@ -34,6 +73,44 @@ let activeCurrentPage = 1;
 let activeZoom = 1.0;
 let activePagesMeta: PdfPageSize[] = [];
 let activeRenderToken = 0;
+let activeVersion = '';
+let versionPollTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopVersionPoll(): void {
+  if (versionPollTimer !== null) {
+    clearInterval(versionPollTimer);
+    versionPollTimer = null;
+  }
+}
+
+function startVersionPoll(): void {
+  stopVersionPoll();
+  if (!isNativeAppleHost()) {
+    return;
+  }
+  const check = async (): Promise<void> => {
+    const inv = invokeHost();
+    const path = activePath;
+    if (inv === undefined || path === null || paneEl?.style.display === 'none') {
+      return;
+    }
+    try {
+      const res = await inv('pdf_viewer_info', { path }) as PdfViewerInfoResponse;
+      const version = res.version ?? '';
+      if (path === activePath && version !== activeVersion && activeVersion !== '') {
+        const keepPage = activeCurrentPage;
+        releasePdfViewerPath(path);
+        await showPdfViewerForPath(path);
+        requestAnimationFrame(() => scrollToPage(keepPage));
+      }
+    } catch {
+      // File may be mid-write; retry on next tick.
+    }
+  };
+  versionPollTimer = setInterval(() => {
+    void check();
+  }, 2000);
+}
 
 function invokeHost(): ((cmd: string, args?: Record<string, unknown>) => Promise<unknown>) | undefined {
   return (window as unknown as {
@@ -224,7 +301,7 @@ function renderApplePageStack(filePath: string, pages: PdfPageSize[], token: num
     if (inv === undefined || token !== activeRenderToken) {
       return;
     }
-    const cacheKey = `${pathKey}|${zoomBucket}|${pageNumber}`;
+    const cacheKey = `${pathKey}|${activeVersion}|${zoomBucket}|${pageNumber}`;
     let dataUrl = renderedPageCache.get(cacheKey);
     if (dataUrl === undefined) {
       try {
@@ -239,14 +316,17 @@ function renderApplePageStack(filePath: string, pages: PdfPageSize[], token: num
         const mime = res.mime.length > 0 ? res.mime : 'image/jpeg';
         dataUrl = `data:${mime};base64,${res.base64}`;
         renderedPageCache.set(cacheKey, dataUrl);
+        textLayerCache.set(`${pathKey}|${activeVersion}|${pageNumber}`, res.lines ?? []);
       } catch {
         card.textContent = `Failed to render page ${pageNumber}`;
         return;
       }
     }
+    const lines = textLayerCache.get(`${pathKey}|${activeVersion}|${pageNumber}`) ?? [];
     const existing = card.querySelector('img');
     if (existing !== null) {
       existing.src = dataUrl;
+      attachTextLayer(card, lines);
       return;
     }
     card.innerHTML = '';
@@ -254,6 +334,7 @@ function renderApplePageStack(filePath: string, pages: PdfPageSize[], token: num
     img.src = dataUrl;
     img.alt = `Page ${pageNumber}`;
     img.draggable = false;
+    attachTextLayer(card, lines);
   };
 
   pages.forEach((meta, idx) => {
@@ -337,6 +418,8 @@ export async function showPdfViewerForPath(filePath: string): Promise<void> {
         return;
       }
       activePagesMeta = Array.isArray(info.pages) ? info.pages : [];
+      activeVersion = info.version ?? '';
+      startVersionPoll();
       activePageCount = info.pageCount > 0 ? info.pageCount : activePagesMeta.length;
       activeCurrentPage = 1;
       updateToolbarState();
@@ -354,7 +437,8 @@ export async function showPdfViewerForPath(filePath: string): Promise<void> {
     return;
   }
 
-  // Desktop Tauri host: read raw bytes into a Blob URL and render in an embedded iframe.
+  // Desktop host: always re-read bytes so recompiled PDFs are never shown stale.
+  releasePdfViewerPath(filePath);
   try {
     const cacheKey = normalizeCacheKey(filePath);
     let blobUrl = blobUrlCache.get(cacheKey);
@@ -386,6 +470,7 @@ export async function showPdfViewerForPath(filePath: string): Promise<void> {
 }
 
 export function hidePdfViewer(): void {
+  stopVersionPoll();
   activeRenderToken += 1;
   clearObserver();
   if (paneEl !== null) {
@@ -407,6 +492,11 @@ export function releasePdfViewerPath(filePath: string | null): void {
   for (const cacheKey of Array.from(renderedPageCache.keys())) {
     if (cacheKey.startsWith(prefix)) {
       renderedPageCache.delete(cacheKey);
+    }
+  }
+  for (const cacheKey of Array.from(textLayerCache.keys())) {
+    if (cacheKey.startsWith(prefix)) {
+      textLayerCache.delete(cacheKey);
     }
   }
 }

@@ -30,7 +30,6 @@ export const KEYBINDING_ACTIONS: KeybindingActionDefinition[] = [
   { id: 'togglePreview', label: 'Toggle Preview', category: 'View', defaultCombo: 'Ctrl+Shift+V' },
   { id: 'openFiles', label: 'Show Files Sidebar', category: 'View', defaultCombo: 'Ctrl+Shift+E' },
   { id: 'toggleSidebar', label: 'Toggle Sidebar', category: 'View', defaultCombo: '' },
-  { id: 'openDailyNote', label: 'Open Today\'s Daily Note', category: 'PKM & Notes', defaultCombo: 'Ctrl+Alt+D' },
   { id: 'openGraph', label: 'Open Knowledge Graph', category: 'PKM & Notes', defaultCombo: '' },
   { id: 'toggleReferencePane', label: 'Toggle Reference Note Pane', category: 'View', defaultCombo: '' },
   { id: 'openCompileModal', label: 'Compile Book / Export EPUB', category: 'Publishing', defaultCombo: 'Ctrl+Alt+E' },

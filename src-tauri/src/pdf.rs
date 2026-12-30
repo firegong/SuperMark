@@ -290,7 +290,7 @@ pub async fn prepare_webview_pdf(
 
     #[cfg(target_os = "macos")]
     {
-        generate_paginated_pdf_macos(window, &temp_path, &paper, &orient).await?;
+        generate_paginated_pdf_macos(window, &temp_path, &paper, &orient, false).await?;
         let pdf_path = temp_path.clone();
         let (page_count, thumbnails) = tauri::async_runtime::spawn_blocking(move || {
             inspect_and_render_thumbnails_macos(&pdf_path, 1, INITIAL_PDF_THUMBNAILS)
@@ -860,6 +860,7 @@ mod macos {
         temp_path: &Path,
         paper_size: &str,
         orientation: &str,
+        use_css_page_margins: bool,
     ) -> Result<(), String> {
         let (tx, rx) = channel::<Result<(), String>>();
         let out_path = temp_path.to_string_lossy().into_owned();
@@ -897,8 +898,20 @@ mod macos {
                 } else {
                     NSPaperOrientation::Portrait
                 });
-                let side_margin = if is_compact { 28.0 } else { 32.0 };
-                let vert_margin = if is_compact { 36.0 } else { 38.0 };
+                let side_margin = if use_css_page_margins {
+                    0.0
+                } else if is_compact {
+                    34.0
+                } else {
+                    40.0
+                };
+                let vert_margin = if use_css_page_margins {
+                    0.0
+                } else if is_compact {
+                    40.0
+                } else {
+                    44.0
+                };
                 print_info.setScalingFactor(1.0);
                 print_info.setTopMargin(vert_margin);
                 print_info.setBottomMargin(vert_margin);
@@ -906,7 +919,7 @@ mod macos {
                 print_info.setRightMargin(side_margin);
                 print_info.setHorizontallyCentered(false);
                 print_info.setVerticallyCentered(false);
-                print_info.setHorizontalPagination(NSPrintingPaginationMode::Fit);
+                print_info.setHorizontalPagination(NSPrintingPaginationMode::Clip);
                 print_info.setVerticalPagination(NSPrintingPaginationMode::Automatic);
                 print_info.setJobDisposition(unsafe { NSPrintSaveJob });
 
@@ -1273,7 +1286,7 @@ pub async fn export_compiled_window_to_pdf(
 ) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        return macos::generate_paginated_pdf_macos(window, out_path, page_size, orientation).await;
+        return macos::generate_paginated_pdf_macos(window, out_path, page_size, orientation, true).await;
     }
     #[cfg(windows)]
     {

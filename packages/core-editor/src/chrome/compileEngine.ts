@@ -1953,6 +1953,7 @@ function buildPrintablePdfHtml(
 <html lang="${escapeXmlAttr(profile.metadata.language || 'ko')}">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeXmlText(profile.metadata.title)}</title>
   <style>
 @page {
@@ -1961,6 +1962,7 @@ function buildPrintablePdfHtml(
 }
 ${css}
 html, body { margin: 0; padding: 0; width: 100%; max-width: none; box-sizing: border-box; height: auto !important; overflow: visible !important; background: #ffffff; color: #111827; }
+pre, table, img, svg { max-width: 100%; box-sizing: border-box; }
 .sm-pdf-cover {
   page-break-after: always;
   break-after: page;
@@ -2018,11 +2020,13 @@ export async function buildActiveDocumentPrintHtml(
 <html lang="${escapeXmlAttr(options.language ?? 'ko')}">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeXmlText(title)}</title>
   <style>
 @page { size: ${pageSizeCss}; margin: 14mm 12mm 14mm 12mm; }
 ${css}
 html, body { margin: 0; padding: 0; width: 100%; max-width: none; box-sizing: border-box; height: auto !important; overflow: visible !important; background: #ffffff; color: #111827; }
+pre, table, img, svg { max-width: 100%; box-sizing: border-box; }
   </style>
 </head>
 <body>

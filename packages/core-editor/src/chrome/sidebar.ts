@@ -1,6 +1,6 @@
 import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
 import { isMarkdownFilePath, isPdfFilePath, isSupportedDocumentPath } from '../common/documentKind';
-import { openPdfInTab } from './documentTabs';
+import { closeTabsForPath, openPdfInTab, updateTabsForRename } from './documentTabs';
 import { renderSearch } from './searchPanel';
 import { refreshGitStatusBar, renderGit } from './gitPanel';
 import { renderLinks } from './linksPanel';
@@ -79,6 +79,12 @@ let sidebarContentEl: HTMLElement | null = null;
 let currentFolderTree: FolderNode | null = null;
 let currentFolderPath: string | null = null;
 const expandedPaths: Set<string> = new Set();
+
+let workspaceRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let workspaceWatchListenersAttached = false;
+let pendingRefreshAfterRename = false;
+let lastTreeSignature: string | null = null;
+let refreshInFlight: Promise<void> | null = null;
 
 let selectedOutlineIndex: number | null = null;
 let pendingInlineRenameIndex: number | null = null;
@@ -373,6 +379,21 @@ export function initSidebar(): void {
     });
   }
 
+  if (!workspaceWatchListenersAttached) {
+    workspaceWatchListenersAttached = true;
+    (window as unknown as { __markeditWorkspaceChanged?: (folderPath?: string) => void }).__markeditWorkspaceChanged = (folderPath?: string) => {
+      scheduleWorkspaceAutoRefresh(folderPath ?? null);
+    };
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        scheduleWorkspaceAutoRefresh(null, 200);
+      }
+    });
+    window.addEventListener('focus', () => {
+      scheduleWorkspaceAutoRefresh(null, 250);
+    });
+  }
+
   // Restore last opened workspace folder on desktop hosts (Apple Swift hosts drive bookmark restore).
   const isNativeAppleHost = window as unknown as {
     __SUPERMARK_IPAD__?: boolean;
@@ -429,16 +450,6 @@ function registerDefaultTabs(): void {
       });
       const isIPad = (window as unknown as { __SUPERMARK_IPAD__?: boolean }).__SUPERMARK_IPAD__ === true;
       if (currentFolderTree !== null) {
-        if (!isIPad) {
-          actions.push({
-            id: 'daily-note',
-            title: 'Daily Notes Calendar (Ctrl+Alt+D for Today)',
-            iconSvg: ICONS.calendar,
-            onClick: () => {
-              window.chromeUI?.openDailyCalendarModal();
-            },
-          });
-        }
         actions.push({
           id: 'new-file',
           title: 'New File',
@@ -1044,6 +1055,7 @@ export async function openFolder(
     safeSetStorage(STORAGE_KEY_LAST_FOLDER, path);
     void loadBookmarks(path);
     window.dispatchEvent(new CustomEvent('markedit-folder-changed', { detail: { folderPath: path } }));
+    syncWorkspaceWatcher();
 
     const pane = getOrCreatePane('files');
     pane.innerHTML = '';
@@ -1073,6 +1085,13 @@ export async function openFolder(
 
 export function closeFolder(): void {
   closeFileTreeContextMenu();
+  const previousFolder = currentFolderPath;
+  if (workspaceRefreshTimer !== null) {
+    clearTimeout(workspaceRefreshTimer);
+    workspaceRefreshTimer = null;
+  }
+  pendingRefreshAfterRename = false;
+  lastTreeSignature = null;
   currentFolderPath = null;
   (window as unknown as { __markeditCurrentFolderPath?: string | null }).__markeditCurrentFolderPath = null;
   currentFolderTree = null;
@@ -1113,12 +1132,108 @@ export function closeFolder(): void {
   if (inv !== undefined) {
     void (async () => {
       try {
-        await inv('clear_workspace_folder');
+        await inv('clear_workspace_folder', { folder: previousFolder });
       } catch {
         // Optional host command on hosts without persisted workspace bookmarks.
       }
     })();
+    void (async () => {
+      try {
+        await inv('unwatch_workspace_folder', { folder: previousFolder });
+      } catch {
+        // Optional host command.
+      }
+    })();
   }
+}
+
+function normalizeWatcherPath(rawPath: string): string {
+  let norm = rawPath.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '');
+  if (norm.startsWith('/private/var/')) {
+    norm = norm.slice('/private'.length);
+  } else if (norm.startsWith('/private/tmp/')) {
+    norm = norm.slice('/private'.length);
+  }
+  return norm;
+}
+
+function computeFolderTreeSignature(node: FolderNode): string {
+  const sorted = [...node.children].sort((a, b) => {
+    if (a.is_dir !== b.is_dir) {
+      return a.is_dir ? -1 : 1;
+    }
+    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+  });
+  const childSigs = sorted.map(child => computeFolderTreeSignature(child)).join(',');
+  return `${node.path}|${node.is_dir ? 'd' : 'f'}|${node.name}[${childSigs}]`;
+}
+
+function isRenamingTreeItem(): boolean {
+  return Array.from(document.querySelectorAll<HTMLElement>('.markedit-filetree-label'))
+    .some(el => el.isContentEditable || el.contentEditable === 'true');
+}
+
+function syncWorkspaceWatcher(): void {
+  if (currentFolderPath === null) {
+    return;
+  }
+  const inv = invoke();
+  if (inv === undefined) {
+    return;
+  }
+  void (async () => {
+    try {
+      await inv('watch_workspace_folder', {
+        folder: currentFolderPath,
+        expandedDirs: Array.from(expandedPaths),
+      });
+    } catch {
+      // Optional host command on hosts without native folder watching.
+    }
+  })();
+}
+
+export function scheduleWorkspaceAutoRefresh(changedFolder?: string | null, delayMs = 300): void {
+  if (currentFolderPath === null) {
+    return;
+  }
+  if (changedFolder !== undefined && changedFolder !== null && changedFolder.trim().length > 0) {
+    if (normalizeWatcherPath(changedFolder) !== normalizeWatcherPath(currentFolderPath)) {
+      return;
+    }
+  }
+  if (workspaceRefreshTimer !== null) {
+    clearTimeout(workspaceRefreshTimer);
+  }
+  workspaceRefreshTimer = setTimeout(() => {
+    workspaceRefreshTimer = null;
+    if (currentFolderPath === null) {
+      return;
+    }
+    if (isRenamingTreeItem()) {
+      pendingRefreshAfterRename = true;
+      return;
+    }
+    void (async () => {
+      await refreshFolder({ onlyIfChanged: true });
+      const gitPane = tabPanes.get('git');
+      if (activeTabId === 'git') {
+        const gitRefresh = (gitPane as unknown as { __refreshGit?: () => void } | undefined)?.__refreshGit;
+        if (typeof gitRefresh === 'function') {
+          gitRefresh();
+        }
+      } else {
+        void refreshGitStatusBar();
+      }
+      if (activeTabId === 'links') {
+        const linksPane = tabPanes.get('links');
+        const linksRefresh = (linksPane as unknown as { __refreshLinks?: () => void } | undefined)?.__refreshLinks;
+        if (typeof linksRefresh === 'function') {
+          linksRefresh();
+        }
+      }
+    })();
+  }, delayMs);
 }
 
 async function hydrateExpandedChildren(node: FolderNode): Promise<void> {
@@ -1147,7 +1262,7 @@ async function hydrateExpandedChildren(node: FolderNode): Promise<void> {
   await Promise.all(tasks);
 }
 
-export async function refreshFolder(): Promise<void> {
+export async function refreshFolder(options?: { onlyIfChanged?: boolean }): Promise<void> {
   if (currentFolderPath === null) {
     return;
   }
@@ -1155,16 +1270,38 @@ export async function refreshFolder(): Promise<void> {
   if (inv === undefined) {
     return;
   }
-  try {
-    const tree = (await inv('list_folder_tree', { folder: currentFolderPath })) as FolderNode;
-    await hydrateExpandedChildren(tree);
-    currentFolderTree = tree;
-    const pane = getOrCreatePane('files');
-    pane.innerHTML = '';
-    renderFolderTree(tree, pane);
-  } catch (error) {
-    console.error('[MarkEdit] Failed to refresh folder:', error);
+  if (refreshInFlight !== null) {
+    return refreshInFlight;
   }
+  const folderAtStart = currentFolderPath;
+  refreshInFlight = (async () => {
+    try {
+      const tree = (await inv('list_folder_tree', { folder: folderAtStart })) as FolderNode;
+      if (currentFolderPath !== folderAtStart) {
+        return;
+      }
+      await hydrateExpandedChildren(tree);
+      if (currentFolderPath !== folderAtStart) {
+        return;
+      }
+      const nextSignature = computeFolderTreeSignature(tree);
+      if (options?.onlyIfChanged === true && nextSignature === lastTreeSignature) {
+        return;
+      }
+      currentFolderTree = tree;
+      lastTreeSignature = nextSignature;
+      const pane = getOrCreatePane('files');
+      const prevScrollTop = pane.scrollTop;
+      pane.innerHTML = '';
+      renderFolderTree(tree, pane);
+      pane.scrollTop = prevScrollTop;
+    } catch (error) {
+      console.error('[MarkEdit] Failed to refresh folder:', error);
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
 }
 
 function nativeFileApi() {
@@ -1215,7 +1352,34 @@ function relativeTreePath(targetPath: string): string {
 
 async function copyTextToClipboard(text: string): Promise<void> {
   try {
-    await navigator.clipboard.writeText(text);
+    if (typeof (navigator.clipboard as Clipboard | undefined)?.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch {
+    // Fall back to execCommand or native clipboard below.
+  }
+
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.top = '-9999px';
+    textarea.style.left = '-9999px';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+    textarea.remove();
+    if (ok) {
+      return;
+    }
+  } catch {
+    // Fall back to native host clipboard below.
+  }
+
+  try {
+    await invoke()?.('copy_preview_clipboard', { text });
   } catch {
     // ignore clipboard errors in headless environments
   }
@@ -1228,14 +1392,24 @@ async function createNewFile(targetDir: string | null = currentFolderPath): Prom
     return;
   }
   let path = joinTreePath(baseDir, 'Untitled.md');
+  let created = false;
   let attempts = 0;
   while (attempts < 100) {
     attempts += 1;
     const ok = await api.createFile({ options: { path, isDirectory: false, content: '' } });
     if (ok) {
+      created = true;
       break;
     }
     path = joinTreePath(baseDir, `Untitled ${attempts + 1}.md`);
+  }
+  if (!created) {
+    await window.chromeUI?.showAlert({
+      title: 'Create File Failed',
+      message: `Could not create a new file in "${baseTreeName(baseDir)}".`,
+      buttons: ['OK'],
+    });
+    return;
   }
   expandedPaths.add(baseDir);
   await refreshFolder();
@@ -1249,14 +1423,24 @@ async function createNewFolder(targetDir: string | null = currentFolderPath): Pr
     return;
   }
   let path = joinTreePath(baseDir, 'New Folder');
+  let created = false;
   let attempts = 0;
   while (attempts < 100) {
     attempts += 1;
     const ok = await api.createFile({ options: { path, isDirectory: true } });
     if (ok) {
+      created = true;
       break;
     }
     path = joinTreePath(baseDir, `New Folder ${attempts + 1}`);
+  }
+  if (!created) {
+    await window.chromeUI?.showAlert({
+      title: 'Create Folder Failed',
+      message: `Could not create a new folder in "${baseTreeName(baseDir)}".`,
+      buttons: ['OK'],
+    });
+    return;
   }
   expandedPaths.add(baseDir);
   await refreshFolder();
@@ -1276,14 +1460,24 @@ async function duplicateTreeFile(filePath: string): Promise<void> {
   const content = (await api.getFileContent?.({ path: filePath })) ?? '';
 
   let targetPath = joinTreePath(parent, `${stem} copy${ext}`);
+  let created = false;
   let attempts = 0;
   while (attempts < 100) {
     attempts += 1;
     const ok = await api.createFile({ options: { path: targetPath, isDirectory: false, content } });
     if (ok) {
+      created = true;
       break;
     }
     targetPath = joinTreePath(parent, `${stem} copy ${attempts + 1}${ext}`);
+  }
+  if (!created) {
+    await window.chromeUI?.showAlert({
+      title: 'Duplicate Failed',
+      message: `Could not duplicate "${name}".`,
+      buttons: ['OK'],
+    });
+    return;
   }
   expandedPaths.add(parent);
   await refreshFolder();
@@ -1309,15 +1503,23 @@ async function deleteTreeEntry(targetPath: string, isDir: boolean): Promise<void
   }
   const ok = await api.deleteFile({ path: targetPath });
   if (ok) {
+    closeTabsForPath(targetPath, isDir);
     if (isDir) {
       expandedPaths.delete(targetPath);
     }
     await refreshFolder();
+  } else {
+    await ui?.showAlert({
+      title: 'Delete Failed',
+      message: `Could not delete "${name}".`,
+      buttons: ['OK'],
+    });
   }
 }
 
 export function startRenameTreeItem(targetPath: string): void {
-  const item = document.querySelector(`.markedit-filetree-item[data-path="${CSS.escape(targetPath)}"]`) as HTMLElement | null;
+  const item = Array.from(document.querySelectorAll<HTMLElement>('.markedit-filetree-item'))
+    .find(el => el.dataset.path === targetPath) ?? null;
   if (item === null) {
     return;
   }
@@ -1352,7 +1554,8 @@ export function startRenameTreeItem(targetPath: string): void {
     if (typeof api?.moveFile === 'function') {
       const ok = await api.moveFile({ options: { from: targetPath, to: newPath, overwrite: false } });
       if (ok) {
-        if (currentFolderPath !== null && /\.(?:md|markdown|mdown|mkd)$/i.test(targetPath)) {
+        const isDir = item.classList.contains('markedit-filetree-dir');
+        if (currentFolderPath !== null && !isDir && /\.(?:md|markdown|mdown|mkd)$/i.test(targetPath)) {
           try {
             await invoke()?.('update_links_for_rename', {
               folder: currentFolderPath,
@@ -1363,14 +1566,23 @@ export function startRenameTreeItem(targetPath: string): void {
             // Keep rename successful even if link refactor fails
           }
         }
+        updateTabsForRename(targetPath, newPath, isDir);
         if (expandedPaths.delete(targetPath)) {
           expandedPaths.add(newPath);
         }
         await refreshFolder();
+        if (pendingRefreshAfterRename) {
+          pendingRefreshAfterRename = false;
+          scheduleWorkspaceAutoRefresh();
+        }
         return;
       }
     }
     label.textContent = oldName;
+    if (pendingRefreshAfterRename) {
+      pendingRefreshAfterRename = false;
+      scheduleWorkspaceAutoRefresh();
+    }
   };
 
   label.addEventListener('keydown', (event: KeyboardEvent) => {
@@ -1382,6 +1594,10 @@ export function startRenameTreeItem(targetPath: string): void {
       committed = true;
       label.contentEditable = 'false';
       label.textContent = oldName;
+      if (pendingRefreshAfterRename) {
+        pendingRefreshAfterRename = false;
+        scheduleWorkspaceAutoRefresh();
+      }
     }
   });
 
@@ -1694,6 +1910,7 @@ function renderFolderTree(rootNode: FolderNode, container: HTMLElement): void {
   renderNodeChildren(rootNode.children, rootChildrenContainer, 1);
 
   container.appendChild(treeRoot);
+  lastTreeSignature = computeFolderTreeSignature(rootNode);
 
   // Update header action buttons (e.g. collapse all, refresh)
   const tabDef = tabRegistry.get('files');
@@ -1761,6 +1978,7 @@ function renderDirectoryNode(node: FolderNode, parentEl: HTMLElement, depth: num
     } else {
       expandedPaths.delete(node.path);
     }
+    syncWorkspaceWatcher();
     arrow.innerHTML = nextState ? ICONS.chevronDown : ICONS.chevronRight;
     icon.innerHTML = nextState ? ICONS.folderOpen : ICONS.folderClosed;
     dirItem.classList.toggle('is-expanded', nextState);

@@ -257,4 +257,33 @@ describe('Document Tabs & Session Restoration (M8.4)', () => {
     expect(document.querySelector('.markedit-hybrid-toggle-btn')).toBeNull();
     expect(document.querySelector('.markedit-tools-menu-btn')).toBeNull();
   });
+
+  test('tab context menu uses markedit-chrome-disabled, closes on Escape, and handles pin/close actions', async () => {
+    resetTabsForTesting();
+    document.body.innerHTML = '';
+    initDocumentTabs(document.body);
+    await openDocumentInTab({ filePath: '/a.md', text: 'A' });
+    await openDocumentInTab({ filePath: '/b.md', text: 'B' });
+
+    const tabEls = Array.from(document.querySelectorAll<HTMLElement>('.markedit-doc-tab'));
+    expect(tabEls).toHaveLength(2);
+
+    // Pin first tab
+    tabEls[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    const pinRow = Array.from(document.querySelectorAll<HTMLElement>('.markedit-chrome-context-item'))
+      .find(el => el.textContent === 'Pin Tab');
+    expect(pinRow).toBeDefined();
+    pinRow?.click();
+
+    // Re-open menu on pinned tab: Close Tab should use markedit-chrome-disabled
+    const pinnedTab = document.querySelectorAll<HTMLElement>('.markedit-doc-tab')[0];
+    pinnedTab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 }));
+    const closeRow = Array.from(document.querySelectorAll<HTMLElement>('.markedit-chrome-context-item'))
+      .find(el => el.textContent === 'Close Tab');
+    expect(closeRow?.classList.contains('markedit-chrome-disabled')).toBe(true);
+
+    // Escape dismisses tab context menu
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('.markedit-doc-tab-context-backdrop')).toBeNull();
+  });
 });

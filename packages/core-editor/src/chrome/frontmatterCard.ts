@@ -1,8 +1,8 @@
 import { EditorView } from '@codemirror/view';
 import { isMarkdownFilePath } from '../common/documentKind';
-import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
+import { getDocumentPath } from '../common/documentPath';
 import { tryGetEditor } from '../common/utils';
-import { createElement } from './utils';
+import { createButton, createElement, setupModalTitleBar } from './utils';
 
 export interface FrontmatterProperties {
   title: string;
@@ -21,8 +21,6 @@ export interface ParsedFrontmatter {
 }
 
 const KNOWN_KEYS = new Set(['title', 'author', 'date', 'tags', 'syntax']);
-const CARD_ID = 'markedit-frontmatter-card';
-const COLLAPSED_STORAGE_KEY = 'markedit-frontmatter-collapsed';
 
 function unquoteYamlScalar(value: string): string {
   const trimmed = value.trim();
@@ -221,176 +219,100 @@ export function applyFrontmatterProperties(view: EditorView, nextProps: Frontmat
   }
 }
 
-function readCollapsedPreference(): boolean {
-  try {
-    return localStorage.getItem(COLLAPSED_STORAGE_KEY) !== 'false';
-  } catch {
-    return true;
+export function removeFrontmatterBlock(view: EditorView): boolean {
+  const docText = view.state.doc.toString();
+  const parsed = parseFrontmatterBlock(docText);
+  if (!parsed.hasFrontmatter) {
+    return false;
   }
+  let removeTo = parsed.to;
+  while (removeTo < docText.length && (docText[removeTo] === '\r' || docText[removeTo] === '\n')) {
+    removeTo += 1;
+  }
+  view.dispatch({
+    changes: { from: parsed.from, to: removeTo, insert: '' },
+  });
+  return true;
 }
 
-function writeCollapsedPreference(collapsed: boolean): void {
-  try {
-    localStorage.setItem(COLLAPSED_STORAGE_KEY, String(collapsed));
-  } catch {
-    // ignore
+export function hasActiveDocumentFrontmatter(): boolean {
+  if (!isMarkdownFilePath(getDocumentPath())) {
+    return false;
   }
-}
-
-let cardRoot: HTMLElement | null = null;
-let cardToggleBtn: HTMLButtonElement | null = null;
-let cardSummaryEl: HTMLElement | null = null;
-let cardBodyEl: HTMLElement | null = null;
-let cardAddBtn: HTMLButtonElement | null = null;
-let titleInput: HTMLInputElement | null = null;
-let authorInput: HTMLInputElement | null = null;
-let dateInput: HTMLInputElement | null = null;
-let tagsInput: HTMLInputElement | null = null;
-let syntaxSelect: HTMLSelectElement | null = null;
-let extraNoteEl: HTMLElement | null = null;
-let collapsedState = true;
-let latestExtraLines: string[] = [];
-let syncingDom = false;
-let cardListenersAttached = false;
-let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-
-export function updateFrontmatterCard(): void {
-  if (cardRoot === null || cardRoot.isConnected === false) {
-    return;
-  }
-
-  const isMarkdown = isMarkdownFilePath(getDocumentPath());
-  cardRoot.hidden = !isMarkdown;
-  if (!isMarkdown) {
-    return;
-  }
-
   const editor = tryGetEditor();
   if (editor === null) {
-    return;
+    return false;
   }
+  return parseFrontmatterBlock(editor.state.doc.toString()).hasFrontmatter;
+}
 
-  const parsed = parseFrontmatterBlock(editor.state.doc.toString());
-  const { properties, hasFrontmatter } = parsed;
-  latestExtraLines = properties.extraLines;
+export interface FrontmatterModalOptions {
+  onClose: () => void;
+}
 
-  syncingDom = true;
-  if (titleInput !== null && document.activeElement !== titleInput) titleInput.value = properties.title;
-  if (authorInput !== null && document.activeElement !== authorInput) authorInput.value = properties.author;
-  if (dateInput !== null && document.activeElement !== dateInput) dateInput.value = properties.date;
-  if (tagsInput !== null && document.activeElement !== tagsInput) tagsInput.value = properties.tags.join(', ');
-  if (syntaxSelect !== null && document.activeElement !== syntaxSelect) syntaxSelect.value = properties.syntax;
-  syncingDom = false;
+export function createFrontmatterModal(options: FrontmatterModalOptions): {
+  element: HTMLElement;
+  focus(): void;
+  close(): void;
+} {
+  const backdrop = createElement('div', 'markedit-chrome-modal-backdrop markedit-frontmatter-modal-backdrop');
+  const dialog = createElement('div', 'markedit-chrome-panel markedit-frontmatter-modal', backdrop);
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', 'Document Properties (YAML)');
 
-  const populatedCount = [
-    properties.title,
-    properties.author,
-    properties.date,
-    properties.tags.length > 0 ? 'tags' : '',
-    properties.syntax,
-  ].filter(v => v.trim().length > 0).length;
-
-  if (cardToggleBtn !== null) {
-    cardToggleBtn.textContent = collapsedState ? '▸ Properties' : '▾ Properties';
-    cardToggleBtn.setAttribute('aria-expanded', String(!collapsedState));
-  }
-
-  if (cardAddBtn !== null) {
-    cardAddBtn.hidden = hasFrontmatter;
-  }
-
-  if (cardSummaryEl !== null) {
-    if (!hasFrontmatter) {
-      cardSummaryEl.textContent = 'No YAML frontmatter';
-    } else if (properties.title.length > 0) {
-      const extraTags = properties.tags.length > 0 ? ` · ${properties.tags.map(t => `#${t}`).join(' ')}` : '';
-      cardSummaryEl.textContent = `${properties.title}${extraTags}`;
-    } else {
-      cardSummaryEl.textContent = `${populatedCount} ${populatedCount === 1 ? 'field' : 'fields'}`;
+  let closed = false;
+  const close = () => {
+    if (closed) {
+      return;
     }
-  }
-
-  if (cardBodyEl !== null) {
-    cardBodyEl.hidden = collapsedState || !hasFrontmatter;
-  }
-
-  if (extraNoteEl !== null) {
-    const nonEmptyExtras = properties.extraLines.filter(l => l.trim().length > 0).length;
-    extraNoteEl.hidden = nonEmptyExtras === 0;
-    extraNoteEl.textContent = nonEmptyExtras > 0
-      ? `${nonEmptyExtras} custom YAML line(s) preserved`
-      : '';
-  }
-}
-
-function scheduleFrontmatterRefresh(): void {
-  if (refreshTimer !== undefined) {
-    clearTimeout(refreshTimer);
-  }
-  refreshTimer = setTimeout(() => {
-    refreshTimer = undefined;
-    updateFrontmatterCard();
-  }, 80);
-}
-
-export function initFrontmatterCard(container?: HTMLElement | null): HTMLElement {
-  const workspaceCol = container ?? document.getElementById('markedit-workspace-column');
-  const mainArea = document.getElementById('markedit-main-area');
-  const host = workspaceCol ?? document.body;
-
-  const existing = document.getElementById(CARD_ID);
-  if (existing !== null) {
-    cardRoot = existing;
-    updateFrontmatterCard();
-    return existing;
-  }
-
-  collapsedState = readCollapsedPreference();
-
-  const card = createElement('section', 'markedit-frontmatter-card');
-  card.id = CARD_ID;
-  card.setAttribute('aria-label', 'Document Properties');
-
-  const header = createElement('div', 'markedit-frontmatter-header', card);
-  cardToggleBtn = createElement('button', 'markedit-frontmatter-toggle', header, '▸ Properties');
-  cardToggleBtn.type = 'button';
-
-  cardSummaryEl = createElement('span', 'markedit-frontmatter-summary', header, '');
-  cardAddBtn = createElement('button', 'markedit-frontmatter-add-btn', header, '+ Add Properties');
-  cardAddBtn.type = 'button';
-
-  cardBodyEl = createElement('div', 'markedit-frontmatter-body', card);
-  cardBodyEl.hidden = true;
-
-  const grid = createElement('div', 'markedit-frontmatter-grid', cardBodyEl);
-
-  const makeField = (labelText: string, inputEl: HTMLInputElement | HTMLSelectElement) => {
-    const wrap = createElement('label', 'markedit-frontmatter-field', grid);
-    createElement('span', 'markedit-frontmatter-label', wrap, labelText);
-    wrap.appendChild(inputEl);
+    closed = true;
+    document.removeEventListener('keydown', onKeyDown, true);
+    backdrop.remove();
+    options.onClose();
   };
 
-  titleInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input');
+  const titleRow = createElement('div', 'markedit-chrome-modal-header markedit-frontmatter-modal-header', dialog);
+  const titleEl = createElement('div', 'markedit-chrome-modal-title', titleRow, 'Document Properties (YAML)');
+  setupModalTitleBar(titleRow, titleEl, close);
+
+  const bodyEl = createElement('div', 'markedit-frontmatter-modal-body', dialog);
+  const grid = createElement('div', 'markedit-frontmatter-grid', bodyEl);
+
+  const makeField = (labelText: string, inputEl: HTMLElement, parent: HTMLElement = grid) => {
+    const wrap = createElement('label', 'markedit-frontmatter-field', parent);
+    createElement('span', 'markedit-frontmatter-label', wrap, labelText);
+    wrap.appendChild(inputEl);
+    return wrap;
+  };
+
+  const titleInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input');
   titleInput.type = 'text';
   titleInput.placeholder = 'Document title';
   makeField('Title', titleInput);
 
-  authorInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input');
+  const authorInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input');
   authorInput.type = 'text';
   authorInput.placeholder = 'Author name';
   makeField('Author', authorInput);
 
-  dateInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input');
+  const dateWrap = createElement('div', 'markedit-frontmatter-date-row');
+  const dateInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input', dateWrap);
   dateInput.type = 'text';
   dateInput.placeholder = 'YYYY-MM-DD';
-  makeField('Date', dateInput);
+  const todayBtn = createButton('Today', () => {
+    dateInput.value = new Date().toISOString().slice(0, 10);
+    dateInput.focus();
+  }, 'markedit-chrome-button markedit-frontmatter-today-btn');
+  dateWrap.appendChild(todayBtn);
+  makeField('Date', dateWrap);
 
-  tagsInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input');
+  const tagsInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input');
   tagsInput.type = 'text';
   tagsInput.placeholder = 'notes, spec, release';
   makeField('Tags', tagsInput);
 
-  syntaxSelect = createElement('select', 'markedit-chrome-input markedit-frontmatter-input');
+  const syntaxSelect = createElement('select', 'markedit-chrome-input markedit-frontmatter-input');
   for (const [val, label] of [
     ['', 'Default (App Setting)'],
     ['extended', 'Extended'],
@@ -405,90 +327,99 @@ export function initFrontmatterCard(container?: HTMLElement | null): HTMLElement
   }
   makeField('Syntax', syntaxSelect);
 
-  extraNoteEl = createElement('div', 'markedit-frontmatter-extra-note', cardBodyEl, '');
-  extraNoteEl.hidden = true;
+  const extraTextarea = createElement('textarea', 'markedit-chrome-input markedit-frontmatter-input markedit-frontmatter-extra-textarea');
+  extraTextarea.rows = 4;
+  extraTextarea.placeholder = 'key: value\n# Additional YAML lines preserved at top';
+  extraTextarea.spellcheck = false;
+  makeField('Custom YAML', extraTextarea, bodyEl);
 
-  const commitFromFields = () => {
-    if (syncingDom) {
+  const editor = tryGetEditor();
+  const parsed = editor !== null
+    ? parseFrontmatterBlock(editor.state.doc.toString())
+    : {
+      hasFrontmatter: false,
+      from: 0,
+      to: 0,
+      properties: { title: '', author: '', date: '', tags: [], syntax: '', extraLines: [] },
+    };
+
+  titleInput.value = parsed.properties.title;
+  authorInput.value = parsed.properties.author;
+  dateInput.value = parsed.properties.date;
+  tagsInput.value = parsed.properties.tags.join(', ');
+  syntaxSelect.value = parsed.properties.syntax;
+  extraTextarea.value = parsed.properties.extraLines.join('\n');
+
+  const applyChanges = () => {
+    const activeEditor = tryGetEditor();
+    if (activeEditor === null) {
+      close();
       return;
     }
-    const editor = tryGetEditor();
-    if (editor === null) {
-      return;
-    }
-    const tags = (tagsInput?.value ?? '')
+    const tags = tagsInput.value
       .split(',')
       .map(t => t.trim())
       .filter(t => t.length > 0);
-    applyFrontmatterProperties(editor, {
-      title: titleInput?.value ?? '',
-      author: authorInput?.value ?? '',
-      date: dateInput?.value ?? '',
+    const rawExtra = extraTextarea.value.replace(/\r\n/g, '\n');
+    const extraLines = rawExtra.length === 0 ? [] : rawExtra.split('\n');
+    applyFrontmatterProperties(activeEditor, {
+      title: titleInput.value,
+      author: authorInput.value,
+      date: dateInput.value,
       tags,
-      syntax: syntaxSelect?.value ?? '',
-      extraLines: latestExtraLines,
+      syntax: syntaxSelect.value,
+      extraLines,
     });
-    updateFrontmatterCard();
+    window.dispatchEvent(new CustomEvent('markedit-frontmatter-changed'));
+    close();
+    activeEditor.focus();
   };
 
-  for (const el of [titleInput, authorInput, dateInput, tagsInput]) {
-    el.addEventListener('change', commitFromFields);
+  const footer = createElement('div', 'markedit-frontmatter-modal-footer', dialog);
+  const footerLeft = createElement('div', 'markedit-frontmatter-modal-footer-left', footer);
+  if (parsed.hasFrontmatter) {
+    const removeBtn = createButton('Remove YAML', () => {
+      const activeEditor = tryGetEditor();
+      if (activeEditor !== null) {
+        removeFrontmatterBlock(activeEditor);
+        window.dispatchEvent(new CustomEvent('markedit-frontmatter-changed'));
+      }
+      close();
+      activeEditor?.focus();
+    }, 'markedit-chrome-button markedit-frontmatter-remove-btn');
+    footerLeft.appendChild(removeBtn);
   }
-  syntaxSelect.addEventListener('change', commitFromFields);
 
-  cardToggleBtn.addEventListener('click', () => {
-    const editor = tryGetEditor();
-    if (editor !== null && !parseFrontmatterBlock(editor.state.doc.toString()).hasFrontmatter) {
-      collapsedState = false;
-      writeCollapsedPreference(false);
-      applyFrontmatterProperties(editor, {
-        title: '',
-        author: '',
-        date: new Date().toISOString().slice(0, 10),
-        tags: [],
-        syntax: '',
-        extraLines: [],
-      });
-    } else {
-      collapsedState = !collapsedState;
-      writeCollapsedPreference(collapsedState);
+  const footerRight = createElement('div', 'markedit-frontmatter-modal-footer-right', footer);
+  const cancelBtn = createButton('Cancel', close, 'markedit-chrome-button');
+  const applyBtn = createButton('Apply', applyChanges, 'markedit-chrome-button markedit-chrome-action-button');
+  footerRight.append(cancelBtn, applyBtn);
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      applyChanges();
     }
-    updateFrontmatterCard();
+  };
+  document.addEventListener('keydown', onKeyDown, true);
+
+  backdrop.addEventListener('mousedown', event => {
+    if (event.target === backdrop) {
+      close();
+    }
   });
 
-  cardAddBtn.addEventListener('click', () => {
-    const editor = tryGetEditor();
-    if (editor === null) {
-      return;
-    }
-    collapsedState = false;
-    writeCollapsedPreference(false);
-    applyFrontmatterProperties(editor, {
-      title: '',
-      author: '',
-      date: new Date().toISOString().slice(0, 10),
-      tags: [],
-      syntax: '',
-      extraLines: [],
-    });
-    updateFrontmatterCard();
-    titleInput?.focus();
-  });
-
-  if (mainArea !== null && mainArea.parentElement === host) {
-    host.insertBefore(card, mainArea);
-  } else {
-    host.appendChild(card);
-  }
-  cardRoot = card;
-
-  if (!cardListenersAttached) {
-    cardListenersAttached = true;
-    window.addEventListener('markedit-selection-change', scheduleFrontmatterRefresh);
-    window.addEventListener('markedit-editor-reset', () => updateFrontmatterCard());
-    onDocumentPathChange(() => updateFrontmatterCard());
-  }
-
-  updateFrontmatterCard();
-  return card;
+  return {
+    element: backdrop,
+    focus() {
+      titleInput.focus();
+      titleInput.select();
+    },
+    close,
+  };
 }

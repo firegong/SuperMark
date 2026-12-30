@@ -28,12 +28,6 @@ const FALLBACK_TEMPLATES: DocumentTemplate[] = [
     source: 'Built-in',
     content: '---\ntitle: {{title}}\ndate: {{date}}\ntags: [spec, design]\n---\n\n# {{title}}\n\n> [!NOTE]\n> Summary of goals and scope.\n\n## 1. Context\n\n{{cursor}}\n\n## 2. Architecture\n\n```mermaid\nflowchart LR\n  Client --> Service\n```\n',
   },
-  {
-    id: 'builtin:daily-note',
-    name: 'Daily Note',
-    source: 'Built-in',
-    content: '---\ntitle: {{date}} Daily Note\ndate: {{date}}\ntags: [daily]\n---\n\n# {{date}}\n\n## Top Priorities\n\n- [ ] {{cursor}}\n\n## Notes\n\n',
-  },
 ];
 
 function pad2(n: number): string {

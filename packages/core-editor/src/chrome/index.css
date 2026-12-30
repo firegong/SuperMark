@@ -4668,95 +4668,51 @@ li.markedit-preview-task-item > p {
 }
 
 /* -------------------------------------------------------------------------- */
-/* YAML Frontmatter Properties Card & Word Goal (M8.5)                        */
+/* YAML Frontmatter Properties Modal & Word Goal (M8.5)                       */
 /* -------------------------------------------------------------------------- */
 
-.markedit-frontmatter-card {
-  flex: 0 0 auto;
-  box-sizing: border-box;
-  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.2));
-  background: var(--chrome-surface, rgba(128, 128, 128, 0.04));
-  font-size: 12px;
+.markedit-frontmatter-modal {
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 10px;
 }
 
-.markedit-frontmatter-card[hidden] {
-  display: none;
-}
-
-.markedit-frontmatter-header {
+.markedit-frontmatter-modal-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 29px;
-  min-height: 29px;
-  padding: 0 12px;
-  box-sizing: border-box;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.22));
+  flex-shrink: 0;
 }
 
-.markedit-frontmatter-toggle {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--chrome-text, inherit);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 2px 4px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.markedit-frontmatter-toggle:hover {
-  background: var(--chrome-hover, rgba(128, 128, 128, 0.12));
-}
-
-.markedit-frontmatter-summary {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--chrome-text-secondary, #777777);
-  font-size: 11.5px;
-}
-
-.markedit-frontmatter-add-btn {
-  appearance: none;
-  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.3));
-  background: transparent;
-  color: var(--chrome-text, inherit);
-  font-family: inherit;
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.markedit-frontmatter-add-btn:hover {
-  border-color: var(--chrome-accent, #005fb8);
-  color: var(--chrome-accent, #005fb8);
-}
-
-.markedit-frontmatter-add-btn[hidden],
-.markedit-frontmatter-body[hidden],
-.markedit-frontmatter-extra-note[hidden] {
-  display: none;
-}
-
-.markedit-frontmatter-body {
-  padding: 6px 12px 10px;
+.markedit-frontmatter-modal-body {
+  padding: 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .markedit-frontmatter-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 8px 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+@media (max-width: 520px) {
+  .markedit-frontmatter-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .markedit-frontmatter-field {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .markedit-frontmatter-label {
@@ -4768,14 +4724,63 @@ li.markedit-preview-task-item > p {
 .markedit-frontmatter-input {
   width: 100%;
   box-sizing: border-box;
-  font-size: 12px;
-  padding: 4px 8px;
+  font-size: 12.5px;
+  padding: 5px 8px;
 }
 
-.markedit-frontmatter-extra-note {
-  margin-top: 6px;
+.markedit-frontmatter-date-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.markedit-frontmatter-date-row .markedit-frontmatter-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.markedit-frontmatter-today-btn {
+  flex-shrink: 0;
+  padding: 5px 8px;
   font-size: 11px;
-  color: var(--chrome-text-secondary, #777777);
+}
+
+.markedit-frontmatter-extra-textarea {
+  font-family: "D2Coding", "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  min-height: 76px;
+  resize: vertical;
+}
+
+.markedit-frontmatter-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.22));
+  flex-shrink: 0;
+}
+
+.markedit-frontmatter-modal-footer-left,
+.markedit-frontmatter-modal-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.markedit-frontmatter-remove-btn {
+  color: #cf222e;
+  border-color: rgba(207, 34, 46, 0.35);
+}
+
+.markedit-frontmatter-remove-btn:hover {
+  background: rgba(207, 34, 46, 0.1);
+}
+
+.markedit-properties-btn[hidden] {
+  display: none;
 }
 
 .markedit-status-bar-button.is-goal-reached {
@@ -5308,72 +5313,6 @@ li.markedit-preview-task-item > p {
   color: var(--chrome-text);
   font-size: 12px;
   pointer-events: none;
-}
-
-.markedit-daily-dialog {
-  width: min(380px, 92vw);
-}
-
-.markedit-daily-quickbar,
-.markedit-daily-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 16px;
-}
-
-.markedit-daily-month-title {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.markedit-daily-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
-  padding: 8px 16px 16px;
-}
-
-.markedit-daily-weekday {
-  text-align: center;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--chrome-text-secondary);
-  padding: 4px 0;
-}
-
-.markedit-daily-day {
-  position: relative;
-  padding: 6px 0;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--chrome-text);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.markedit-daily-day:hover {
-  background: var(--chrome-hover);
-  border-color: var(--chrome-border);
-}
-
-.markedit-daily-day.is-today {
-  border-color: var(--chrome-accent);
-  font-weight: 700;
-}
-
-.markedit-daily-day.has-note::after {
-  content: '';
-  position: absolute;
-  bottom: 2px;
-  left: 50%;
-  width: 4px;
-  height: 4px;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: var(--chrome-accent);
 }
 
 .markedit-links-toolbar {
@@ -6656,6 +6595,31 @@ body.markedit-viewing-pdf > .markedit-markdown-preview-pane {
   display: block;
   width: 100%;
   height: auto;
+}
+
+.markedit-pdf-viewer-page-card {
+  position: relative;
+}
+
+.markedit-pdf-viewer-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.markedit-pdf-viewer-text-layer span {
+  position: absolute;
+  white-space: pre;
+  color: transparent;
+  transform-origin: 0 0;
+  cursor: text;
+}
+
+.markedit-pdf-viewer-text-layer span::selection {
+  background: rgba(0, 122, 255, 0.35);
 }
 
 .markedit-pdf-viewer-page-placeholder {

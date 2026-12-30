@@ -5,7 +5,6 @@ import { resetEditor } from '../src/core';
 import { initChromeUI } from '../src/chrome';
 import { createLivePreviewExtension } from '../src/chrome/liveEditorPreview';
 import { createGraphModal } from '../src/chrome/graphModal';
-import { createDailyCalendarModal, formatIsoDate, openDailyNote, shiftIsoDate } from '../src/chrome/dailyNotes';
 import { createDiagnosticsModal } from '../src/chrome/diagnosticsModal';
 import { buildNestedTagTree, renderLinks } from '../src/chrome/linksPanel';
 import { closeReferencePane, isReferencePaneOpen, openReferencePane } from '../src/chrome/referencePane';
@@ -132,31 +131,6 @@ describe('Phase 10 Features', () => {
     expect(modal.element.querySelector('.markedit-graph-stats')?.textContent).toBe('2 notes · 1 links');
     modal.close();
     expect(onClose).toHaveBeenCalled();
-  });
-
-  test('M10.3 Daily Notes opens today note and calendar highlights existing dates', async () => {
-    expect(shiftIsoDate('2026-12-19', -1)).toBe('2026-12-18');
-    expect(shiftIsoDate('2026-12-19', 1)).toBe('2026-12-20');
-
-    (window as { __markeditCurrentFolderPath?: string | null }).__markeditCurrentFolderPath = '/ws';
-    const today = formatIsoDate(new Date());
-    const invoke = jest.fn(async (cmd: string, _args?: Record<string, unknown>) => {
-      if (cmd === 'ensure_daily_note') return { path: `/ws/daily/${today}.md`, created: true };
-      if (cmd === 'list_daily_note_dates') return [today];
-      return undefined;
-    });
-    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = { invoke };
-
-    await openDailyNote(today);
-    expect(invoke).toHaveBeenCalledWith('ensure_daily_note', { workspaceFolder: '/ws', dateStr: today });
-    expect(invoke).toHaveBeenCalledWith('open_document', { path: `/ws/daily/${today}.md` });
-
-    const cal = createDailyCalendarModal(jest.fn());
-    document.body.appendChild(cal.element);
-    await tick();
-    expect(cal.element.querySelector('.markedit-daily-dialog.markedit-chrome-panel')).not.toBeNull();
-    expect(cal.element.querySelector('.markedit-daily-day.is-today.has-note')).not.toBeNull();
-    cal.close();
   });
 
   test('M10.4 Citation completion and SuperMarkdown bibliography resolution', async () => {

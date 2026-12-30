@@ -8,7 +8,6 @@ import { FolderNode, getCurrentFolderPath, getCurrentFolderTree, isSidebarVisibl
 import { closeTab, createNewTab, getActiveTab, reopenLastClosedTab, stepAdjacentTab, togglePinTab } from './documentTabs';
 import { getSupermarkCaptionGuidelines, isPreviewSyncScroll, setSupermarkCaptionGuidelines } from './markdownPreview';
 import { executeGitCommand } from './gitPanel';
-import { stepDailyNote } from './dailyNotes';
 import { closeReferencePane } from './referencePane';
 import { createElement } from './utils';
 
@@ -432,35 +431,6 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       run: () => ui()?.openGraphModal('local'),
     },
     {
-      id: 'openDailyNote',
-      category: 'PKM',
-      label: "Open Today's Daily Note",
-      keybindingActionId: 'openDailyNote',
-      keywords: ['daily', 'journal', 'today'],
-      run: () => ui()?.openDailyNote(),
-    },
-    {
-      id: 'openDailyCalendar',
-      category: 'PKM',
-      label: 'Open Daily Notes Calendar',
-      keywords: ['daily', 'calendar', 'journal'],
-      run: () => ui()?.openDailyCalendarModal(),
-    },
-    {
-      id: 'prevDailyNote',
-      category: 'PKM',
-      label: 'Open Previous Daily Note',
-      keywords: ['daily', 'yesterday', 'journal'],
-      run: () => stepDailyNote(-1),
-    },
-    {
-      id: 'nextDailyNote',
-      category: 'PKM',
-      label: 'Open Next Daily Note',
-      keywords: ['daily', 'tomorrow', 'journal'],
-      run: () => stepDailyNote(1),
-    },
-    {
       id: 'checkWorkspaceLinks',
       category: 'PKM',
       label: 'Check Broken Links & Orphan Assets',
@@ -770,6 +740,13 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       run: () => {
         void ui()?.jumpToNextReadPosition?.();
       },
+    },
+    {
+      id: 'openDocumentProperties',
+      category: 'Document',
+      label: 'Document Properties (YAML)…',
+      keywords: ['yaml', 'frontmatter', 'properties', 'metadata', '속성', '메타데이터'],
+      run: () => ui()?.openDocumentProperties(),
     },
     {
       id: 'openCompileModal',

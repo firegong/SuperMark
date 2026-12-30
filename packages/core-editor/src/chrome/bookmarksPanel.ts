@@ -2,6 +2,7 @@ import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
 import {
   PRESET_BOOKMARK_TAGS,
   addOrUpdateBookmark,
+  areSameBookmarkPaths,
   deleteBookmarkById,
   ensureBookmarksLoaded,
   extractAnchorTextForLine,
@@ -205,12 +206,13 @@ export async function jumpToBookmark(entry: BookmarkEntry): Promise<void> {
   const activeDoc = getDocumentPath();
   const invoke = tauriInvoke();
 
-  if (activeDoc !== fullPath && invoke !== undefined) {
+  if (!areSameBookmarkPaths(activeDoc, fullPath) && invoke !== undefined) {
     try {
       await invoke('open_document', { path: fullPath });
       await new Promise(resolve => setTimeout(resolve, 220));
     } catch (error) {
       console.error('[MarkEdit] Failed to open bookmarked document:', error);
+      showBookmarkToast(`파일을 찾을 수 없습니다: ${baseName(entry.path)}`);
       return;
     }
   }
@@ -421,7 +423,10 @@ export function renderBookmarksPanel(container: HTMLElement): void {
     const storedActiveDoc = activeDoc === null ? null : toStoredBookmarkPath(activeDoc, folderPath);
 
     const scoped = scope === 'doc' && storedActiveDoc !== null
-      ? cachedList.filter(entry => entry.path === storedActiveDoc || entry.path === activeDoc?.replace(/\\/g, '/'))
+      ? cachedList.filter(entry =>
+        entry.path === storedActiveDoc
+        || areSameBookmarkPaths(resolveBookmarkFullPath(entry.path, folderPath), activeDoc),
+      )
       : scope === 'doc'
         ? []
         : cachedList;
@@ -515,9 +520,20 @@ export function renderBookmarksPanel(container: HTMLElement): void {
     }
   };
 
+  let inFlightRefresh: Promise<void> | null = null;
   const refresh = async () => {
-    cachedList = await ensureBookmarksLoaded(hooks.getFolderPath());
-    renderContent();
+    if (inFlightRefresh !== null) {
+      return inFlightRefresh;
+    }
+    inFlightRefresh = (async () => {
+      try {
+        cachedList = await ensureBookmarksLoaded(hooks.getFolderPath());
+        renderContent();
+      } finally {
+        inFlightRefresh = null;
+      }
+    })();
+    return inFlightRefresh;
   };
 
   docScopeBtn.addEventListener('click', () => {

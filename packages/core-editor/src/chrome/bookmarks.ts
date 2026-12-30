@@ -65,6 +65,29 @@ function normalizePosixSlashes(rawPath: string): string {
   return rawPath.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/$/, '');
 }
 
+function stripPrivatePrefix(normalizedPath: string): string {
+  if (normalizedPath.startsWith('/private/var/')) {
+    return normalizedPath.slice('/private'.length);
+  }
+  if (normalizedPath.startsWith('/private/tmp/')) {
+    return normalizedPath.slice('/private'.length);
+  }
+  return normalizedPath;
+}
+
+export function areSameBookmarkPaths(a: string | null, b: string | null): boolean {
+  if (a === null || b === null) {
+    return false;
+  }
+  const trimmedA = a.trim();
+  const trimmedB = b.trim();
+  if (trimmedA === '' || trimmedB === '') {
+    return false;
+  }
+  return stripPrivatePrefix(normalizePosixSlashes(trimmedA))
+    === stripPrivatePrefix(normalizePosixSlashes(trimmedB));
+}
+
 export function getBookmarkTagMeta(tag: string): BookmarkTagPreset {
   const cleaned = tag.trim();
   const preset = presetMap.get(cleaned);
@@ -85,11 +108,11 @@ export function getBookmarkTagMeta(tag: string): BookmarkTagPreset {
 }
 
 export function toStoredBookmarkPath(filePath: string, folderPath: string | null): string {
-  const normalizedFile = filePath.replace(/\\/g, '/');
+  const normalizedFile = stripPrivatePrefix(normalizePosixSlashes(filePath));
   if (folderPath === null || folderPath.trim() === '') {
     return normalizedFile;
   }
-  const normalizedFolder = normalizePosixSlashes(folderPath);
+  const normalizedFolder = stripPrivatePrefix(normalizePosixSlashes(folderPath));
   const prefix = `${normalizedFolder}/`;
   if (normalizedFile.startsWith(prefix)) {
     return normalizedFile.slice(prefix.length);
@@ -340,8 +363,13 @@ export function getBookmarksForDocument(
     return [];
   }
   const storedKey = toStoredBookmarkPath(docPath, folderPath);
-  const normalizedDoc = docPath.replace(/\\/g, '/');
-  return cachedEntries.filter(entry => entry.path === storedKey || entry.path === normalizedDoc);
+  return cachedEntries.filter(entry => {
+    if (entry.path === storedKey) {
+      return true;
+    }
+    const resolvedEntry = resolveBookmarkFullPath(entry.path, folderPath);
+    return areSameBookmarkPaths(resolvedEntry, docPath);
+  });
 }
 
 export async function loadBookmarks(folderPath: string | null): Promise<BookmarkEntry[]> {

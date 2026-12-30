@@ -4,9 +4,10 @@ import { describe, expect, test, beforeEach, afterEach } from '@jest/globals';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import {
-  applyFrontmatterProperties,
-  initFrontmatterCard,
+  createFrontmatterModal,
+  hasActiveDocumentFrontmatter,
   parseFrontmatterBlock,
+  removeFrontmatterBlock,
   serializeFrontmatterBlock,
 } from '../src/chrome/frontmatterCard';
 import {
@@ -81,23 +82,50 @@ describe('Frontmatter Properties Card & Reading Goals (M8.5)', () => {
     expect(serialized).toContain('# Custom comment');
   });
 
-  test('inserts frontmatter at document top and updates existing YAML atomically', () => {
+  test('inserts, edits via modal, and removes YAML frontmatter cleanly', () => {
     const view = createEditorHost('# Heading\n\nParagraph');
-    applyFrontmatterProperties(view, {
-      title: 'Draft One',
-      author: 'Alice',
-      date: '2026-12-15',
-      tags: ['alpha', 'beta'],
-      syntax: 'super',
-      extraLines: [],
-    });
+    expect(hasActiveDocumentFrontmatter()).toBe(false);
 
-    expect(view.state.doc.toString()).toContain('title: Draft One');
-    expect(view.state.doc.toString()).toContain('# Heading');
+    let closed = false;
+    const modal = createFrontmatterModal({ onClose: () => { closed = true; } });
+    document.body.appendChild(modal.element);
 
-    const card = initFrontmatterCard(document.body);
-    expect(card.hidden).toBe(false);
-    expect(card.querySelector('.markedit-frontmatter-summary')?.textContent).toContain('Draft One');
+    const inputs = modal.element.querySelectorAll<HTMLInputElement>('input');
+    inputs[0].value = 'Draft One';
+    inputs[1].value = 'Alice';
+    inputs[2].value = '2026-12-15';
+    inputs[3].value = 'alpha, beta';
+    const select = modal.element.querySelector<HTMLSelectElement>('select');
+    if (select !== null) select.value = 'super';
+    const extra = modal.element.querySelector<HTMLTextAreaElement>('textarea');
+    if (extra !== null) extra.value = 'custom_key: true';
+
+    const applyBtn = modal.element.querySelector<HTMLButtonElement>('.markedit-chrome-action-button');
+    applyBtn?.click();
+
+    expect(closed).toBe(true);
+    expect(hasActiveDocumentFrontmatter()).toBe(true);
+    const updated = view.state.doc.toString();
+    expect(updated).toContain('title: Draft One');
+    expect(updated).toContain('author: Alice');
+    expect(updated).toContain('tags: [alpha, beta]');
+    expect(updated).toContain('custom_key: true');
+    expect(updated).toContain('# Heading');
+
+    // Re-open modal: Remove YAML button is shown and strips frontmatter cleanly.
+    const modal2 = createFrontmatterModal({ onClose: () => {} });
+    document.body.appendChild(modal2.element);
+    const removeBtn = modal2.element.querySelector<HTMLButtonElement>('.markedit-frontmatter-remove-btn');
+    expect(removeBtn).not.toBeNull();
+    removeBtn?.click();
+    expect(hasActiveDocumentFrontmatter()).toBe(false);
+    expect(view.state.doc.toString()).toBe('# Heading\n\nParagraph');
+
+    expect(removeFrontmatterBlock(view)).toBe(false);
+
+    // Ensure entrypoint no longer mounts the removed top Properties bar.
+    const entrySrc = fs.readFileSync(path.resolve(__dirname, '../index.ts'), 'utf8');
+    expect(entrySrc).not.toContain('initFrontmatterCard');
 
     view.destroy();
   });

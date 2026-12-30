@@ -369,10 +369,6 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("file.daily_note", "Open Today's Daily Note")
-                .build(app)?,
-        )
-        .item(
             &MenuItemBuilder::with_id("file.open", "Open...")
                 .accelerator("CmdOrCtrl+O")
                 .build(app)?,
@@ -968,7 +964,6 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         // The preview pane scrolls inside the window, so native print would capture only the
         // visible part. The frontend lays the whole document out before exporting.
         "file.new_from_template" => Some("window.chromeUI?.openTemplatesModal?.();".to_string()),
-        "file.daily_note" => Some("window.chromeUI?.openDailyNote?.();".to_string()),
         "file.compileBook" => Some("window.chromeUI?.openCompileModal?.();".to_string()),
         "file.exportPdf" => Some("window.chromeUI?.exportPdf?.();".to_string()),
         "file.exportPng" => Some("window.chromeUI?.exportPng?.();".to_string()),
