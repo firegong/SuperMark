@@ -189,10 +189,13 @@ export async function exportDocumentWithPandoc(format: PandocExportFormat): Prom
   }
 
   try {
-    const status = (await inv('pandoc_status')) as PandocStatusResponse;
-    if (!status.available) {
-      showAlert('Pandoc Not Installed', status.error ?? 'Install Pandoc from https://pandoc.org.');
-      return;
+    if (format !== 'hwpx') {
+      const status = (await inv('pandoc_status')) as PandocStatusResponse;
+      if (!status.available) {
+        const fallbackMsg = 'Install Pandoc (https://pandoc.org) or configure its path in Settings → General → External Applications.';
+        showAlert('Pandoc Not Installed', status.error ?? fallbackMsg);
+        return;
+      }
     }
 
     const docPath = getDocumentPath();
@@ -222,8 +225,14 @@ export async function exportDocumentWithPandoc(format: PandocExportFormat): Prom
       assets,
     });
 
-    showAlert('Pandoc Export Complete', `Exported ${title} to:\n${outputPath}`);
+    showAlert(
+      format === 'hwpx' ? 'HWPX Export Complete' : 'Pandoc Export Complete',
+      `Exported ${title} to:\n${outputPath}`,
+    );
   } catch (error) {
-    showAlert('Pandoc Export Failed', error instanceof Error ? error.message : String(error));
+    showAlert(
+      format === 'hwpx' ? 'HWPX Export Failed' : 'Pandoc Export Failed',
+      error instanceof Error ? error.message : String(error),
+    );
   }
 }

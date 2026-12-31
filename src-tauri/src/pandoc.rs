@@ -57,6 +57,19 @@ pub struct PandocExportResult {
 }
 
 pub fn find_pandoc_executable() -> Option<PathBuf> {
+    find_pandoc_executable_with_configured("")
+}
+
+pub fn find_pandoc_executable_with_configured(configured: &str) -> Option<PathBuf> {
+    let trimmed = configured.trim();
+    if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("pandoc") {
+        let words = diagrams::split_command(trimmed);
+        if let Some(first) = words.first() {
+            return diagrams::find_executable(first);
+        }
+        return None;
+    }
+
     if let Some(found) = diagrams::find_executable("pandoc") {
         return Some(found);
     }
@@ -65,6 +78,7 @@ pub fn find_pandoc_executable() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         candidates.push(PathBuf::from("/opt/homebrew/bin/pandoc"));
         candidates.push(PathBuf::from("/usr/local/bin/pandoc"));
+        candidates.push(PathBuf::from("/opt/local/bin/pandoc"));
     } else if cfg!(windows) {
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             candidates.push(PathBuf::from(local).join("Pandoc").join("pandoc.exe"));
@@ -89,15 +103,29 @@ pub fn find_pandoc_executable() -> Option<PathBuf> {
 }
 
 pub fn pandoc_status() -> PandocStatus {
-    let Some(exe) = find_pandoc_executable() else {
+    pandoc_status_with_command("")
+}
+
+pub fn pandoc_status_with_command(configured_command: &str) -> PandocStatus {
+    let trimmed = configured_command.trim();
+    let Some(exe) = find_pandoc_executable_with_configured(trimmed) else {
+        let missing_msg = if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("pandoc") {
+            format!(
+                "Configured Pandoc executable was not found: {trimmed}. Update or select the Pandoc path in Settings → General → External Applications."
+            )
+        } else {
+            "Pandoc was not found on PATH or standard install folders. Install Pandoc (https://pandoc.org) or set its path in Settings → General → External Applications."
+                .to_string()
+        };
         return PandocStatus {
             available: false,
-            command: "pandoc".to_string(),
+            command: if trimmed.is_empty() {
+                "pandoc".to_string()
+            } else {
+                trimmed.to_string()
+            },
             version: None,
-            error: Some(
-                "Pandoc was not found on PATH or standard install folders. Install Pandoc from https://pandoc.org."
-                    .to_string(),
-            ),
+            error: Some(missing_msg),
         };
     };
 
@@ -195,8 +223,38 @@ pub fn run_pandoc_export(
     format: &str,
     assets: &[PandocAsset],
 ) -> Result<PandocExportResult, String> {
-    let exe = find_pandoc_executable().ok_or_else(|| {
-        "Pandoc was not found. Please install Pandoc (https://pandoc.org) and try again.".to_string()
+    run_pandoc_export_with_configured(
+        "",
+        source_path,
+        staged_markdown,
+        output_path,
+        format,
+        assets,
+    )
+}
+
+pub fn run_pandoc_export_with_configured(
+    configured_command: &str,
+    source_path: Option<&str>,
+    staged_markdown: &str,
+    output_path: &str,
+    format: &str,
+    assets: &[PandocAsset],
+) -> Result<PandocExportResult, String> {
+    if format.eq_ignore_ascii_case("hwpx") {
+        return crate::hwpx::export_markdown_to_hwpx(source_path, staged_markdown, output_path, assets);
+    }
+
+    let exe = find_pandoc_executable_with_configured(configured_command).ok_or_else(|| {
+        if configured_command.trim().is_empty() {
+            "Pandoc was not found. Install Pandoc (https://pandoc.org) or configure its executable path in Settings → General → External Applications."
+                .to_string()
+        } else {
+            format!(
+                "Configured Pandoc executable was not found: {}. Update it in Settings → General → External Applications.",
+                configured_command.trim()
+            )
+        }
     })?;
     run_pandoc_export_with_binary(
         &exe,
@@ -376,5 +434,32 @@ mod tests {
         assert_eq!(result.format, "docx");
         let written = fs::read_to_string(&out_file).expect("read out");
         assert!(written.contains("__supermark_assets__/diagram-1.png"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn configured_pandoc_path_is_preferred_and_missing_custom_path_is_reported() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fake_pandoc = tmp.path().join("pandoc-custom");
+        fs::write(&fake_pandoc, "#!/bin/sh\necho 'pandoc 3.9.9'\n").expect("write fake pandoc");
+        fs::set_permissions(&fake_pandoc, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+        let custom_str = fake_pandoc.to_string_lossy().into_owned();
+        let found = find_pandoc_executable_with_configured(&custom_str).expect("resolve custom pandoc");
+        assert_eq!(found, fake_pandoc);
+
+        let status = pandoc_status_with_command(&custom_str);
+        assert!(status.available);
+        assert_eq!(status.command, custom_str);
+        assert_eq!(status.version.as_deref(), Some("pandoc 3.9.9"));
+
+        let missing = pandoc_status_with_command("/nonexistent/supermark-test-pandoc-missing");
+        assert!(!missing.available);
+        assert!(missing
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("Configured Pandoc executable was not found")));
     }
 }

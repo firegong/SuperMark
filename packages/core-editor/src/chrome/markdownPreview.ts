@@ -41,6 +41,7 @@ import { registerBuiltinPreviewSearch } from '../modules/search/previewSearch';
 import {
   createPdfExportModal,
   type PaginatedExportFormat,
+  type PdfExportDecorations,
   type PdfExportModalController,
   type PdfOrientation,
   type PdfPaperSize,
@@ -807,6 +808,28 @@ onDocumentPathChange(() => {
 
 let lastUpdateWasForced = true;
 let diagramHydrateTimer: ReturnType<typeof setTimeout> | null = null;
+let previewIdleHandle: number | null = null;
+
+function cancelPendingPreviewSchedule(): void {
+  if (previewState.updateTimeout !== null) {
+    clearTimeout(previewState.updateTimeout);
+    previewState.updateTimeout = null;
+  }
+  if (previewIdleHandle !== null && typeof window.cancelIdleCallback === 'function') {
+    window.cancelIdleCallback(previewIdleHandle);
+    previewIdleHandle = null;
+  }
+}
+
+function previewDebounceDelayMs(textLength: number): number {
+  if (textLength >= 150_000) {
+    return 200;
+  }
+  if (textLength >= 40_000) {
+    return 110;
+  }
+  return 50;
+}
 
 function updateContent(force = false): void {
   const body = previewState.body;
@@ -827,21 +850,26 @@ function updateContent(force = false): void {
     renderPreviewContent(body, text, engine, previewHost);
   };
 
-  if (force) {
-    if (previewState.updateTimeout !== null) {
-      clearTimeout(previewState.updateTimeout);
-      previewState.updateTimeout = null;
-    }
+  cancelPendingPreviewSchedule();
 
+  if (force) {
     render(true);
     return;
   }
 
-  if (previewState.updateTimeout !== null) {
-    clearTimeout(previewState.updateTimeout);
-  }
-
-  previewState.updateTimeout = setTimeout(() => render(false), 50);
+  const textLength = getEditorText().length;
+  const delayMs = previewDebounceDelayMs(textLength);
+  previewState.updateTimeout = setTimeout(() => {
+    previewState.updateTimeout = null;
+    if (textLength >= 40_000 && typeof window.requestIdleCallback === 'function') {
+      previewIdleHandle = window.requestIdleCallback(() => {
+        previewIdleHandle = null;
+        render(false);
+      }, { timeout: 140 });
+      return;
+    }
+    render(false);
+  }, delayMs);
 }
 
 /** What the format previews (modules/markdown-renderer/formats/, preview/) call back into. */
@@ -1996,7 +2024,14 @@ async function hydrateExecutableChunks(root: ParentNode): Promise<void> {
 
 async function hydrateAndRealign(body: HTMLElement): Promise<void> {
   await Promise.all([
-    hydrateDiagrams(body),
+    hydrateDiagrams(body, {
+      viewportRoot: previewState.pane,
+      rootMargin: '600px 0px',
+      onHydrated: () => {
+        realignAfterRender();
+        syncSlideDeck(body);
+      },
+    }),
     hydrateExecutableChunks(body),
   ]);
   realignAfterRender();
@@ -2033,6 +2068,13 @@ export function setSlidePreviewActive(enabled: boolean): void {
       setMarkdownPreviewMode('preview');
     } else {
       syncSlideDeck(previewState.body);
+    }
+    if (previewState.body !== null) {
+      const body = previewState.body;
+      void (async () => {
+        await hydrateDiagrams(body);
+        syncSlideDeck(body);
+      })();
     }
     slideDeckController?.element.focus();
   } else {
@@ -2664,9 +2706,13 @@ export function togglePreviewSyncScroll(): void {
 /** View → Copy Preview HTML: the rendered HTML of the document, in any view mode. */
 export async function copyPreviewHtml(): Promise<void> {
   const framed = previewState.body !== null && previewFrame(previewState.body) !== null;
-  const html = hasPreviewPane(previewState.mode) && previewState.body !== null && !framed
-    ? previewState.body.innerHTML
-    : await renderMarkdownAsync(getEditorText());
+  let html: string;
+  if (hasPreviewPane(previewState.mode) && previewState.body !== null && !framed) {
+    await hydrateDiagrams(previewState.body);
+    html = previewState.body.innerHTML;
+  } else {
+    html = await renderMarkdownAsync(getEditorText());
+  }
   try {
     await navigator.clipboard.writeText(html);
   } catch (error) {
@@ -2853,6 +2899,55 @@ export async function exportMarkdownPdf(initialFormat: PaginatedExportFormat = '
     await invoke('prepare_pdf_export', { paperSize, orientation }) as PdfPrepareResult
   ));
 
+  const hasWindowsDecorations = (decorations: PdfExportDecorations): boolean => {
+    const slotHas = (s: { text: string; imageDataUrl: string | null }) =>
+      s.text.trim().length > 0 || (s.imageDataUrl !== null && s.imageDataUrl.trim().length > 0);
+    const bandHas = (b: { left: { text: string; imageDataUrl: string | null }; center: { text: string; imageDataUrl: string | null }; right: { text: string; imageDataUrl: string | null } }) =>
+      slotHas(b.left) || slotHas(b.center) || slotHas(b.right);
+    return bandHas(decorations.headerSlots)
+      || bandHas(decorations.footerSlots)
+      || decorations.watermarkText.trim().length > 0;
+  };
+
+  const printWithDecorations = async (
+    decorations: PdfExportDecorations,
+    runPrint: () => Promise<void>,
+  ): Promise<void> => {
+    if (document.documentElement.dataset.platform !== 'windows' || !hasWindowsDecorations(decorations)) {
+      await runPrint();
+      return;
+    }
+    const injection = await invoke('build_pdf_decoration_injection_cmd', { decorations }) as {
+      styleCss: string;
+      watermarkHtml: string;
+    } | undefined;
+    await withExportLayout({ outputFormat: 'pdf' }, async root => {
+      let styleEl: HTMLStyleElement | null = null;
+      let wmEl: HTMLElement | null = null;
+      if (injection !== undefined) {
+        if (injection.styleCss.length > 0) {
+          styleEl = document.createElement('style');
+          styleEl.id = 'sm-pdf-deco-style';
+          styleEl.textContent = injection.styleCss;
+          document.head.appendChild(styleEl);
+        }
+        if (injection.watermarkHtml.length > 0 && decorations.watermarkText.trim().length > 0) {
+          wmEl = document.createElement('div');
+          wmEl.className = 'sm-pdf-watermark';
+          wmEl.setAttribute('aria-hidden', 'true');
+          wmEl.textContent = decorations.watermarkText.trim();
+          root.insertBefore(wmEl, root.firstChild);
+        }
+      }
+      try {
+        await runPrint();
+      } finally {
+        styleEl?.remove();
+        wmEl?.remove();
+      }
+    });
+  };
+
   try {
     const initialPrepare = await capturePaginatedPdf('a4', 'portrait');
     const modal = createPdfExportModal({
@@ -2861,6 +2956,7 @@ export async function exportMarkdownPdf(initialFormat: PaginatedExportFormat = '
       defaultFileName,
       initialPrepare,
       prepareCapture: capturePaginatedPdf,
+      printWithDecorations,
       onClose: () => {
         activePdfModal = null;
       },

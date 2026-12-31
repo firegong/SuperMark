@@ -79,6 +79,8 @@ declare global {
     showContextMenu(options: { items: WebMenuItem[]; location?: WebPoint }): void;
     openExtensionsManager(initialTab?: 'discover' | 'installed' | 'updates'): void;
     openSettings(initialTab?: 'editor' | 'preview' | 'assistant' | 'general' | 'window'): void;
+    openAbout(options?: { version?: string; author?: string }): void;
+    openLicenses(options?: { version?: string; licensesText?: string }): void;
     openVersionHistory(): void;
     openTemplatesModal(): void;
     openGraphModal(initialMode?: 'workspace' | 'local'): void;
@@ -91,6 +93,7 @@ declare global {
     setSidebarPinned(pinned: boolean): void;
     toggleSidebarPinned(): boolean;
     setWorkspaceFolder(path: string, options?: { revealSidebar?: boolean }): void;
+    closeWorkspaceFolder?(): void;
     refreshFolder?(): Promise<void>;
     newTab(): void;
     setUiFontSize(size: number): void;
@@ -155,9 +158,7 @@ declare global {
     exportJpg(): void;
     exportHtml(): void;
     exportWithPandoc(format: 'docx' | 'epub' | 'hwpx' | 'html'): void;
-    openCompileModal(options?: { folderPath?: string }): void;
     openDocumentProperties(): void;
-    quickCompile(): void;
     getPrintableDocumentHtml(options?: { pageSize?: string; orientation?: string; language?: string }): Promise<{ html: string; title: string; suggestedFileName: string }>;
     closeAll(): void;
   }

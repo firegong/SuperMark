@@ -241,6 +241,9 @@ pub struct UserSettings {
     /// A version the user chose to skip; the automatic check does not offer it again.
     #[serde(rename = "general.skippedUpdateVersion")]
     pub skipped_update_version: String,
+    /// Custom path to `git` executable (`""` = auto-detect).
+    #[serde(rename = "general.gitCommand", default)]
+    pub git_command: String,
 
     /// Opaque panels (no frosted glass). On by default: on Windows, text over translucent,
     /// blurred layers loses ClearType and looks rough.
@@ -284,6 +287,12 @@ pub struct UserSettings {
     /// Command for local D2.
     #[serde(rename = "preview.d2Command")]
     pub d2_command: String,
+    /// Command for local Graphviz (`dot`, `""` = auto-detect).
+    #[serde(rename = "preview.graphvizCommand", default)]
+    pub graphviz_command: String,
+    /// Executable path for Pandoc (`""` = auto-detect).
+    #[serde(rename = "tools.pandocCommand", default)]
+    pub pandoc_command: String,
     /// Preview typography per theme (font, size, weight and color of the body text, headings,
     /// links, code and blockquotes), keyed by theme id or `extension:<script file name>`.
     #[serde(rename = "preview.themeStyles")]
@@ -429,6 +438,7 @@ impl Default for UserSettings {
             startup_behavior: "newDocument".to_string(),
             check_for_updates: true,
             skipped_update_version: String::new(),
+            git_command: String::new(),
             reduce_transparency: true,
             ui_font_size: 0.0,
             ui_font_family: String::new(),
@@ -441,6 +451,8 @@ impl Default for UserSettings {
             plantuml_command: "plantuml".to_string(),
             java_home: String::new(),
             d2_command: "d2".to_string(),
+            graphviz_command: String::new(),
+            pandoc_command: String::new(),
             preview_theme_styles: json!({}),
             supermark_caption_guidelines: true,
             enable_code_execution: false,
@@ -590,6 +602,9 @@ impl UserSettings {
             obj.insert("plantumlCommand".to_string(), json!(self.plantuml_command));
             obj.insert("javaHome".to_string(), json!(self.java_home));
             obj.insert("d2Command".to_string(), json!(self.d2_command));
+            obj.insert("graphvizCommand".to_string(), json!(self.graphviz_command));
+            obj.insert("pandocCommand".to_string(), json!(self.pandoc_command));
+            obj.insert("gitCommand".to_string(), json!(self.git_command));
             obj.insert(
                 "previewThemeStyles".to_string(),
                 self.preview_theme_styles.clone(),
@@ -664,6 +679,7 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         "general.startupBehavior" | "startupBehavior" => Some("general.startupBehavior"),
         "general.checkForUpdates" | "checkForUpdates" => Some("general.checkForUpdates"),
         "general.skippedUpdateVersion" | "skippedUpdateVersion" => Some("general.skippedUpdateVersion"),
+        "general.gitCommand" | "gitCommand" => Some("general.gitCommand"),
         "window.reduceTransparency" | "reduceTransparency" => Some("window.reduceTransparency"),
         "window.uiFontSize" | "uiFontSize" => Some("window.uiFontSize"),
         "window.uiFontFamily" | "uiFontFamily" => Some("window.uiFontFamily"),
@@ -679,6 +695,8 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         "preview.plantumlCommand" | "plantumlCommand" => Some("preview.plantumlCommand"),
         "preview.javaHome" | "javaHome" => Some("preview.javaHome"),
         "preview.d2Command" | "d2Command" => Some("preview.d2Command"),
+        "preview.graphvizCommand" | "graphvizCommand" => Some("preview.graphvizCommand"),
+        "tools.pandocCommand" | "pandocCommand" => Some("tools.pandocCommand"),
         "preview.themeStyles" | "previewThemeStyles" => Some("preview.themeStyles"),
         "preview.supermarkCaptionGuidelines" | "supermarkCaptionGuidelines" => {
             Some("preview.supermarkCaptionGuidelines")
@@ -1306,5 +1324,34 @@ mod tests {
         let sync_js = mgr.build_live_sync_js(&updated);
         assert!(sync_js.contains("setLivePreviewElements"));
         assert!(sync_js.contains("\"tables\":false"));
+    }
+
+    #[test]
+    fn persists_external_app_paths_for_pandoc_graphviz_and_git() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = SettingsManager::with_dir(tmp.path());
+
+        let updated = mgr
+            .update_user_settings(&json!({
+                "pandocCommand": "/opt/homebrew/bin/pandoc",
+                "graphvizCommand": "/opt/homebrew/bin/dot",
+                "gitCommand": "/opt/homebrew/bin/git",
+            }))
+            .expect("update external tool paths");
+
+        assert_eq!(updated.pandoc_command, "/opt/homebrew/bin/pandoc");
+        assert_eq!(updated.graphviz_command, "/opt/homebrew/bin/dot");
+        assert_eq!(updated.git_command, "/opt/homebrew/bin/git");
+
+        let reloaded = mgr.load_user_settings();
+        assert_eq!(reloaded.pandoc_command, "/opt/homebrew/bin/pandoc");
+        assert_eq!(reloaded.graphviz_command, "/opt/homebrew/bin/dot");
+        assert_eq!(reloaded.git_command, "/opt/homebrew/bin/git");
+
+        let frontend = reloaded.to_frontend_value();
+        assert_eq!(frontend["pandocCommand"], "/opt/homebrew/bin/pandoc");
+        assert_eq!(frontend["tools.pandocCommand"], "/opt/homebrew/bin/pandoc");
+        assert_eq!(frontend["graphvizCommand"], "/opt/homebrew/bin/dot");
+        assert_eq!(frontend["gitCommand"], "/opt/homebrew/bin/git");
     }
 }

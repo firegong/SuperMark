@@ -22,6 +22,7 @@ export interface BookmarkEntry {
 
 export interface BookmarkStoreFile {
   version: 1;
+  tags?: BookmarkTagPreset[];
   bookmarks: BookmarkEntry[];
 }
 
@@ -51,6 +52,7 @@ const presetMap = new Map<string, BookmarkTagPreset>(
 const listeners = new Set<(entries: BookmarkEntry[]) => void>();
 let cachedFolderPath: string | null = null;
 let cachedEntries: BookmarkEntry[] = [];
+let configuredTags: BookmarkTagPreset[] = PRESET_BOOKMARK_TAGS.slice();
 let hasLoadedOnce = false;
 
 function tauriInvoke(): ((cmd: string, args?: Record<string, unknown>) => Promise<unknown>) | undefined {
@@ -88,8 +90,42 @@ export function areSameBookmarkPaths(a: string | null, b: string | null): boolea
     === stripPrivatePrefix(normalizePosixSlashes(trimmedB));
 }
 
+function normalizeTagPresets(rawTags: unknown): BookmarkTagPreset[] {
+  if (!Array.isArray(rawTags)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const result: BookmarkTagPreset[] = [];
+  for (const item of rawTags) {
+    if (typeof item !== 'object' || item === null) {
+      continue;
+    }
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim().replace(/^#+/, '') : '';
+    if (id.length === 0 || seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const label = typeof rec.label === 'string' && rec.label.trim().length > 0 ? rec.label.trim() : id;
+    const icon = typeof rec.icon === 'string' && rec.icon.trim().length > 0 ? rec.icon.trim() : '🏷️';
+    const mode: BookmarkTagMode = rec.mode === 'single' ? 'single' : 'multi';
+    const color = typeof rec.color === 'string' && rec.color.trim().length > 0 ? rec.color.trim() : '#0d9488';
+    result.push({ id, label, icon, mode, color });
+  }
+  return result;
+}
+
+export function getConfiguredBookmarkTags(): BookmarkTagPreset[] {
+  return configuredTags.length > 0 ? configuredTags.slice() : PRESET_BOOKMARK_TAGS.slice();
+}
+
 export function getBookmarkTagMeta(tag: string): BookmarkTagPreset {
   const cleaned = tag.trim();
+  const activeTags = getConfiguredBookmarkTags();
+  const configured = activeTags.find(item => item.id === cleaned || item.label === cleaned);
+  if (configured !== undefined) {
+    return configured;
+  }
   const preset = presetMap.get(cleaned);
   if (preset !== undefined) {
     return preset;
@@ -134,13 +170,20 @@ export function resolveBookmarkFullPath(storedPath: string, folderPath: string |
   return `${root}/${normalized.replace(/^\/+/, '')}`;
 }
 
-export function parseBookmarksJson(raw: string): BookmarkEntry[] {
+export function parseBookmarkStoreJson(raw: string): {
+  tags: BookmarkTagPreset[];
+  bookmarks: BookmarkEntry[];
+} {
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
-    return [];
+    return { tags: PRESET_BOOKMARK_TAGS.slice(), bookmarks: [] };
   }
   try {
     const parsed = JSON.parse(trimmed) as unknown;
+    const parsedTags = typeof parsed === 'object' && parsed !== null
+      ? normalizeTagPresets((parsed as { tags?: unknown }).tags)
+      : [];
+    const tags = parsedTags.length > 0 ? parsedTags : PRESET_BOOKMARK_TAGS.slice();
     const list = Array.isArray(parsed)
       ? parsed
       : typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { bookmarks?: unknown }).bookmarks)
@@ -176,15 +219,23 @@ export function parseBookmarksJson(raw: string): BookmarkEntry[] {
         updatedAt,
       });
     }
-    return result;
+    return { tags, bookmarks: result };
   } catch {
-    return [];
+    return { tags: PRESET_BOOKMARK_TAGS.slice(), bookmarks: [] };
   }
 }
 
-export function serializeBookmarksJson(entries: BookmarkEntry[]): string {
+export function parseBookmarksJson(raw: string): BookmarkEntry[] {
+  return parseBookmarkStoreJson(raw).bookmarks;
+}
+
+export function serializeBookmarksJson(
+  entries: BookmarkEntry[],
+  tags: BookmarkTagPreset[] = getConfiguredBookmarkTags(),
+): string {
   const payload: BookmarkStoreFile = {
     version: 1,
+    tags,
     bookmarks: entries,
   };
   return `${JSON.stringify(payload, null, 2)}\n`;
@@ -317,11 +368,11 @@ export function resolveBookmarkLine(
   return bestLine;
 }
 
-function readLocalStorage(): BookmarkEntry[] {
+function readLocalStorage(): { tags: BookmarkTagPreset[]; bookmarks: BookmarkEntry[] } {
   try {
-    return parseBookmarksJson(localStorage.getItem(LOCAL_STORAGE_KEY) ?? '');
+    return parseBookmarkStoreJson(localStorage.getItem(LOCAL_STORAGE_KEY) ?? '');
   } catch {
-    return [];
+    return { tags: PRESET_BOOKMARK_TAGS.slice(), bookmarks: [] };
   }
 }
 
@@ -378,7 +429,9 @@ export async function loadBookmarks(folderPath: string | null): Promise<Bookmark
   if (folderPath !== null && folderPath.trim() !== '' && invoke !== undefined) {
     try {
       const raw = await invoke('workspace_bookmarks_load', { folder: folderPath });
-      cachedEntries = parseBookmarksJson(typeof raw === 'string' ? raw : '');
+      const parsed = parseBookmarkStoreJson(typeof raw === 'string' ? raw : '');
+      configuredTags = parsed.tags;
+      cachedEntries = parsed.bookmarks;
       hasLoadedOnce = true;
       notifyListeners();
       return getCachedBookmarks();
@@ -386,7 +439,9 @@ export async function loadBookmarks(folderPath: string | null): Promise<Bookmark
       // Fall back to localStorage if host command is unavailable.
     }
   }
-  cachedEntries = readLocalStorage();
+  const localParsed = readLocalStorage();
+  configuredTags = localParsed.tags;
+  cachedEntries = localParsed.bookmarks;
   hasLoadedOnce = true;
   notifyListeners();
   return getCachedBookmarks();
@@ -465,7 +520,7 @@ export async function updateBookmarkLineIfChanged(
 }
 
 export function getCustomBookmarkTags(entries: BookmarkEntry[] = cachedEntries): string[] {
-  const presetIds = new Set(PRESET_BOOKMARK_TAGS.map(p => p.id));
+  const presetIds = new Set(getConfiguredBookmarkTags().map(p => p.id));
   const custom = new Set<string>();
   for (const entry of entries) {
     if (!presetIds.has(entry.tag)) {

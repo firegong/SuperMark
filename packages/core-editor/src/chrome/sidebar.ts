@@ -4,7 +4,7 @@ import { closeTabsForPath, openPdfInTab, updateTabsForRename } from './documentT
 import { renderSearch } from './searchPanel';
 import { refreshGitStatusBar, renderGit } from './gitPanel';
 import { renderLinks } from './linksPanel';
-import { openBookmarkTagPicker, renderBookmarksPanel } from './bookmarksPanel';
+import { openBookmarkConfigJson, openBookmarkTagPicker, renderBookmarksPanel } from './bookmarksPanel';
 import { loadBookmarks } from './bookmarks';
 import { openGitCloneModal } from './gitCloneModal';
 import { getMarkdownPreviewMode, scrollEditorToLine, scrollPreviewToLine } from './markdownPreview';
@@ -180,17 +180,30 @@ const ICONS = {
       <path d="M1.75 2.5a.75.75 0 0 0-.75.75v10.5c0 .414.336.75.75.75h12.5a.75.75 0 0 0 .75-.75v-8.5a.75.75 0 0 0-.75-.75h-5.5a.25.25 0 0 1-.2-.1l-.9-1.2a.75.75 0 0 0-.6-.3H1.75Z"></path>
     </svg>`,
   gitClone: `
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="4" cy="3.5" r="1.5"></circle>
-      <circle cx="4" cy="12.5" r="1.5"></circle>
-      <circle cx="12" cy="5.5" r="1.5"></circle>
-      <path d="M4 5v6"></path>
-      <path d="M12 7v1.5a2 2 0 0 1-2 2H6"></path>
-      <path d="M10.5 12.2 12 13.7l1.5-1.5"></path>
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <rect x="3.1" y="3.1" width="9.8" height="9.8" rx="1.7" transform="rotate(45 8 8)"></rect>
+      <line x1="5.8" y1="3.3" x2="8" y2="5.5"></line>
+      <line x1="8" y1="5.5" x2="8" y2="11.2"></line>
+      <line x1="8" y1="5.5" x2="10.9" y2="8.4"></line>
+      <circle cx="8" cy="5.5" r="1.05" fill="currentColor" stroke="none"></circle>
+      <circle cx="8" cy="11.2" r="1.05" fill="currentColor" stroke="none"></circle>
+      <circle cx="10.9" cy="8.4" r="1.05" fill="currentColor" stroke="none"></circle>
     </svg>`,
-  newFile: `
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-      <path d="M9 1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V5L9 1Zm0 1.5L11.5 5H9V2.5ZM8 7v2H6v1h2v2h1v-2h2V9H9V7H8Z"></path>
+  addBookmark: `
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2.5 3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v10.2l-3-2.1-3 2.1V3z"></path>
+      <path d="M12.4 5.8v4.4M10.2 8h4.4"></path>
+    </svg>`,
+  bookmarkConfig: `
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2 3a1 1 0 0 1 1-1h3.2a1 1 0 0 1 1 1v10.2l-2.6-1.9L2 13.2V3z"></path>
+      <path d="M10.8 4.5c-.7 0-1 .4-1 1v1.4c0 .5-.4.9-.8 1.1.4.2.8.6.8 1.1v1.4c0 .6.3 1 1 1"></path>
+      <path d="M12.6 4.5c.7 0 1 .4 1 1v1.4c0 .5.4.9.8 1.1-.4.2-.8.6-.8 1.1v1.4c0 .6-.3 1-1 1"></path>
+    </svg>`,
+  addHeading: `
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M2.5 3.5v9M7.5 3.5v9M2.5 8h5"></path>
+      <path d="M12.2 6v4.4M10 8.2h4.4"></path>
     </svg>`,
   chevronRight: `
     <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
@@ -440,32 +453,8 @@ function registerDefaultTabs(): void {
     },
     getHeaderActions: () => {
       const actions: SidebarHeaderAction[] = [];
-      actions.push({
-        id: 'open-folder',
-        title: 'Open Folder…',
-        iconSvg: ICONS.openFolder,
-        onClick: () => {
-          void pickAndOpenFolder();
-        },
-      });
-      actions.push({
-        id: 'open-git-repo',
-        title: 'Open from Git Server…',
-        iconSvg: ICONS.gitClone,
-        onClick: () => {
-          void openFromGitServer();
-        },
-      });
       const isIPad = (window as unknown as { __SUPERMARK_IPAD__?: boolean }).__SUPERMARK_IPAD__ === true;
       if (currentFolderTree !== null) {
-        actions.push({
-          id: 'new-file',
-          title: 'New File',
-          iconSvg: ICONS.newFile,
-          onClick: () => {
-            void createNewFile();
-          },
-        });
         if (!isIPad) {
           actions.push({
             id: 'collapse-all',
@@ -520,7 +509,7 @@ function registerDefaultTabs(): void {
       {
         id: 'add-outline-heading',
         title: 'Add Heading',
-        iconSvg: ICONS.newFile,
+        iconSvg: ICONS.addHeading,
         onClick: () => {
           const text = getEditorContentText();
           const edit = addOutlineHeading(text, selectedOutlineIndex);
@@ -656,9 +645,17 @@ function registerDefaultTabs(): void {
       {
         id: 'add-bookmark',
         title: 'Add Bookmark / Tag',
-        iconSvg: ICONS.newFile,
+        iconSvg: ICONS.addBookmark,
         onClick: () => {
           openBookmarkTagPicker();
+        },
+      },
+      {
+        id: 'open-bookmark-config',
+        title: 'Open bookmark.json',
+        iconSvg: ICONS.bookmarkConfig,
+        onClick: () => {
+          void openBookmarkConfigJson();
         },
       },
       {
@@ -1850,11 +1847,6 @@ export function showFileTreeContextMenu(
       entries.push(
         { separator: true },
         {
-          label: 'Compile Folder as Book…',
-          run: () => window.chromeUI?.openCompileModal({ folderPath: target.path }),
-        },
-        { separator: true },
-        {
           label: 'Rename',
           shortcut: 'F2',
           run: () => startRenameTreeItem(target.path),
@@ -1875,11 +1867,6 @@ export function showFileTreeContextMenu(
       }
     } else {
       entries.push(
-        { separator: true },
-        {
-          label: 'Compile Folder as Book…',
-          run: () => window.chromeUI?.openCompileModal({ folderPath: target.path }),
-        },
         { separator: true },
         {
           label: 'Refresh',
@@ -2742,6 +2729,10 @@ function setupEditorChangeObserver(): void {
 if (typeof window !== 'undefined') {
   (window as unknown as { __markeditOpenFolder?: (path: string) => void }).__markeditOpenFolder = (path: string) => {
     void openFolder(path);
+  };
+
+  (window as unknown as { __markeditCloseFolder?: () => void }).__markeditCloseFolder = () => {
+    closeFolder();
   };
 
   (window as unknown as { __markeditToggleSidebar?: () => void }).__markeditToggleSidebar = () => {

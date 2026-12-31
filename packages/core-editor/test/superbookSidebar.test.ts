@@ -1,7 +1,12 @@
 import { describe, expect, test, beforeEach, jest } from '@jest/globals';
+import * as editor from './utils/editor';
+import { initChromeUI } from '../src/chrome';
+import { initDocumentTabs, resetTabsForTesting } from '../src/chrome/documentTabs';
+import { initStatusBar } from '../src/chrome/statusBar';
 import { installSuperbookSidebar } from '../src/chrome/superbookSidebar';
 import { setMarkdownPreviewMode } from '../src/chrome/markdownPreview';
 import { initSidebar, isSidebarPinned, isSidebarVisible, setSidebarPinned, setSidebarVisible } from '../src/chrome/sidebar';
+import { setDocumentPath } from '../src/common/documentPath';
 
 interface HostWindow {
   __TAURI_INTERNALS__?: { invoke: jest.Mock<(cmd: string, args?: Record<string, unknown>) => Promise<unknown>> };
@@ -11,6 +16,7 @@ interface HostWindow {
   chromeUI?: {
     openQuickOpen?: () => void;
     openSettings?: () => void;
+    openGitCloneModal?: () => void;
     setMarkdownPreviewMode?: (mode: 'editor' | 'preview' | 'split') => void;
     openDocumentProperties?: () => void;
     markReadingPosition?: () => Promise<boolean> | void;
@@ -164,6 +170,7 @@ describe('installSuperbookSidebar', () => {
     win.chromeUI = {
       openQuickOpen: () => { calls.push('quickOpen'); },
       openSettings: () => { calls.push('settings'); },
+      openGitCloneModal: () => { calls.push('openGit'); },
       setMarkdownPreviewMode: mode => {
         calls.push(`mode:${mode}`);
         setMarkdownPreviewMode(mode);
@@ -187,7 +194,7 @@ describe('installSuperbookSidebar', () => {
     // Left actions
     const leftActions = Array.from(toolbar?.querySelectorAll<HTMLButtonElement>('.is-left .supermark-toolbar-pill') ?? [])
       .map(b => b.dataset.action);
-    expect(leftActions).toEqual(['toggle-sidebar', 'open-file', 'open-folder', 'quick-open', 'settings']);
+    expect(leftActions).toEqual(['toggle-sidebar', 'open-file', 'open-folder', 'open-git-repo', 'quick-open', 'settings']);
 
     // Right actions
     const rightActions = Array.from(toolbar?.querySelectorAll<HTMLButtonElement>('.is-right .supermark-toolbar-pill') ?? [])
@@ -219,11 +226,12 @@ describe('installSuperbookSidebar', () => {
     expect(invoke).toHaveBeenCalledWith('pick_file');
     expect(invoke).toHaveBeenCalledWith('open_document', { path: '/tmp/sample.md' });
 
+    toolbar?.querySelector<HTMLButtonElement>('[data-action="open-git-repo"]')?.click();
     toolbar?.querySelector<HTMLButtonElement>('[data-action="quick-open"]')?.click();
     toolbar?.querySelector<HTMLButtonElement>('[data-action="settings"]')?.click();
     toolbar?.querySelector<HTMLButtonElement>('[data-action="properties"]')?.click();
     toolbar?.querySelector<HTMLButtonElement>('[data-action="hybrid"]')?.click();
-    expect(calls).toEqual(expect.arrayContaining(['quickOpen', 'settings', 'properties', 'hybrid']));
+    expect(calls).toEqual(expect.arrayContaining(['openGit', 'quickOpen', 'settings', 'properties', 'hybrid']));
 
     // Bookmarks popover actions and active badge event
     window.dispatchEvent(new CustomEvent('markedit-bookmarks-changed', { detail: { count: 2 } }));
@@ -273,6 +281,150 @@ describe('installSuperbookSidebar', () => {
     }
   });
 
+  test('empty-state startup: all top-left toolbar icons, sidebar top tabs, and explorer buttons work when nothing is opened', async () => {
+    resetTabsForTesting();
+    setDocumentPath(null);
+    const editorHost = document.createElement('div');
+    editorHost.id = 'editor';
+    document.body.appendChild(editorHost);
+    editor.setUp('');
+
+    const invoke = jest.fn<(cmd: string, args?: Record<string, unknown>) => Promise<unknown>>(async (cmd, args) => {
+      if (cmd === 'pick_file') {
+        return '/tmp/picked.md';
+      }
+      if (cmd === 'pick_folder') {
+        return '/tmp/PickedDir';
+      }
+      if (cmd === 'list_folder_tree') {
+        return {
+          name: 'PickedDir',
+          path: typeof args?.folder === 'string' ? args.folder : '/tmp/PickedDir',
+          is_dir: true,
+          children: [],
+        };
+      }
+      if (cmd === 'settings_load') {
+        return {};
+      }
+      if (cmd === 'extensions_list') {
+        return { scripts: [], styles: [], loadErrors: [] };
+      }
+      if (cmd === 'bookmarks_load') {
+        return { bookmarks: [] };
+      }
+      return null;
+    });
+    win.__TAURI_INTERNALS__ = { invoke };
+
+    window.webModules = {
+      core: {
+        getEditorText: jest.fn(() => window.editor.state.doc.toString()),
+        restoreFocus: jest.fn(),
+      },
+      search: {
+        setState: jest.fn(),
+        updateQuery: jest.fn(),
+        findNext: jest.fn(),
+        findPrevious: jest.fn(),
+        replaceNext: jest.fn(),
+        replaceAll: jest.fn(),
+        getCounterInfo: jest.fn(() => ({ currentIndex: 0, numberOfItems: 0 })),
+      },
+      toc: {
+        getTableOfContents: jest.fn(() => []),
+        gotoHeader: jest.fn(),
+      },
+      selection: {
+        getText: jest.fn(() => ''),
+        gotoLine: jest.fn(),
+      },
+      config: {
+        setShowLineNumbers: jest.fn(),
+      },
+    } as unknown as typeof window.webModules;
+
+    initChromeUI();
+    initSidebar();
+    installSuperbookSidebar();
+    initDocumentTabs(document.body);
+    initStatusBar();
+
+    const toolbar = document.getElementById('supermark-top-toolbar');
+    expect(toolbar).not.toBeNull();
+
+    // 1. Toggle sidebar button hides and re-shows sidebar cleanly on empty startup
+    const initialVisible = isSidebarVisible();
+    toolbar?.querySelector<HTMLButtonElement>('[data-action="toggle-sidebar"]')?.click();
+    expect(isSidebarVisible()).toBe(!initialVisible);
+    if (!isSidebarVisible()) {
+      toolbar?.querySelector<HTMLButtonElement>('[data-action="toggle-sidebar"]')?.click();
+    }
+    expect(isSidebarVisible()).toBe(true);
+
+    // 2. All 6 sidebar top segmented tabs switch cleanly when empty
+    const segButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#supermark-sidebar-top-tabs .supermark-sidebar-seg-btn'));
+    expect(segButtons.map(b => b.dataset.tab)).toEqual(['files', 'outline', 'search', 'git', 'links', 'bookmarks']);
+    for (const btn of segButtons) {
+      btn.click();
+      await Promise.resolve();
+      expect(btn.classList.contains('is-active')).toBe(true);
+    }
+    // Switch back to Files tab
+    segButtons[0].click();
+    await Promise.resolve();
+    expect(segButtons[0].classList.contains('is-active')).toBe(true);
+
+    // 3. Explorer empty-state buttons (Clone Git Repository & Open Folder) work cleanly
+    const explorerGitCloneBtn = document.querySelector<HTMLButtonElement>('.markedit-sidebar-content [data-action="open-git-repo"]');
+    expect(explorerGitCloneBtn).not.toBeNull();
+    explorerGitCloneBtn?.click();
+    await Promise.resolve();
+    expect(document.querySelector('.markedit-git-clone-modal, .markedit-chrome-modal')).not.toBeNull();
+    document.querySelectorAll('.markedit-chrome-modal-backdrop, .markedit-chrome-modal').forEach(el => el.remove());
+
+    const explorerOpenFolderBtn = document.querySelector<HTMLButtonElement>('.markedit-sidebar-content .markedit-sidebar-empty-state button:not([data-action="open-git-repo"])');
+    expect(explorerOpenFolderBtn).not.toBeNull();
+    explorerOpenFolderBtn?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(invoke).toHaveBeenCalledWith('pick_folder');
+
+    // 4. Top-left toolbar open-file & open-folder invoke Tauri dialogs cleanly
+    toolbar?.querySelector<HTMLButtonElement>('[data-action="open-file"]')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(invoke).toHaveBeenCalledWith('pick_file');
+    expect(invoke).toHaveBeenCalledWith('open_document', { path: '/tmp/picked.md' });
+
+    invoke.mockClear();
+    toolbar?.querySelector<HTMLButtonElement>('[data-action="open-folder"]')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(invoke).toHaveBeenCalledWith('pick_folder');
+
+    // 5. Top-left toolbar quick-open opens command palette even with nothing open
+    toolbar?.querySelector<HTMLButtonElement>('[data-action="quick-open"]')?.click();
+    await Promise.resolve();
+    expect(document.querySelector('.markedit-palette-dialog')).not.toBeNull();
+    document.querySelectorAll('.markedit-chrome-modal-backdrop, .markedit-chrome-modal').forEach(el => el.remove());
+
+    // 6. Top-left toolbar settings opens settings modal even with nothing open
+    toolbar?.querySelector<HTMLButtonElement>('[data-action="settings"]')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.querySelector('.markedit-chrome-settings-modal')).not.toBeNull();
+    document.querySelectorAll('.markedit-chrome-modal-backdrop, .markedit-chrome-settings-modal').forEach(el => el.remove());
+
+    // 7. Bookmarks change event with missing/undefined detail does not throw
+    expect(() => {
+      window.dispatchEvent(new CustomEvent('markedit-bookmarks-changed'));
+    }).not.toThrow();
+
+    resetTabsForTesting();
+    setDocumentPath(null);
+  });
+
   test('is a no-op on native Apple Swift hosts', () => {
     win.__TAURI_INTERNALS__ = { invoke: jest.fn(async () => null) };
     mountSidebarFixture();
@@ -289,5 +441,23 @@ describe('installSuperbookSidebar', () => {
     expect(document.getElementById('supermark-superbook-sidebar-style')).toBeNull();
     expect(document.getElementById('supermark-sidebar-top-tabs')).toBeNull();
     expect(document.getElementById('supermark-top-toolbar')).toBeNull();
+  });
+
+  test('injects unified sidebar typography tokens covering all sidebar tabs and controls', () => {
+    win.__TAURI_INTERNALS__ = { invoke: jest.fn(async () => null) };
+    mountSidebarFixture();
+    installSuperbookSidebar();
+
+    const style = document.getElementById('supermark-superbook-sidebar-style')?.textContent ?? '';
+    expect(style).toContain('--sidebar-font-family:');
+    expect(style).toContain('--sidebar-size-item: var(--chrome-sidebar-font-size, 13px)');
+    expect(style).toContain('--sidebar-size-control: calc(var(--sidebar-size-item) - 1px)');
+    expect(style).toContain('--sidebar-size-meta: var(--chrome-sidebar-font-caption, calc(var(--sidebar-size-item) - 2px))');
+    expect(style).toContain('.markedit-search-line');
+    expect(style).toContain('.markedit-git-graph-subject');
+    expect(style).toContain('.markedit-git-commitmsg');
+    expect(style).toContain('.markedit-outline-badge');
+    expect(style).toContain('.markedit-bookmarks-item');
+    expect(style).toContain('.markedit-links-item');
   });
 });

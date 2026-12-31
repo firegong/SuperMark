@@ -78,11 +78,8 @@ const behaviorLabels: Record<ExtensionUpdateBehavior, string> = {
   automatic: 'Update Automatically',
 };
 
-const categoryLabels: Record<'all' | 'extension' | 'theme', string> = {
-  all: 'All',
-  extension: 'Extensions (themes only)',
-  theme: 'Themes',
-};
+const PAIRED_THEME_NOTICE =
+  'SuperMark supports themes with both Light and Dark modes only. Only paired Light & Dark themes are listed below.';
 
 const svgNS = 'http://www.w3.org/2000/svg';
 
@@ -256,7 +253,6 @@ export function createExtensionsModal(
   let state = emptyState;
   let activeTab: ExtensionsManagerTab = initialTab;
   let searchQuery = '';
-  let discoverCategory: 'all' | 'extension' | 'theme' = 'all';
   let errorMessage = '';
   let inFlight = false;
   let urlInputValue = '';
@@ -274,7 +270,7 @@ export function createExtensionsModal(
 
   const header = createElement('div', 'markedit-chrome-extensions-header', dialog);
   const titleRow = createElement('div', 'markedit-chrome-extensions-title-row', header);
-  const titleEl = createElement('div', 'markedit-chrome-extensions-title', titleRow, 'Extensions');
+  const titleEl = createElement('div', 'markedit-chrome-extensions-title', titleRow, 'Manage Theme');
   const headerActions = createElement('div', 'markedit-chrome-extensions-header-actions');
 
   const refreshButton = createButton('↻', () => { void refreshState(true); }, 'markedit-chrome-button markedit-chrome-icon-button');
@@ -306,8 +302,8 @@ export function createExtensionsModal(
   const tabsRow = createElement('div', 'markedit-chrome-extensions-tabs', header);
   const tabs: Record<ExtensionsManagerTab, { label: string; icon: () => SVGSVGElement; count: () => number }> = {
     discover: { label: 'Discover', icon: () => createSparklesIcon(), count: () => getFilteredCatalog().length },
-    installed: { label: 'Installed', icon: () => createBoxIcon(), count: () => state.installed.length + (state.builtins ?? []).length },
-    updates: { label: 'Updates', icon: () => createUpdateIcon(), count: () => state.updates.length },
+    installed: { label: 'Installed', icon: () => createBoxIcon(), count: () => getInstalledThemes().length },
+    updates: { label: 'Updates', icon: () => createUpdateIcon(), count: () => getThemeUpdates().length },
   };
 
   const tabButtons = new Map<ExtensionsManagerTab, HTMLButtonElement>();
@@ -325,7 +321,7 @@ export function createExtensionsModal(
   const urlBar = createElement('div', 'markedit-chrome-extensions-url-bar markedit-chrome-hidden', header);
   const urlInput = createElement('input', 'markedit-chrome-input markedit-chrome-extensions-url-input');
   urlInput.type = 'url';
-  urlInput.placeholder = 'https://example.com/extension.js';
+  urlInput.placeholder = 'https://example.com/theme.js';
   urlInput.addEventListener('input', event => {
     urlInputValue = (event.target as HTMLInputElement).value;
   });
@@ -349,14 +345,19 @@ export function createExtensionsModal(
   const subToolbar = createElement('div', 'markedit-chrome-extensions-subtoolbar', dialog);
   const searchInput = createElement('input', 'markedit-chrome-input markedit-chrome-extensions-search');
   searchInput.type = 'text';
-  searchInput.placeholder = 'Search extensions by name, description, or author...';
+  searchInput.placeholder = 'Search themes by name, description, or author...';
   searchInput.addEventListener('input', event => {
     searchQuery = (event.target as HTMLInputElement).value;
     render();
   });
   subToolbar.appendChild(searchInput);
 
-  const filterPills = createElement('div', 'markedit-chrome-extensions-pills', subToolbar);
+  const filterNotice = createElement(
+    'div',
+    'markedit-chrome-extensions-notice',
+    dialog,
+    PAIRED_THEME_NOTICE,
+  );
 
   const updateAllButton = createButton('', () => { void updateAll(); }, 'markedit-chrome-button markedit-chrome-action-button');
   updateAllButton.dataset.action = 'update-all';
@@ -458,16 +459,45 @@ export function createExtensionsModal(
     core?.restoreFocus();
   }
 
+  function isThemeRecord(record: InstalledExtensionRecord): boolean {
+    const catalog = getCatalogEntry(record.id);
+    if (catalog !== undefined) {
+      return catalog.category === 'theme';
+    }
+    const lowerId = record.id.toLowerCase();
+    const lowerFile = record.file.toLowerCase();
+    return lowerId.includes('theme')
+      || lowerFile.includes('theme')
+      || lowerFile.endsWith('.css');
+  }
+
+  function isPairedThemeCatalogEntry(entry: ExtensionCatalogEntry): boolean {
+    return entry.category === 'theme' && entry.colorScheme === 'both';
+  }
+
+  function isThemeUpdate(update: ExtensionUpdateInfo): boolean {
+    const catalog = getCatalogEntry(update.id);
+    if (catalog !== undefined) {
+      return isPairedThemeCatalogEntry(catalog);
+    }
+    return update.id.toLowerCase().includes('theme');
+  }
+
+  function getInstalledThemes(): InstalledExtensionRecord[] {
+    return state.installed.filter(isThemeRecord);
+  }
+
+  function getThemeUpdates(): ExtensionUpdateInfo[] {
+    return state.updates.filter(isThemeUpdate);
+  }
+
   function getFilteredCatalog(): ExtensionCatalogEntry[] {
     return state.catalog
       .filter(entry => {
-        const isSelfDeveloped = (entry.author ?? '').toLowerCase() === 'firegong';
-        const matchesCategory = discoverCategory === 'all'
-          ? (entry.category === 'theme' || isSelfDeveloped)
-          : discoverCategory === 'extension'
-            ? isSelfDeveloped
-            : entry.category === 'theme';
-        return matchesCategory && matchesSearch(entry, searchQuery);
+        if (!isPairedThemeCatalogEntry(entry)) {
+          return false;
+        }
+        return matchesSearch(entry, searchQuery);
       })
       .sort((a, b) => {
         if (a.featured === b.featured) {
@@ -508,21 +538,15 @@ export function createExtensionsModal(
   }
 
   function renderSubToolbar(): void {
-    filterPills.innerHTML = '';
     updateAllButton.classList.add('markedit-chrome-hidden');
+    filterNotice.classList.toggle('markedit-chrome-hidden', activeTab !== 'discover');
 
-    if (activeTab === 'discover') {
-      for (const key of Object.keys(categoryLabels) as Array<'all' | 'extension' | 'theme'>) {
-        const pill = createButton(categoryLabels[key], () => {
-          discoverCategory = key;
-          render();
-        }, 'markedit-chrome-button markedit-chrome-extensions-pill');
-        pill.classList.toggle('markedit-chrome-active', discoverCategory === key);
-        filterPills.appendChild(pill);
+    if (activeTab === 'updates') {
+      const updates = getThemeUpdates();
+      if (updates.length > 0) {
+        updateAllButton.textContent = `Update All (${updates.length})`;
+        updateAllButton.classList.remove('markedit-chrome-hidden');
       }
-    } else if (activeTab === 'updates' && state.updates.length > 0) {
-      updateAllButton.textContent = `Update All (${state.updates.length})`;
-      updateAllButton.classList.remove('markedit-chrome-hidden');
     }
   }
 
@@ -672,43 +696,6 @@ export function createExtensionsModal(
     return row;
   }
 
-  function renderBuiltinRow(builtin: BuiltinExtensionRecord): HTMLElement {
-    const row = createElement('div', 'markedit-chrome-extensions-row markedit-chrome-extensions-builtin');
-    row.dataset.builtinId = builtin.id;
-
-    const icon = createExtensionIcon(null, { id: builtin.id, file: builtin.id, version: builtin.version });
-    icon.classList.add('markedit-chrome-extensions-row-icon');
-    row.appendChild(icon);
-
-    const main = createElement('div', 'markedit-chrome-extensions-row-main', row);
-    const info = createElement('div', 'markedit-chrome-extensions-row-info', main);
-    const nameRow = createElement('div', 'markedit-chrome-extensions-row-name-line', info);
-    createElement('span', '', nameRow, builtin.name);
-    createElement('div', 'markedit-chrome-extensions-row-description', info, builtin.description);
-
-    const meta = createElement('div', 'markedit-chrome-extensions-row-meta', info);
-    createElement('span', 'markedit-chrome-extensions-version', meta, builtin.version);
-    createElement('span', 'markedit-chrome-extensions-category markedit-chrome-extensions-builtin-badge', meta, 'Built-in');
-
-    const actions = createElement('div', 'markedit-chrome-extensions-row-actions', row);
-    const toggle = createElement('label', 'markedit-chrome-extensions-toggle');
-    const toggleInput = createElement('input', '') as HTMLInputElement;
-    toggleInput.type = 'checkbox';
-    toggleInput.checked = builtin.enabled;
-    toggleInput.disabled = inFlight;
-    toggleInput.dataset.action = 'toggle-enabled';
-    toggleInput.dataset.extensionId = builtin.id;
-    toggleInput.addEventListener('change', event => {
-      void setEnabled(builtin.id, (event.target as HTMLInputElement).checked);
-    });
-    toggle.appendChild(toggleInput);
-    createElement('span', 'markedit-chrome-extensions-toggle-slider', toggle);
-    actions.appendChild(toggle);
-    // Built-in: no Uninstall button.
-
-    return row;
-  }
-
   function renderUpdateRow(update: ExtensionUpdateInfo): HTMLElement {
     const catalog = getCatalogEntry(update.id);
     const row = createElement('div', 'markedit-chrome-extensions-row');
@@ -753,7 +740,7 @@ export function createExtensionsModal(
     if (activeTab === 'discover') {
       const items = getFilteredCatalog();
       if (items.length === 0) {
-        createElement('div', 'markedit-chrome-extensions-empty', body, 'No extensions found.');
+        createElement('div', 'markedit-chrome-extensions-empty', body, 'No themes found.');
         return;
       }
 
@@ -761,40 +748,23 @@ export function createExtensionsModal(
         body.appendChild(renderDiscoverCard(entry));
       }
     } else if (activeTab === 'installed') {
-      const builtins = state.builtins ?? [];
-      if (state.installed.length === 0 && builtins.length === 0) {
-        createElement('div', 'markedit-chrome-extensions-empty', body, 'No installed extensions.');
+      const installedThemes = getInstalledThemes();
+      if (installedThemes.length === 0) {
+        createElement('div', 'markedit-chrome-extensions-empty', body, 'No installed themes.');
         return;
       }
 
-      for (const builtin of builtins) {
-        body.appendChild(renderBuiltinRow(builtin));
-      }
-
-      for (const record of state.installed) {
-        const catalog = getCatalogEntry(record.id);
-        const lowerId = record.id.toLowerCase();
-        const lowerFile = record.file.toLowerCase();
-        const isTheme = lowerId.startsWith('markedit-theme-')
-          || lowerFile.startsWith('markedit-theme-')
-          || lowerId.startsWith('supermark-theme-')
-          || lowerFile.startsWith('supermark-theme-');
-        const isSelfDeveloped = (catalog?.author ?? '').toLowerCase() === 'firegong' || lowerId.startsWith('supermark-');
-        if (!isTheme && !isSelfDeveloped) continue;
+      for (const record of installedThemes) {
         body.appendChild(renderInstalledRow(record));
       }
     } else {
-      if (state.updates.length === 0) {
-        createElement('div', 'markedit-chrome-extensions-empty', body, 'Everything is up to date.');
+      const updates = getThemeUpdates();
+      if (updates.length === 0) {
+        createElement('div', 'markedit-chrome-extensions-empty', body, 'All themes are up to date.');
         return;
       }
 
-      for (const update of state.updates) {
-        const catalog = getCatalogEntry(update.id);
-        const lowerId = update.id.toLowerCase();
-        const isTheme = lowerId.startsWith('markedit-theme-') || lowerId.startsWith('supermark-theme-');
-        const isSelfDeveloped = (catalog?.author ?? '').toLowerCase() === 'firegong' || lowerId.startsWith('supermark-');
-        if (!isTheme && !isSelfDeveloped) continue;
+      for (const update of updates) {
         body.appendChild(renderUpdateRow(update));
       }
     }

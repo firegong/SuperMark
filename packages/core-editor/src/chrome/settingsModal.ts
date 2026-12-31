@@ -108,6 +108,12 @@ export interface UserSettings {
   enableCodeExecution: boolean;
   /** Timeout in seconds before stopping an executable code chunk. */
   codeExecutionTimeoutSeconds: number;
+  /** Executable path for local Graphviz `dot` (`""` = auto-detect). */
+  graphvizCommand?: string;
+  /** Executable path for Pandoc (`""` = auto-detect). */
+  pandocCommand?: string;
+  /** Executable path for Git (`""` = auto-detect). */
+  gitCommand?: string;
 }
 
 interface SettingsModalController {
@@ -301,6 +307,9 @@ export function normalizeUserSettings(
     plantumlCommand: 'plantuml',
     javaHome: '',
     d2Command: 'd2',
+    graphvizCommand: '',
+    pandocCommand: '',
+    gitCommand: '',
     previewThemeStyles: {},
     supermarkCaptionGuidelines: true,
     enableCodeExecution: false,
@@ -414,6 +423,9 @@ export function normalizeUserSettings(
     plantumlCommand: String(pickValue(raw, ['plantumlCommand', 'preview.plantumlCommand'], base.plantumlCommand)),
     javaHome: String(pickValue(raw, ['javaHome', 'preview.javaHome'], base.javaHome)),
     d2Command: String(pickValue(raw, ['d2Command', 'preview.d2Command'], base.d2Command)),
+    graphvizCommand: String(pickValue(raw, ['graphvizCommand', 'preview.graphvizCommand'], base.graphvizCommand ?? '')),
+    pandocCommand: String(pickValue(raw, ['pandocCommand', 'tools.pandocCommand'], base.pandocCommand ?? '')),
+    gitCommand: String(pickValue(raw, ['gitCommand', 'general.gitCommand'], base.gitCommand ?? '')),
     previewThemeStyles: normalizePreviewThemeStyles(pickValue<unknown>(raw, ['previewThemeStyles', 'preview.themeStyles'], base.previewThemeStyles)),
     supermarkCaptionGuidelines: Boolean(
       pickValue(
@@ -1244,10 +1256,13 @@ export function createSettingsModal(
       case 'plantumlCommand':
       case 'javaHome':
       case 'd2Command':
+      case 'graphvizCommand':
         // Rendered results are cached by source; re-render with the new tool.
         clearDiagramCache();
         window.chromeUI?.setDiagramRendering(settings.diagramRendering);
         break;
+      case 'pandocCommand':
+      case 'gitCommand':
       case 'startupBehavior':
       case 'checkForUpdates':
       case 'defaultTextEncoding':
@@ -1292,6 +1307,9 @@ export function createSettingsModal(
     applyLocalChange('plantumlCommand', next.plantumlCommand);
     applyLocalChange('javaHome', next.javaHome);
     applyLocalChange('d2Command', next.d2Command);
+    applyLocalChange('graphvizCommand', next.graphvizCommand ?? '');
+    applyLocalChange('pandocCommand', next.pandocCommand ?? '');
+    applyLocalChange('gitCommand', next.gitCommand ?? '');
     applyLocalChange('previewThemeStyles', next.previewThemeStyles);
     applyLocalChange('supermarkCaptionGuidelines', next.supermarkCaptionGuidelines);
     applyLocalChange('enableCodeExecution', next.enableCodeExecution);
@@ -1913,52 +1931,220 @@ export function createSettingsModal(
   function renderDiagramSection(): void {
     // PlantUML, D2 and Mermaid render locally (installed tools, bundled mermaid.js) and/or on a
     // Kroki server. With the server in use, diagram sources are sent there.
-    const section = createSection('Diagrams');
-    section.appendChild(createSelect('Diagram Rendering', diagramRenderingOptions, settings.diagramRendering, value => {
+    const diagramSection = createSection('Diagrams');
+    diagramSection.appendChild(createSelect('Diagram Rendering', diagramRenderingOptions, settings.diagramRendering, value => {
       void updateSetting('diagramRendering', value);
     }));
-    section.appendChild(createSelect('Diagram Server', diagramServerOptions, settings.diagramServer, value => {
+    diagramSection.appendChild(createSelect('Diagram Server', diagramServerOptions, settings.diagramServer, value => {
       void updateSetting('diagramServer', value);
     }));
-    section.appendChild(createTextField('PlantUML Command', settings.plantumlCommand, 'plantuml or C:\\tools\\plantuml.jar', value => {
-      void updateSetting('plantumlCommand', value);
-    }));
-    const javaField = createTextField('OpenJDK Path (Java)', settings.javaHome, 'Auto-detect OpenJDK (JAVA_HOME / system JDKs)', value => {
-      void updateSetting('javaHome', value);
-    });
-    const javaInput = javaField.querySelector('input') as HTMLInputElement;
-    section.appendChild(javaField);
-    section.appendChild(createTextField('D2 Command', settings.d2Command, 'd2', value => {
-      void updateSetting('d2Command', value);
-    }));
 
-    const status = createElement('div', 'markedit-settings-tool-status');
-    const applyJavaHome = (nextPath: string) => {
-      javaInput.value = nextPath;
-      void updateSetting('javaHome', nextPath);
+    const toolsSection = createSection('External Applications');
+    createElement(
+      'p',
+      'markedit-chrome-settings-help',
+      toolsSection,
+      'SuperMark automatically locates non-embedded apps on your system. If an app is not found, enter its path or click Browse… to connect it manually.',
+    );
+
+    interface ExternalToolSpec {
+      tool: 'pandoc' | 'java' | 'plantuml' | 'd2' | 'graphviz' | 'git';
+      label: string;
+      purpose: string;
+      settingKey: 'pandocCommand' | 'javaHome' | 'plantumlCommand' | 'd2Command' | 'graphvizCommand' | 'gitCommand';
+      placeholder: string;
+    }
+
+    interface ExternalToolEntry {
+      tool: string;
+      settingKey: string;
+      configuredPath: string;
+      resolvedPath?: string | null;
+      available: boolean;
+      version?: string | null;
+      error?: string | null;
+      autoConnected?: boolean;
+    }
+
+    interface ExternalToolsSnapshot {
+      tools: ExternalToolEntry[];
+      settings?: unknown;
+    }
+
+    const toolSpecs: ExternalToolSpec[] = [
+      {
+        tool: 'pandoc',
+        label: 'Pandoc',
+        purpose: 'Export to Word (.docx), EPUB, and Standalone HTML',
+        settingKey: 'pandocCommand',
+        placeholder: 'Auto-detect pandoc executable',
+      },
+      {
+        tool: 'java',
+        label: 'OpenJDK Path (Java)',
+        purpose: 'Required by local PlantUML diagrams',
+        settingKey: 'javaHome',
+        placeholder: 'Auto-detect OpenJDK (JAVA_HOME / system JDKs)',
+      },
+      {
+        tool: 'plantuml',
+        label: 'PlantUML Command',
+        purpose: 'Local PlantUML diagrams (executable or plantuml.jar)',
+        settingKey: 'plantumlCommand',
+        placeholder: 'plantuml or C:\\tools\\plantuml.jar',
+      },
+      {
+        tool: 'd2',
+        label: 'D2 Command',
+        purpose: 'Local D2 diagrams',
+        settingKey: 'd2Command',
+        placeholder: 'd2',
+      },
+      {
+        tool: 'graphviz',
+        label: 'Graphviz (dot)',
+        purpose: 'Local DOT / Graphviz diagrams',
+        settingKey: 'graphvizCommand',
+        placeholder: 'dot or path to dot executable',
+      },
+      {
+        tool: 'git',
+        label: 'Git',
+        purpose: 'Source Control sidebar and repository sync',
+        settingKey: 'gitCommand',
+        placeholder: 'git or path to git executable',
+      },
+    ];
+
+    const toolRows = new Map<string, {
+      input: HTMLInputElement;
+      badge: HTMLElement;
+    }>();
+
+    const getSettingString = (key: ExternalToolSpec['settingKey']): string => {
+      const val = settings[key];
+      return typeof val === 'string' ? val : '';
     };
 
-    const actions = createElement('div', 'markedit-settings-actions', section);
+    const status = createElement('div', 'markedit-settings-tool-status');
+
+    function commitToolSetting(
+      settingKey: ExternalToolSpec['settingKey'],
+      nextValue: string,
+    ): void {
+      void (async () => {
+        await updateSetting(settingKey, nextValue);
+        await refreshExternalTools(false, false);
+      })();
+    }
+
+    function applyJavaHome(nextPath: string): void {
+      const row = toolRows.get('java');
+      if (row !== undefined) {
+        row.input.value = nextPath;
+      }
+      commitToolSetting('javaHome', nextPath);
+    }
+
+    async function refreshExternalTools(autoConnect: boolean, forceRedetect: boolean): Promise<void> {
+      try {
+        const snapshot = await invokeTauri<ExternalToolsSnapshot | undefined>('inspect_external_tools', {
+          autoConnect,
+          forceRedetect,
+        });
+        if (snapshot === undefined) {
+          return;
+        }
+        if (snapshot.settings !== undefined) {
+          settings = normalizeUserSettings(snapshot.settings, settings);
+        }
+        for (const entry of snapshot.tools) {
+          const refs = toolRows.get(entry.tool);
+          if (refs === undefined) {
+            continue;
+          }
+          if (entry.configuredPath.length > 0 || !entry.available) {
+            refs.input.value = entry.configuredPath;
+          } else if (entry.resolvedPath !== undefined && entry.resolvedPath !== null && entry.resolvedPath.length > 0) {
+            refs.input.value = entry.resolvedPath;
+          }
+          refs.badge.className = `markedit-settings-ext-badge ${entry.available ? 'is-available' : 'is-missing'}`;
+          if (entry.available) {
+            const ver = entry.version !== undefined && entry.version !== null && entry.version.trim().length > 0
+              ? entry.version.trim()
+              : 'installed';
+            refs.badge.textContent = `✓ Connected — ${ver}`;
+          } else {
+            const errMsg = (entry.error ?? 'not found').replace(/^(not-installed|failed):\s*/, '');
+            refs.badge.textContent = `✗ Not Found — ${errMsg}`;
+          }
+        }
+      } catch (error) {
+        status.textContent = `Could not inspect external tools: ${String(error)}`;
+      }
+    }
+
+    async function browseExternalTool(spec: ExternalToolSpec): Promise<void> {
+      try {
+        let selected = await invokeTauri<string | null | undefined>('pick_tool_executable', { tool: spec.tool });
+        if (selected === undefined && spec.tool === 'java') {
+          selected = await invokeTauri<string | null | undefined>('pick_folder');
+        }
+        if (typeof selected === 'string' && selected.trim().length > 0) {
+          const cleaned = selected.trim();
+          const refs = toolRows.get(spec.tool);
+          if (refs !== undefined) {
+            refs.input.value = cleaned;
+          }
+          await updateSetting(spec.settingKey, cleaned);
+          await refreshExternalTools(false, false);
+        }
+      } catch (error) {
+        status.textContent = `Could not select ${spec.label}: ${String(error)}`;
+      }
+    }
+
+    for (const spec of toolSpecs) {
+      const card = createElement('div', 'markedit-settings-ext-tool', toolsSection);
+      const header = createElement('div', 'markedit-settings-ext-header', card);
+      const titleGroup = createElement('div', 'markedit-settings-ext-titles', header);
+      createElement('label', 'markedit-settings-field-label', titleGroup, spec.label);
+      createElement('span', 'markedit-settings-ext-purpose', titleGroup, spec.purpose);
+
+      const controls = createElement('div', 'markedit-settings-ext-controls', card);
+      const input = createElement('input', 'markedit-chrome-input markedit-settings-text markedit-settings-ext-input', controls) as HTMLInputElement;
+      input.type = 'text';
+      input.value = getSettingString(spec.settingKey);
+      input.placeholder = spec.placeholder;
+      input.spellcheck = false;
+      input.dataset.externalTool = spec.tool;
+      input.addEventListener('change', () => {
+        commitToolSetting(spec.settingKey, input.value.trim());
+      });
+
+      const browseBtn = createButton(
+        spec.tool === 'java' ? 'Browse OpenJDK…' : 'Browse…',
+        () => {
+          void browseExternalTool(spec);
+        },
+        'markedit-chrome-button markedit-settings-ext-browse',
+      );
+      controls.appendChild(browseBtn);
+      const badge = createElement('div', 'markedit-settings-ext-badge', card, '');
+      toolRows.set(spec.tool, { input, badge });
+    }
+
+    const actions = createElement('div', 'markedit-settings-actions', toolsSection);
+    actions.appendChild(createButton('Auto-Detect Tools', () => {
+      void refreshExternalTools(true, true);
+    }, 'markedit-chrome-button'));
     actions.appendChild(createButton('Check Local Tools', () => { void checkLocalTools(status); }, 'markedit-chrome-button'));
     actions.appendChild(createButton('Find OpenJDK', () => {
       void findOpenJdkInstallations(status, applyJavaHome);
     }, 'markedit-chrome-button'));
-    actions.appendChild(createButton('Browse OpenJDK…', () => {
-      void browseOpenJdkFolder(status, applyJavaHome);
-    }, 'markedit-chrome-button'));
-    section.appendChild(status);
-  }
+    toolsSection.appendChild(status);
 
-  async function browseOpenJdkFolder(status: HTMLElement, onSelect: (path: string) => void): Promise<void> {
-    try {
-      const selected = await invokeTauri<string | null | undefined>('pick_folder');
-      if (typeof selected === 'string' && selected.trim().length > 0) {
-        onSelect(selected.trim());
-        void checkLocalTools(status);
-      }
-    } catch (error) {
-      status.textContent = `Could not browse OpenJDK folder: ${String(error)}`;
-    }
+    void refreshExternalTools(true, false);
   }
 
   async function findOpenJdkInstallations(status: HTMLElement, onSelect: (path: string) => void): Promise<void> {

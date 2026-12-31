@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { defineConfig, type Plugin } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
@@ -85,6 +85,52 @@ function vendorFonts(): Plugin {
   };
 }
 
+/**
+ * Ships static chrome UI images (such as the About author illustration) next to index.html as
+ * `dist/assets/` so the single-file JS bundle stays compact and Jest doesn't need image loaders.
+ */
+function chromeAssets(): Plugin {
+  const candidates: Record<string, string[]> = {
+    'assets/about-author.jpg': [
+      './src/chrome/assets/about-author.jpg',
+      '../../docs/images/about-firegong-cartoon.jpg',
+    ],
+  };
+  const resolveAsset = (paths: string[]): Buffer | null => {
+    for (const rel of paths) {
+      const fullPath = fileURLToPath(new URL(rel, import.meta.url));
+      if (existsSync(fullPath)) {
+        return readFileSync(fullPath);
+      }
+    }
+    return null;
+  };
+  return {
+    name: 'markedit-chrome-assets',
+    configureServer(server) {
+      for (const [fileName, paths] of Object.entries(candidates)) {
+        server.middlewares.use(`/${fileName}`, (_req, res, next) => {
+          const buf = resolveAsset(paths);
+          if (buf === null) {
+            next();
+            return;
+          }
+          res.setHeader('Content-Type', 'image/jpeg');
+          res.end(buf);
+        });
+      }
+    },
+    generateBundle() {
+      for (const [fileName, paths] of Object.entries(candidates)) {
+        const buf = resolveAsset(paths);
+        if (buf !== null) {
+          this.emitFile({ type: 'asset', fileName, source: buf });
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -92,5 +138,5 @@ export default defineConfig({
       '@codemirror/lang-markdown': fileURLToPath(new URL('./src/@vendor/lang-markdown', import.meta.url)),
     },
   },
-  plugins: [replaceHostPlaceholders(), vendorScripts(), vendorFonts(), viteSingleFile()],
+  plugins: [replaceHostPlaceholders(), vendorScripts(), vendorFonts(), chromeAssets(), viteSingleFile()],
 });

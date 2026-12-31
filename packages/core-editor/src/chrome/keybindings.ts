@@ -32,7 +32,6 @@ export const KEYBINDING_ACTIONS: KeybindingActionDefinition[] = [
   { id: 'toggleSidebar', label: 'Toggle Sidebar', category: 'View', defaultCombo: '' },
   { id: 'openGraph', label: 'Open Knowledge Graph', category: 'PKM & Notes', defaultCombo: '' },
   { id: 'toggleReferencePane', label: 'Toggle Reference Note Pane', category: 'View', defaultCombo: '' },
-  { id: 'openCompileModal', label: 'Compile Book / Export EPUB', category: 'Publishing', defaultCombo: 'Ctrl+Alt+E' },
   { id: 'newTab', label: 'New Tab', category: 'Tabs', defaultCombo: 'Ctrl+T' },
   { id: 'closeTab', label: 'Close Active Tab', category: 'Tabs', defaultCombo: 'Ctrl+Alt+W' },
   { id: 'reopenClosedTab', label: 'Reopen Closed Tab', category: 'Tabs', defaultCombo: 'Ctrl+Shift+T' },

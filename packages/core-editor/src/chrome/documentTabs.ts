@@ -94,7 +94,6 @@ interface ToolsChromeUI {
   openGitCloneModal?: () => void;
   openExtensionsManager?: (initialTab?: string) => void;
   exportPdf?: () => void;
-  openCompileModal?: (options?: { folderPath?: string }) => void;
   openSettings?: () => void;
 }
 
@@ -360,19 +359,12 @@ export function openToolsMenu(anchor: HTMLButtonElement): void {
     },
     {
       type: 'item',
-      label: 'Extensions…',
+      label: 'Manage Theme…',
       run: () => {
         getToolsChromeUI()?.openExtensionsManager?.('installed');
       },
     },
     { type: 'separator' },
-    {
-      type: 'item',
-      label: 'Compile Book / Export EPUB…',
-      run: () => {
-        getToolsChromeUI()?.openCompileModal?.();
-      },
-    },
     {
       type: 'item',
       label: 'Export PDF…',

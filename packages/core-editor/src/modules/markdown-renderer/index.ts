@@ -139,7 +139,7 @@ export {
   markDiagramRendered,
   markDiagramFailed,
 } from './plugins/registry';
-export type { DiagramPlugin, MathPlugin, DiagramRenderContext, DiagramRendering } from './plugins/registry';
+export type { DiagramPlugin, MathPlugin, DiagramRenderContext, DiagramRendering, HydrateDiagramsOptions } from './plugins/registry';
 export { clearDiagramCache, renderDiagramSources, RendererUnavailableError } from './plugins/strategy';
 export { registerBuiltinRendererPlugins } from './plugins/builtin';
 export { renderCodeDocumentHtml } from './plugins/syntaxHighlight';

@@ -113,16 +113,28 @@ export function simplifyGitStatus(
 }
 
 let activeRowMenuCleanup: (() => void) | null = null;
+let activeRowMenuList: HTMLElement | null = null;
+let activeRowMenuAnchor: HTMLElement | null = null;
 
-function closeGitRowMenu(): void {
+function closeGitRowMenu(onlyForList?: HTMLElement): void {
+  if (onlyForList !== undefined && activeRowMenuList !== onlyForList) {
+    return;
+  }
   activeRowMenuCleanup?.();
   activeRowMenuCleanup = null;
+  activeRowMenuList = null;
+  activeRowMenuAnchor = null;
 }
 
 function openGitRowMenu(
   anchor: HTMLElement,
   entries: Array<{ label: string; danger?: boolean; onSelect: () => void }>,
+  ownerList?: HTMLElement,
 ): void {
+  if (activeRowMenuCleanup !== null && activeRowMenuAnchor === anchor) {
+    closeGitRowMenu();
+    return;
+  }
   closeGitRowMenu();
   const menu = createElement('div', 'markedit-chrome-panel markedit-chrome-context-menu markedit-git-row-menu');
   menu.setAttribute('role', 'menu');
@@ -133,6 +145,8 @@ function openGitRowMenu(
     menu.remove();
     if (activeRowMenuCleanup === cleanup) {
       activeRowMenuCleanup = null;
+      activeRowMenuList = null;
+      activeRowMenuAnchor = null;
     }
   };
 
@@ -180,6 +194,8 @@ function openGitRowMenu(
   document.addEventListener('pointerdown', onOutside, true);
   document.addEventListener('keydown', onKeyDown, true);
   activeRowMenuCleanup = cleanup;
+  activeRowMenuList = ownerList ?? null;
+  activeRowMenuAnchor = anchor;
 }
 
 function invoke(): InvokeFn | undefined {
@@ -1327,9 +1343,16 @@ export function renderGit(container: HTMLElement): void {
     items: GitChange[],
     mode: 'staged' | 'changes' | 'merge',
   ): void {
-    closeGitRowMenu();
-    list.innerHTML = '';
     const folder = currentFolderPath();
+    const nextSig = `${mode}|${folder ?? ''}|${items
+      .map((c) => `${c.path}\0${c.index_status}\0${c.worktree_status}\0${c.untracked ? '1' : '0'}\0${c.conflicted === true ? '1' : '0'}`)
+      .join('\n')}`;
+    if (list.dataset.itemsSig === nextSig && list.childElementCount === items.length) {
+      return;
+    }
+    list.dataset.itemsSig = nextSig;
+    closeGitRowMenu(list);
+    list.innerHTML = '';
     for (const c of items) {
       const item = createElement('div', 'markedit-git-item', list);
       const statusInfo = simplifyGitStatus(c, mode);
@@ -1435,7 +1458,7 @@ export function renderGit(container: HTMLElement): void {
       moreBtn.setAttribute('aria-label', `More actions for ${c.path}`);
       moreBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        openGitRowMenu(moreBtn, menuEntries);
+        openGitRowMenu(moreBtn, menuEntries, list);
       });
 
       const stBadge = createElement(
@@ -2096,7 +2119,7 @@ export function renderGit(container: HTMLElement): void {
           ? (remotesRaw as Array<{ name?: string; host?: string | null }>)
           : [];
         const tokensList = Array.isArray(tokensRaw)
-          ? (tokensRaw as Array<{ host?: string; hasToken?: boolean; maskedPreview?: string | null }>)
+          ? (tokensRaw as Array<{ host?: string; hasToken?: boolean }>)
           : [];
         const originHost = (
           remotesList.find((r) => r.name === 'origin')?.host
@@ -2107,10 +2130,7 @@ export function renderGit(container: HTMLElement): void {
           ? tokensList.find((t) => t.hasToken === true && (t.host ?? '').toLowerCase() === originHost)
           : tokensList.find((t) => t.hasToken === true);
         if (matchedToken !== undefined) {
-          const preview = typeof matchedToken.maskedPreview === 'string' && matchedToken.maskedPreview.length > 0
-            ? ` · ${matchedToken.maskedPreview}`
-            : '';
-          tokenBadgeBtn.textContent = `✓ Token saved (${matchedToken.host ?? originHost}${preview})`;
+          tokenBadgeBtn.textContent = 'Token Saved';
           tokenBadgeBtn.className = 'markedit-git-token-badge is-saved';
           tokenBadgeBtn.title = 'Personal Access Token is saved. Click to manage or test push permission.';
           tokenBadgeBtn.hidden = false;

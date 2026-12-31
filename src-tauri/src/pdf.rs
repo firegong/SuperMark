@@ -366,6 +366,39 @@ pub async fn render_pdf_thumbnails(
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfSlotContent {
+    #[serde(default)]
+    pub text: String,
+    /// Optional base64 data URL (`data:image/png;base64,...` or `data:image/jpeg;base64,...`).
+    #[serde(default)]
+    pub image_data_url: Option<String>,
+}
+
+impl PdfSlotContent {
+    pub fn is_empty(&self) -> bool {
+        self.text.trim().is_empty() && decode_png_or_jpg_data_url(self.image_data_url.as_deref()).is_none()
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfBandSlots {
+    #[serde(default)]
+    pub left: PdfSlotContent,
+    #[serde(default)]
+    pub center: PdfSlotContent,
+    #[serde(default)]
+    pub right: PdfSlotContent,
+}
+
+impl PdfBandSlots {
+    pub fn is_empty(&self) -> bool {
+        self.left.is_empty() && self.center.is_empty() && self.right.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PdfDecorationOptions {
@@ -377,6 +410,10 @@ pub struct PdfDecorationOptions {
     pub header_align: String,
     #[serde(default = "default_align")]
     pub footer_align: String,
+    #[serde(default)]
+    pub header_slots: PdfBandSlots,
+    #[serde(default)]
+    pub footer_slots: PdfBandSlots,
     #[serde(default = "default_true", alias = "skipHeaderFooterOnFirstPage")]
     pub skip_first_page: bool,
     #[serde(default, alias = "watermark")]
@@ -387,6 +424,13 @@ pub struct PdfDecorationOptions {
     pub title: String,
     #[serde(default)]
     pub date: String,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfDecorationInjection {
+    pub style_css: String,
+    pub watermark_html: String,
 }
 
 fn default_align() -> String {
@@ -401,20 +445,135 @@ fn default_opacity() -> f64 {
     0.14
 }
 
+/// Validates and decodes a `data:image/png;base64,...` or `data:image/jpeg;base64,...` URL.
+pub fn decode_png_or_jpg_data_url(raw: Option<&str>) -> Option<(&'static str, Vec<u8>)> {
+    use base64::Engine as _;
+    let trimmed = raw?.trim();
+    let comma = trimmed.find(',')?;
+    let header = &trimmed[..comma];
+    let lower = header.to_ascii_lowercase();
+    if !lower.ends_with(";base64") {
+        return None;
+    }
+    let mime = if lower.starts_with("data:image/png;") {
+        "image/png"
+    } else if lower.starts_with("data:image/jpeg;") || lower.starts_with("data:image/jpg;") {
+        "image/jpeg"
+    } else {
+        return None;
+    };
+    let payload = trimmed[comma + 1..].trim();
+    if payload.is_empty() {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(payload).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    Some((mime, bytes))
+}
+
+/// Encodes raw PNG or JPEG bytes into a validated data URL (`png` or `jpg` magic checked).
+pub fn encode_png_or_jpg_bytes(bytes: &[u8], file_name: Option<&str>) -> Result<String, String> {
+    use base64::Engine as _;
+    const PNG_SIG: &[u8] = b"\x89PNG\r\n\x1a\n";
+    let mime = if bytes.starts_with(PNG_SIG) {
+        "image/png"
+    } else if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
+        "image/jpeg"
+    } else {
+        let name_hint = file_name.unwrap_or("selected file");
+        return Err(format!("Only PNG and JPG images are supported ({name_hint})."));
+    };
+    Ok(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+fn utc_today_ymd() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    // Howard Hinnant civil_from_days algorithm (pure std).
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    format!("{year:04}-{m:02}-{d:02}")
+}
+
 impl PdfDecorationOptions {
+    pub fn effective_date(&self) -> String {
+        let trimmed = self.date.trim();
+        if trimmed.is_empty() {
+            utc_today_ymd()
+        } else {
+            trimmed.to_string()
+        }
+    }
+
+    pub fn resolved_header_slots(&self) -> PdfBandSlots {
+        if !self.header_slots.is_empty() {
+            return self.header_slots.clone();
+        }
+        let mut slots = PdfBandSlots::default();
+        let trimmed = self.header.trim();
+        if !trimmed.is_empty() {
+            let slot = PdfSlotContent {
+                text: trimmed.to_string(),
+                image_data_url: None,
+            };
+            match self.header_align.to_ascii_lowercase().as_str() {
+                "left" => slots.left = slot,
+                "right" => slots.right = slot,
+                _ => slots.center = slot,
+            }
+        }
+        slots
+    }
+
+    pub fn resolved_footer_slots(&self) -> PdfBandSlots {
+        if !self.footer_slots.is_empty() {
+            return self.footer_slots.clone();
+        }
+        let mut slots = PdfBandSlots::default();
+        let trimmed = self.footer.trim();
+        if !trimmed.is_empty() {
+            let slot = PdfSlotContent {
+                text: trimmed.to_string(),
+                image_data_url: None,
+            };
+            match self.footer_align.to_ascii_lowercase().as_str() {
+                "left" => slots.left = slot,
+                "right" => slots.right = slot,
+                _ => slots.center = slot,
+            }
+        }
+        slots
+    }
+
     pub fn has_decorations(&self) -> bool {
-        !self.header.trim().is_empty()
-            || !self.footer.trim().is_empty()
+        !self.resolved_header_slots().is_empty()
+            || !self.resolved_footer_slots().is_empty()
             || !self.watermark_text.trim().is_empty()
     }
 
     pub fn expand_tokens(&self, template: &str, page: usize, total: usize) -> String {
+        let date = self.effective_date();
         template
             .replace("{bookTitle}", &self.title)
             .replace("{title}", &self.title)
             .replace("{page}", &page.to_string())
             .replace("{pages}", &total.to_string())
-            .replace("{date}", &self.date)
+            .replace("{date}", &date)
     }
 }
 
@@ -470,43 +629,103 @@ fn page_margin_box_value(template: &str, title: &str, date: &str) -> String {
     }
 }
 
-/// Injects `@page` running header/footer margin boxes and a repeating print watermark overlay
-/// into staged compiled PDF HTML so WebView2/WKWebView renders decorations cleanly on every page.
-pub fn inject_pdf_html_decorations(html: &str, deco: &PdfDecorationOptions) -> String {
+fn slot_css_content(slot: &PdfSlotContent, title: &str, date: &str) -> Option<String> {
+    let mut items = Vec::new();
+    if let Some((mime, bytes)) = decode_png_or_jpg_data_url(slot.image_data_url.as_deref()) {
+        use base64::Engine as _;
+        let data_url = format!(
+            "data:{mime};base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        );
+        items.push(format!("url(\"{data_url}\")"));
+    }
+    let text_trimmed = slot.text.trim();
+    if !text_trimmed.is_empty() {
+        items.push(page_margin_box_value(text_trimmed, title, date));
+    }
+    if items.is_empty() {
+        None
+    } else if items.len() == 2 {
+        Some(format!("{} \" \" {}", items[0], items[1]))
+    } else {
+        Some(items.remove(0))
+    }
+}
+
+pub fn build_pdf_decoration_injection(deco: &PdfDecorationOptions) -> PdfDecorationInjection {
     if !deco.has_decorations() {
-        return html.to_string();
+        return PdfDecorationInjection::default();
     }
+    let date = deco.effective_date();
+    let header_slots = deco.resolved_header_slots();
+    let footer_slots = deco.resolved_footer_slots();
+
     let mut rules = Vec::new();
-    let header_trimmed = deco.header.trim();
-    if !header_trimmed.is_empty() {
-        let slot = match deco.header_align.to_ascii_lowercase().as_str() {
-            "left" => "@top-left",
-            "right" => "@top-right",
-            _ => "@top-center",
-        };
-        let val = page_margin_box_value(header_trimmed, &deco.title, &deco.date);
-        rules.push(format!(
-            "@page {{ {slot} {{ content: {val}; font-size: 8.5pt; color: #5c6370; }} }}"
-        ));
-        if deco.skip_first_page {
-            rules.push(format!("@page :first {{ {slot} {{ content: none; }} }}"));
-        }
+    let mut margin_box_specs = Vec::new();
+    margin_box_specs.push(("@top-left", &header_slots.left));
+    margin_box_specs.push(("@top-center", &header_slots.center));
+    margin_box_specs.push(("@top-right", &header_slots.right));
+    margin_box_specs.push(("@bottom-left", &footer_slots.left));
+    margin_box_specs.push(("@bottom-center", &footer_slots.center));
+    margin_box_specs.push(("@bottom-right", &footer_slots.right));
+
+    if !header_slots.is_empty() {
+        rules.push("@page { margin-top: 18mm; }".to_string());
     }
-    let footer_trimmed = deco.footer.trim();
-    if !footer_trimmed.is_empty() {
-        let slot = match deco.footer_align.to_ascii_lowercase().as_str() {
-            "left" => "@bottom-left",
-            "right" => "@bottom-right",
-            _ => "@bottom-center",
-        };
-        let val = page_margin_box_value(footer_trimmed, &deco.title, &deco.date);
-        rules.push(format!(
-            "@page {{ {slot} {{ content: {val}; font-size: 8.5pt; color: #5c6370; }} }}"
-        ));
-        if deco.skip_first_page {
-            rules.push(format!("@page :first {{ {slot} {{ content: none; }} }}"));
-        }
+    if !footer_slots.is_empty() {
+        rules.push("@page { margin-bottom: 18mm; }".to_string());
     }
+
+    let emit_band_css = |rules: &mut Vec<String>,
+                         is_header: bool,
+                         band_slots: &[(&str, &PdfSlotContent); 3]| {
+        let has_any = band_slots.iter().any(|(_, s)| !s.is_empty());
+        if !has_any {
+            return;
+        }
+        let border_prop = if is_header {
+            "border-bottom: 0.6pt solid #d0d7de; padding-bottom: 4pt; margin-bottom: 4pt;"
+        } else {
+            "border-top: 0.6pt solid #d0d7de; padding-top: 4pt; margin-top: 4pt;"
+        };
+        let reset_border = if is_header {
+            "border-bottom: none;"
+        } else {
+            "border-top: none;"
+        };
+        for (box_name, slot) in band_slots {
+            let content = slot_css_content(slot, &deco.title, &date)
+                .unwrap_or_else(|| "\"\"".to_string());
+            rules.push(format!(
+                "@page {{ {box_name} {{ content: {content}; font-size: 8.5pt; color: #5c6370; vertical-align: middle; max-height: 22pt; {border_prop} }} }}"
+            ));
+            if deco.skip_first_page {
+                rules.push(format!(
+                    "@page :first {{ {box_name} {{ content: none; {reset_border} }} }}"
+                ));
+            }
+        }
+    };
+
+    emit_band_css(
+        &mut rules,
+        true,
+        &[
+            ("@top-left", &header_slots.left),
+            ("@top-center", &header_slots.center),
+            ("@top-right", &header_slots.right),
+        ],
+    );
+    emit_band_css(
+        &mut rules,
+        false,
+        &[
+            ("@bottom-left", &footer_slots.left),
+            ("@bottom-center", &footer_slots.center),
+            ("@bottom-right", &footer_slots.right),
+        ],
+    );
+    let _ = margin_box_specs;
 
     let wm_trimmed = deco.watermark_text.trim();
     let mut wm_div = String::new();
@@ -523,20 +742,42 @@ font-size: 56pt; font-weight: 700; color: rgba(110, 110, 118, {alpha:.2}); point
         wm_div = format!("<div class=\"sm-pdf-watermark\" aria-hidden=\"true\">{escaped}</div>\n");
     }
 
-    let style_block = format!("<style>\n{}\n</style>\n", rules.join("\n"));
+    PdfDecorationInjection {
+        style_css: rules.join("\n"),
+        watermark_html: wm_div,
+    }
+}
+
+/// Injects `@page` running header/footer margin boxes and a repeating print watermark overlay
+/// into staged compiled PDF HTML so WebView2/WKWebView renders decorations cleanly on every page.
+pub fn inject_pdf_html_decorations(html: &str, deco: &PdfDecorationOptions) -> String {
+    if !deco.has_decorations() {
+        return html.to_string();
+    }
+    let injection = build_pdf_decoration_injection(deco);
+    let style_block = if injection.style_css.is_empty() {
+        String::new()
+    } else {
+        format!("<style>\n{}\n</style>\n", injection.style_css)
+    };
     let with_style = if let Some(idx) = html.find("</head>") {
         format!("{}{style_block}{}", &html[..idx], &html[idx..])
     } else {
         format!("{style_block}{html}")
     };
-    if wm_div.is_empty() {
+    if injection.watermark_html.is_empty() {
         return with_style;
     }
     if let Some(idx) = with_style.find("<body>") {
         let pos = idx + "<body>".len();
-        format!("{}\n{wm_div}{}", &with_style[..pos], &with_style[pos..])
+        format!(
+            "{}\n{}{}",
+            &with_style[..pos],
+            injection.watermark_html,
+            &with_style[pos..]
+        )
     } else {
-        format!("{wm_div}{with_style}")
+        format!("{}{}", injection.watermark_html, with_style)
     }
 }
 
@@ -549,13 +790,13 @@ pub async fn save_selected_pdf_pages(
     pages: &[usize],
     decorations: Option<&PdfDecorationOptions>,
 ) -> Result<(), String> {
-    let _ = decorations;
     let (src_path, page_count) = store
         .get_pdf_file(export_id)
         .ok_or_else(|| "Export session expired. Please try again.".to_string())?;
     let selected = normalize_selected_pages(pages, page_count)?;
+    let has_deco = decorations.is_some_and(PdfDecorationOptions::has_decorations);
 
-    if is_all_pages(&selected, page_count) {
+    if is_all_pages(&selected, page_count) && !has_deco {
         let dest = dest_path.to_path_buf();
         tauri::async_runtime::spawn_blocking(move || {
             std::fs::copy(&src_path, &dest).map_err(|e| e.to_string())?;
@@ -570,8 +811,9 @@ pub async fn save_selected_pdf_pages(
     {
         let _ = window;
         let dest = dest_path.to_path_buf();
+        let deco_owned = decorations.cloned();
         tauri::async_runtime::spawn_blocking(move || {
-            extract_pdf_pages_macos(&src_path, &dest, &selected)
+            extract_pdf_pages_macos(&src_path, &dest, &selected, deco_owned.as_ref())
         })
         .await
         .map_err(|e| e.to_string())??;
@@ -762,22 +1004,23 @@ mod macos {
     use objc2::runtime::{AnyObject, ProtocolObject};
     use objc2::AnyThread;
     use objc2_app_kit::{
-        NSBitmapImageFileType, NSBitmapImageRep, NSImageCompressionFactor, NSPaperOrientation,
-        NSPrintHeaderAndFooter, NSPrintInfo, NSPrintJobSavingURL, NSPrintSaveJob,
-        NSPrintingPaginationMode, NSWindow,
+        NSBitmapImageFileType, NSBitmapImageRep, NSColor, NSFont, NSFontAttributeName,
+        NSForegroundColorAttributeName, NSGraphicsContext, NSImageCompressionFactor,
+        NSPaperOrientation, NSPrintHeaderAndFooter, NSPrintInfo, NSPrintJobSavingURL,
+        NSPrintSaveJob, NSPrintingPaginationMode, NSStringDrawing, NSWindow,
     };
     use objc2_core_foundation::{
         CFData, CFDictionary, CGPoint, CGRect, CFRetained, CGSize, CFString, CFURL,
     };
     use objc2_core_graphics::{
         CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGContext,
-        CGDataProvider, CGImageAlphaInfo, CGPDFBox, CGPDFContextBeginPage, CGPDFContextClose,
-        CGPDFContextCreateWithURL, CGPDFContextEndPage, CGPDFDocument, CGPDFPage,
-        kCGPDFContextMediaBox,
+        CGDataProvider, CGImage, CGImageAlphaInfo, CGPDFBox, CGPDFContextBeginPage,
+        CGPDFContextClose, CGPDFContextCreateWithURL, CGPDFContextEndPage, CGPDFDocument,
+        CGPDFPage, kCGPDFContextMediaBox,
     };
     use objc2_foundation::{
-        MainThreadMarker, NSCopying, NSData, NSDictionary, NSError, NSNumber, NSPoint, NSRect,
-        NSSize, NSString, NSURL,
+        MainThreadMarker, NSAttributedStringKey, NSCopying, NSData, NSDictionary, NSError,
+        NSNumber, NSPoint, NSRect, NSSize, NSString, NSURL,
     };
     use objc2_web_kit::{WKPDFConfiguration, WKWebView};
     use std::ptr;
@@ -1219,10 +1462,242 @@ mod macos {
         Ok(written)
     }
 
+    #[derive(Clone, Copy)]
+    enum SlotHorizontalAlign {
+        Left,
+        Center,
+        Right,
+    }
+
+    fn decode_cg_image(data_url: Option<&str>) -> Option<(CFRetained<CGImage>, f64, f64)> {
+        let (_mime, bytes) = decode_png_or_jpg_data_url(data_url)?;
+        let ns_data = NSData::with_bytes(&bytes);
+        let rep = NSBitmapImageRep::initWithData(NSBitmapImageRep::alloc(), &ns_data)?;
+        let px_w = rep.pixelsWide();
+        let px_h = rep.pixelsHigh();
+        if px_w <= 0 || px_h <= 0 {
+            return None;
+        }
+        let cg_image = rep.CGImage()?;
+        Some((cg_image.into(), px_w as f64, px_h as f64))
+    }
+
+    fn make_text_attributes(
+        font_size: f64,
+        bold: bool,
+        color_rgba: [f64; 4],
+    ) -> objc2::rc::Retained<NSDictionary<NSAttributedStringKey, AnyObject>> {
+        let font = if bold {
+            NSFont::boldSystemFontOfSize(font_size)
+        } else {
+            NSFont::systemFontOfSize(font_size)
+        };
+        let color = NSColor::colorWithSRGBRed_green_blue_alpha(
+            color_rgba[0],
+            color_rgba[1],
+            color_rgba[2],
+            color_rgba[3],
+        );
+        unsafe {
+            NSDictionary::from_slices(
+                &[NSFontAttributeName, NSForegroundColorAttributeName],
+                &[&*font as &AnyObject, &*color as &AnyObject],
+            )
+        }
+    }
+
+    fn draw_slot_macos(
+        ctx: &CGContext,
+        slot: &PdfSlotContent,
+        deco: &PdfDecorationOptions,
+        page_num: usize,
+        total_pages: usize,
+        align: SlotHorizontalAlign,
+        band_y: f64,
+        band_h: f64,
+        page_w: f64,
+        margin_x: f64,
+        max_slot_w: f64,
+    ) {
+        let expanded = deco.expand_tokens(slot.text.trim(), page_num, total_pages);
+        let text_trimmed = expanded.trim();
+        let decoded_img = decode_cg_image(slot.image_data_url.as_deref());
+        if text_trimmed.is_empty() && decoded_img.is_none() {
+            return;
+        }
+
+        let gap = if !text_trimmed.is_empty() && decoded_img.is_some() {
+            4.0
+        } else {
+            0.0
+        };
+
+        let img_draw = decoded_img.map(|(cg_img, src_w, src_h)| {
+            let max_h = (band_h - 4.0).max(8.0);
+            let max_w = if text_trimmed.is_empty() {
+                max_slot_w
+            } else {
+                (max_slot_w * 0.45).max(16.0)
+            };
+            let scale = (max_h / src_h).min(max_w / src_w).min(1.0);
+            (cg_img, src_w * scale, src_h * scale)
+        });
+        let img_w = img_draw.as_ref().map_or(0.0, |v| v.1);
+
+        let attrs = make_text_attributes(8.5, false, [0.36, 0.39, 0.44, 1.0]);
+        let ns_text = (!text_trimmed.is_empty()).then(|| NSString::from_str(text_trimmed));
+        let text_size = ns_text
+            .as_ref()
+            .map(|s| unsafe { s.sizeWithAttributes(Some(&attrs)) })
+            .unwrap_or_else(|| NSSize::new(0.0, 0.0));
+        let avail_text_w = (max_slot_w - img_w - gap).max(0.0);
+        let draw_text_w = text_size.width.min(avail_text_w);
+        let total_w = img_w + gap + draw_text_w;
+
+        let start_x = match align {
+            SlotHorizontalAlign::Left => margin_x,
+            SlotHorizontalAlign::Center => (page_w * 0.5) - (total_w * 0.5),
+            SlotHorizontalAlign::Right => (page_w - margin_x) - total_w,
+        };
+
+        if let Some((cg_img, w, h)) = img_draw {
+            let img_y = band_y + ((band_h - h) * 0.5);
+            let rect = CGRect::new(CGPoint::new(start_x, img_y), CGSize::new(w, h));
+            CGContext::draw_image(Some(ctx), rect, Some(&cg_img));
+        }
+
+        if let Some(s) = ns_text {
+            if avail_text_w > 1.0 {
+                let text_x = start_x + img_w + gap;
+                let text_h = text_size.height.min(band_h);
+                let text_y = band_y + ((band_h - text_h) * 0.5);
+                let prev_gctx = NSGraphicsContext::currentContext();
+                let gctx = NSGraphicsContext::graphicsContextWithCGContext_flipped(ctx, false);
+                NSGraphicsContext::setCurrentContext(Some(&gctx));
+                unsafe {
+                    s.drawInRect_withAttributes(
+                        NSRect::new(
+                            NSPoint::new(text_x, text_y),
+                            NSSize::new(avail_text_w, text_h + 2.0),
+                        ),
+                        Some(&attrs),
+                    );
+                }
+                NSGraphicsContext::setCurrentContext(prev_gctx.as_deref());
+            }
+        }
+    }
+
+    fn draw_band_slots_macos(
+        ctx: &CGContext,
+        slots: &PdfBandSlots,
+        deco: &PdfDecorationOptions,
+        page_num: usize,
+        total_pages: usize,
+        band_y: f64,
+        band_h: f64,
+        divider_y: Option<f64>,
+        page_w: f64,
+    ) {
+        if slots.is_empty() {
+            return;
+        }
+        let margin_x = 40.0_f64.min(page_w * 0.08);
+        let usable_w = (page_w - (2.0 * margin_x)).max(60.0);
+        let used_count = [!slots.left.is_empty(), !slots.center.is_empty(), !slots.right.is_empty()]
+            .into_iter()
+            .filter(|&b| b)
+            .count();
+        let max_slot_w = match used_count {
+            0 | 1 => usable_w,
+            2 => usable_w * 0.48,
+            _ => usable_w * 0.32,
+        };
+
+        draw_slot_macos(
+            ctx,
+            &slots.left,
+            deco,
+            page_num,
+            total_pages,
+            SlotHorizontalAlign::Left,
+            band_y,
+            band_h,
+            page_w,
+            margin_x,
+            max_slot_w,
+        );
+        draw_slot_macos(
+            ctx,
+            &slots.center,
+            deco,
+            page_num,
+            total_pages,
+            SlotHorizontalAlign::Center,
+            band_y,
+            band_h,
+            page_w,
+            margin_x,
+            max_slot_w,
+        );
+        draw_slot_macos(
+            ctx,
+            &slots.right,
+            deco,
+            page_num,
+            total_pages,
+            SlotHorizontalAlign::Right,
+            band_y,
+            band_h,
+            page_w,
+            margin_x,
+            max_slot_w,
+        );
+
+        if let Some(line_y) = divider_y {
+            if page_w > (2.0 * margin_x) + 10.0 {
+                CGContext::save_g_state(Some(ctx));
+                CGContext::set_rgb_stroke_color(Some(ctx), 0.78, 0.80, 0.83, 0.75);
+                CGContext::set_line_width(Some(ctx), 0.6);
+                CGContext::move_to_point(Some(ctx), margin_x, line_y);
+                CGContext::add_line_to_point(Some(ctx), page_w - margin_x, line_y);
+                CGContext::stroke_path(Some(ctx));
+                CGContext::restore_g_state(Some(ctx));
+            }
+        }
+    }
+
+    fn draw_watermark_macos(ctx: &CGContext, text: &str, opacity: f64, page_w: f64, page_h: f64) {
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let alpha = opacity.clamp(0.03, 0.6);
+        let attrs = make_text_attributes(56.0, true, [0.43, 0.43, 0.46, alpha]);
+        let ns_text = NSString::from_str(trimmed);
+        let size = unsafe { ns_text.sizeWithAttributes(Some(&attrs)) };
+
+        CGContext::save_g_state(Some(ctx));
+        CGContext::translate_ctm(Some(ctx), page_w * 0.5, page_h * 0.5);
+        CGContext::rotate_ctm(Some(ctx), std::f64::consts::FRAC_PI_4);
+        let prev_gctx = NSGraphicsContext::currentContext();
+        let gctx = NSGraphicsContext::graphicsContextWithCGContext_flipped(ctx, false);
+        NSGraphicsContext::setCurrentContext(Some(&gctx));
+        unsafe {
+            ns_text.drawAtPoint_withAttributes(
+                NSPoint::new(-size.width * 0.5, -size.height * 0.5),
+                Some(&attrs),
+            );
+        }
+        NSGraphicsContext::setCurrentContext(prev_gctx.as_deref());
+        CGContext::restore_g_state(Some(ctx));
+    }
+
     pub fn extract_pdf_pages_macos(
         src_path: &Path,
         dest_path: &Path,
         pages: &[usize],
+        decorations: Option<&PdfDecorationOptions>,
     ) -> Result<(), String> {
         let src_url = path_to_cfurl(src_path)?;
         let dest_url = path_to_cfurl(dest_path)?;
@@ -1232,7 +1707,8 @@ mod macos {
         let ctx = unsafe { CGPDFContextCreateWithURL(Some(&dest_url), ptr::null(), None) }
             .ok_or_else(|| "Could not create the destination PDF file.".to_string())?;
 
-        for &page_num in pages {
+        let total_selected = pages.len();
+        for (out_idx, &page_num) in pages.iter().enumerate() {
             let page = CGPDFDocument::page(Some(&doc), page_num)
                 .ok_or_else(|| format!("Page {page_num} could not be read."))?;
             let media_box = CGPDFPage::box_rect(Some(&page), CGPDFBox::MediaBox);
@@ -1262,6 +1738,40 @@ mod macos {
             CGContext::concat_ctm(Some(&ctx), transform);
             CGContext::draw_pdf_page(Some(&ctx), Some(&page));
             CGContext::restore_g_state(Some(&ctx));
+
+            if let Some(deco) = decorations {
+                let page_w = target_box.size.width;
+                let page_h = target_box.size.height;
+                let display_page = out_idx + 1;
+                if !(deco.skip_first_page && out_idx == 0) {
+                    let header_slots = deco.resolved_header_slots();
+                    draw_band_slots_macos(
+                        &ctx,
+                        &header_slots,
+                        deco,
+                        display_page,
+                        total_selected,
+                        (page_h - 36.0).max(0.0),
+                        24.0,
+                        Some((page_h - 39.0).max(0.0)),
+                        page_w,
+                    );
+                    let footer_slots = deco.resolved_footer_slots();
+                    draw_band_slots_macos(
+                        &ctx,
+                        &footer_slots,
+                        deco,
+                        display_page,
+                        total_selected,
+                        12.0,
+                        24.0,
+                        Some(39.0),
+                        page_w,
+                    );
+                }
+                draw_watermark_macos(&ctx, &deco.watermark_text, deco.watermark_opacity, page_w, page_h);
+            }
+
             CGPDFContextEndPage(Some(&ctx));
         }
 
@@ -1468,6 +1978,7 @@ mod tests {
             watermark_opacity: 0.15,
             title: "테스트".to_string(),
             date: "2026-12-28".to_string(),
+            ..Default::default()
         };
         assert!(deco.has_decorations());
         assert_eq!(deco.expand_tokens("{title} {page}/{pages}", 2, 5), "테스트 2/5");
@@ -1477,9 +1988,72 @@ mod tests {
         );
         assert!(injected.contains("@top-left"));
         assert!(injected.contains("@bottom-right"));
+        assert!(injected.contains("border-bottom: 0.6pt solid #d0d7de"));
+        assert!(injected.contains("border-top: 0.6pt solid #d0d7de"));
         assert!(injected.contains("counter(page)"));
         assert!(injected.contains("counter(pages)"));
         assert!(injected.contains("@page :first"));
         assert!(injected.contains("대외비"));
+    }
+
+    #[test]
+    fn pdf_decorations_support_six_slots_and_png_jpg_images() {
+        let png_bytes = b"\x89PNG\r\n\x1a\nfake-png";
+        let jpg_bytes = b"\xFF\xD8\xFF\xE0fake-jpg";
+        let png_url = encode_png_or_jpg_bytes(png_bytes, Some("logo.png")).expect("encode png");
+        let jpg_url = encode_png_or_jpg_bytes(jpg_bytes, Some("stamp.jpg")).expect("encode jpg");
+        assert!(png_url.starts_with("data:image/png;base64,"));
+        assert!(jpg_url.starts_with("data:image/jpeg;base64,"));
+        assert!(encode_png_or_jpg_bytes(b"GIF89a", Some("anim.gif")).is_err());
+
+        let deco = PdfDecorationOptions {
+            header_slots: PdfBandSlots {
+                left: PdfSlotContent {
+                    text: "Company".to_string(),
+                    image_data_url: Some(png_url.clone()),
+                },
+                center: PdfSlotContent {
+                    text: "{title}".to_string(),
+                    image_data_url: None,
+                },
+                right: PdfSlotContent {
+                    text: "{date}".to_string(),
+                    image_data_url: None,
+                },
+            },
+            footer_slots: PdfBandSlots {
+                left: PdfSlotContent {
+                    text: "Confidential".to_string(),
+                    image_data_url: None,
+                },
+                center: PdfSlotContent {
+                    text: "{page} / {pages}".to_string(),
+                    image_data_url: None,
+                },
+                right: PdfSlotContent {
+                    text: String::new(),
+                    image_data_url: Some(jpg_url.clone()),
+                },
+            },
+            skip_first_page: false,
+            title: "Spec".to_string(),
+            date: "2026-12-31".to_string(),
+            ..Default::default()
+        };
+
+        let injected = inject_pdf_html_decorations(
+            "<html><head></head><body><p>Doc</p></body></html>",
+            &deco,
+        );
+        assert!(injected.contains("@top-left"));
+        assert!(injected.contains("@top-center"));
+        assert!(injected.contains("@top-right"));
+        assert!(injected.contains("@bottom-left"));
+        assert!(injected.contains("@bottom-center"));
+        assert!(injected.contains("@bottom-right"));
+        assert!(injected.contains(&png_url));
+        assert!(injected.contains(&jpg_url));
+        assert!(injected.contains("2026-12-31"));
+        assert!(!injected.contains("@page :first"));
     }
 }

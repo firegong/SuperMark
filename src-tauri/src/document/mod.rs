@@ -95,18 +95,36 @@ fn is_likely_binary_bytes(bytes: &[u8]) -> bool {
     !bytes.starts_with(&[0xFF, 0xFE]) && !bytes.starts_with(&[0xFE, 0xFF]) && bytes.contains(&0)
 }
 
+/// Resolves the extension filter groups shared by sync and async file dialogs.
+fn document_file_filters(include_textbundle: bool) -> (Vec<&'static str>, Vec<&'static str>) {
+    let all_exts: Vec<&'static str> = ALL_SUPPORTED_TEXT_EXTENSIONS
+        .iter()
+        .copied()
+        .filter(|ext| include_textbundle || *ext != "textbundle")
+        .collect();
+    let md_exts: Vec<&'static str> = MARKDOWN_OPEN_EXTENSIONS
+        .iter()
+        .copied()
+        .filter(|ext| include_textbundle || *ext != "textbundle")
+        .collect();
+    (all_exts, md_exts)
+}
+
 /// Attaches the shared Open/Save file-type filters (Markdown, Text & Source Code).
 pub fn add_document_file_filters(dialog: rfd::FileDialog, include_textbundle: bool) -> rfd::FileDialog {
-    let all_exts: Vec<&str> = ALL_SUPPORTED_TEXT_EXTENSIONS
-        .iter()
-        .copied()
-        .filter(|ext| include_textbundle || *ext != "textbundle")
-        .collect();
-    let md_exts: Vec<&str> = MARKDOWN_OPEN_EXTENSIONS
-        .iter()
-        .copied()
-        .filter(|ext| include_textbundle || *ext != "textbundle")
-        .collect();
+    let (all_exts, md_exts) = document_file_filters(include_textbundle);
+    let dialog = dialog
+        .add_filter("Markdown, Text & Code", &all_exts)
+        .add_filter("Markdown & TextPack", &md_exts)
+        .add_filter("Text & Source Code", SOURCE_AND_TEXT_EXTENSIONS);
+    #[cfg(target_os = "windows")]
+    let dialog = dialog.add_filter("All Files", &["*"]);
+    dialog
+}
+
+/// Attaches the shared Open/Save file-type filters to an async `rfd::AsyncFileDialog`.
+pub fn add_document_file_filters_async(dialog: rfd::AsyncFileDialog, include_textbundle: bool) -> rfd::AsyncFileDialog {
+    let (all_exts, md_exts) = document_file_filters(include_textbundle);
     let dialog = dialog
         .add_filter("Markdown, Text & Code", &all_exts)
         .add_filter("Markdown & TextPack", &md_exts)

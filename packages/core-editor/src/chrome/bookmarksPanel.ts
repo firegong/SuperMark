@@ -1,6 +1,5 @@
 import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
 import {
-  PRESET_BOOKMARK_TAGS,
   addOrUpdateBookmark,
   areSameBookmarkPaths,
   deleteBookmarkById,
@@ -9,10 +8,13 @@ import {
   getBookmarkTagMeta,
   getBookmarksForDocument,
   getCachedBookmarks,
+  getConfiguredBookmarkTags,
   getCustomBookmarkTags,
+  loadBookmarks,
   onBookmarksChange,
   resolveBookmarkFullPath,
   resolveBookmarkLine,
+  saveBookmarks,
   toStoredBookmarkPath,
   updateBookmarkLineIfChanged,
   type BookmarkEntry,
@@ -324,7 +326,7 @@ export function openBookmarkTagPicker(options: OpenBookmarkPickerOptions = {}): 
 
   createElement('div', 'markedit-bookmark-modal-label', body, '프리셋 태그 (탭하면 즉시 저장)');
   const presetGrid = createElement('div', 'markedit-bookmark-preset-grid', body);
-  for (const preset of PRESET_BOOKMARK_TAGS) {
+  for (const preset of getConfiguredBookmarkTags()) {
     const btn = createElement('button', 'markedit-bookmark-preset-btn', presetGrid) as HTMLButtonElement;
     btn.type = 'button';
     btn.style.setProperty('--bm-color', preset.color);
@@ -377,6 +379,21 @@ export function openBookmarkTagPicker(options: OpenBookmarkPickerOptions = {}): 
       void saveWithTag(tagInput.value);
     }
   });
+}
+
+export async function openBookmarkConfigJson(): Promise<void> {
+  const folderPath = hooks.getFolderPath();
+  const inv = tauriInvoke();
+  if (folderPath === null || folderPath.trim() === '' || inv === undefined) {
+    showBookmarkToast('폴더를 먼저 열면 .supermark/bookmark.json을 편집할 수 있습니다.');
+    return;
+  }
+  const existing = await ensureBookmarksLoaded(folderPath);
+  await saveBookmarks(folderPath, existing);
+  const separator = folderPath.includes('\\') && !folderPath.includes('/') ? '\\' : '/';
+  const cleanRoot = folderPath.replace(/[\\/]+$/, '');
+  const jsonPath = `${cleanRoot}${separator}.supermark${separator}bookmark.json`;
+  await inv('open_document', { path: jsonPath });
 }
 
 export function renderBookmarksPanel(container: HTMLElement): void {
@@ -449,7 +466,7 @@ export function renderBookmarksPanel(container: HTMLElement): void {
     };
 
     makeChip(null, '전체', scoped.length);
-    for (const preset of PRESET_BOOKMARK_TAGS) {
+    for (const preset of getConfiguredBookmarkTags()) {
       const count = counts.get(preset.id) ?? 0;
       if (count > 0 || activeTagFilter === preset.id) {
         makeChip(preset.id, `${preset.icon} ${preset.label}`, count);
@@ -571,6 +588,17 @@ export function renderBookmarksPanel(container: HTMLElement): void {
     void refresh();
   };
   window.addEventListener('markedit-folder-changed', onFolderChanged);
+
+  const onReloadBookmarks = () => {
+    if (!container.isConnected) {
+      window.removeEventListener('markedit-reload-bookmarks', onReloadBookmarks);
+      return;
+    }
+    void (async () => {
+      await loadBookmarks(hooks.getFolderPath());
+    })();
+  };
+  window.addEventListener('markedit-reload-bookmarks', onReloadBookmarks);
 
   (container as unknown as { __refreshBookmarks?: () => void }).__refreshBookmarks = () => {
     void refresh();

@@ -37,6 +37,8 @@ pub fn is_noisy_workspace_path(path: &Path) -> bool {
     norm.contains("/.git/objects/")
         || norm.contains("/.git/logs/")
         || norm.contains("/.git/refs/")
+        || norm.ends_with("/.git/index.lock")
+        || norm.ends_with("/.git/HEAD.lock")
         || norm.contains("/node_modules/")
 }
 

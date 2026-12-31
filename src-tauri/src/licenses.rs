@@ -1,7 +1,6 @@
-//! Third-party attribution shown in the About dialog: the app's runtime dependencies and the
-//! licenses of the code they bundle. Versions match packages/core-editor/package.json and the
-//! installed node_modules; CodeMirror, Lezer, mdast-util-*, mermaid and the micromark extensions
-//! are all MIT-licensed.
+//! Open-source license notices and third-party attributions shown under Help -> Licenses...
+//! Versions match packages/core-editor/package.json and installed node_modules; CodeMirror,
+//! Lezer, mdast-util-*, mermaid and the micromark extensions are all MIT-licensed.
 
 /// A third-party component bundled with the app.
 struct ThirdParty {
@@ -38,11 +37,49 @@ const THIRD_PARTY: &[ThirdParty] = &[
     ThirdParty { name: "micromark-extension-math", version: "3.1.0", license: "MIT" },
 ];
 
-/// The "Third-party licenses" block for the About dialog: one line per component.
+/// The "Third-party licenses" block: one line per component.
 pub fn third_party_licenses_text() -> String {
     let mut text = String::from("Third-party licenses:");
     for component in THIRD_PARTY {
         text.push_str(&format!("\n- {} v{} — {}", component.name, component.version, component.license));
     }
     text
+}
+
+/// Complete license notice including SuperMark's MIT license, upstream MarkEdit attribution,
+/// bundled font licenses, and runtime third-party packages.
+pub fn all_licenses_text() -> String {
+    format!(
+        "SuperMark — MIT License\nCopyright (c) 2026 firegong\n\n\
+        Permission is hereby granted, free of charge, to any person obtaining a copy of this software \
+        and associated documentation files (the \"Software\"), to deal in the Software without restriction, \
+        including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, \
+        and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, \
+        subject to the following conditions:\n\n\
+        The above copyright notice and this permission notice shall be included in all copies or substantial \
+        portions of the Software.\n\n\
+        Upstream attribution:\n\
+        - MarkEdit (MIT License, Copyright (c) 2023 MarkEdit.app / cyanzhong and contributors)\n\n\
+        Bundled fonts:\n\
+        - Pretendard (OFL-1.1, Copyright (c) 2021 Kil Hyung-jin)\n\
+        - D2Coding (OFL-1.1, Copyright (c) 2016-2024 NAVER Corp.)\n\n{}",
+        third_party_licenses_text()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn license_notice_includes_supermark_mit_fonts_and_runtime_deps() {
+        let notice = all_licenses_text();
+        assert!(notice.contains("SuperMark — MIT License"));
+        assert!(notice.contains("Copyright (c) 2026 firegong"));
+        assert!(notice.contains("MarkEdit (MIT License"));
+        assert!(notice.contains("Pretendard (OFL-1.1"));
+        assert!(notice.contains("D2Coding (OFL-1.1"));
+        assert!(notice.contains("Mermaid v12.3.0 — MIT"));
+        assert!(notice.contains("Graphviz (viz.js) v3.31.0 — MIT"));
+    }
 }

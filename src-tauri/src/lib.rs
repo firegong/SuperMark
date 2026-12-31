@@ -2,15 +2,16 @@ pub mod bridge;
 pub mod citations;
 pub mod clipboard_image;
 pub mod code_exec;
-pub mod compile;
 pub mod diagnostics;
 pub mod diagrams;
 pub mod document;
 pub mod drag_drop;
 pub mod extensions;
 pub mod git;
+pub mod hwpx;
 pub mod knowledge;
 pub mod licenses;
+pub mod markdown;
 pub mod menu;
 pub mod links;
 pub mod pandoc;
@@ -209,6 +210,45 @@ fn play_system_beep() {
     }
 }
 
+/// Renders Markdown natively in Rust on a blocking worker thread (`PERF-001` Phase 4).
+/// Returns `handled: false` immediately when SuperMark Format extensions require the TS engine.
+#[tauri::command]
+async fn render_markdown_native(markdown: String) -> Result<markdown::NativeRenderResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let res = markdown::render_markdown_native(&markdown);
+        if res.handled {
+            diagnostics::record_native_markdown_render(res.bytes, res.elapsed_ms);
+        }
+        res
+    })
+    .await
+    .map_err(|e| format!("native markdown worker failed: {e}"))
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PerfDiagnosticsReport {
+    startup: diagnostics::PerfSnapshot,
+    benchmark: Option<markdown::NativeBenchmarkReport>,
+    platform: &'static str,
+}
+
+/// Returns desktop startup timing milestones, last native render metrics, and an optional
+/// Rust Markdown throughput benchmark (`benchmark_lines` lines).
+#[tauri::command]
+async fn perf_diagnostics(benchmark_lines: Option<usize>) -> Result<PerfDiagnosticsReport, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let benchmark = benchmark_lines.map(markdown::benchmark_native_markdown);
+        PerfDiagnosticsReport {
+            startup: diagnostics::perf_snapshot(),
+            benchmark,
+            platform: std::env::consts::OS,
+        }
+    })
+    .await
+    .map_err(|e| format!("perf diagnostics failed: {e}"))
+}
+
 /// A link clicked in the preview.
 #[tauri::command]
 async fn open_link(window: WebviewWindow, href: String) -> Result<(), String> {
@@ -268,6 +308,10 @@ async fn handle_bridge_message(
         return Ok(Value::Null);
     }
 
+    if message.module_name == "core" && message.method_name == "notifyWindowDidLoad" {
+        diagnostics::record_window_did_load();
+    }
+
     let (response, followup_js) = dispatch_bridge_message(&label, &message, &doc_mgr)?;
 
     // Ctrl+click on a link in the editor.
@@ -325,9 +369,14 @@ async fn save_document_content(
             .trim_start_matches('.');
         let ext = if ext.is_empty() { "md" } else { ext };
         // Parent the dialog to the window so it is modal and the editor cannot change underneath it.
-        crate::document::add_document_file_filters(rfd::FileDialog::new().set_parent(&window), true)
-            .set_file_name(format!("Untitled.{ext}"))
-            .save_file()
+        crate::document::add_document_file_filters_async(
+            rfd::AsyncFileDialog::new().set_parent(&window),
+            true,
+        )
+        .set_file_name(format!("Untitled.{ext}"))
+        .save_file()
+        .await
+        .map(|handle| handle.path().to_path_buf())
     } else {
         existing_path
     };
@@ -364,6 +413,10 @@ async fn save_document_content(
         ))
     })?;
 
+    let is_workspace_bookmark_file = path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .ends_with("/.supermark/bookmark.json");
     let _ = doc_mgr.versions().record_version(&path, &formatted_text);
     doc_mgr.push_recent(path);
     doc_mgr.clear_backup_snapshot(&label);
@@ -376,11 +429,17 @@ async fn save_document_content(
     }
     // Only mark the buffer clean if it still holds exactly what was saved; edits made while the
     // save was in progress must keep the document dirty so closing still prompts.
+    let bookmark_reload_stmt = if is_workspace_bookmark_file {
+        "window.dispatchEvent(new CustomEvent('markedit-reload-bookmarks'));"
+    } else {
+        ""
+    };
     let saved_json = serde_json::to_string(&saved_editor_text).unwrap_or_else(|_| "null".to_string());
     let _ = window.eval(&format!(
-        "(function() {{ const saved = {saved_json}; const current = window.webModules?.core?.getEditorText?.(); if (current === undefined || current === saved) {{ {} }} {} }})();",
+        "(function() {{ const saved = {saved_json}; const current = window.webModules?.core?.getEditorText?.(); if (current === undefined || current === saved) {{ {} }} {} {} }})();",
         WebBridge::mark_content_clean(),
-        WebBridge::document_meta_changed(&encoding, line_endings)
+        WebBridge::document_meta_changed(&encoding, line_endings),
+        bookmark_reload_stmt
     ));
     Ok(true)
 }
@@ -430,8 +489,13 @@ async fn diagram_render_local(
             |tool| match tool {
                 "plantuml" => settings.plantuml_command.clone(),
                 "d2" => settings.d2_command.clone(),
-                // Graphviz is the `dot` command on PATH.
-                "graphviz" => "dot".to_string(),
+                "graphviz" => {
+                    if settings.graphviz_command.trim().is_empty() {
+                        "dot".to_string()
+                    } else {
+                        settings.graphviz_command.clone()
+                    }
+                }
                 other => other.to_string(),
             },
             &settings.java_home,
@@ -521,7 +585,273 @@ async fn doc_cache_write(
     code_exec::write_chunk_cache(&doc_dir, &label, &kind, &key, &content, &output)
 }
 
-/// Reports which local diagram tools are installed (Settings → Check Local Tools).
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExternalToolEntry {
+    tool: String,
+    setting_key: String,
+    configured_path: String,
+    resolved_path: Option<String>,
+    available: bool,
+    version: Option<String>,
+    error: Option<String>,
+    auto_connected: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExternalToolsSnapshot {
+    tools: Vec<ExternalToolEntry>,
+    settings: Value,
+}
+
+fn is_unset_or_default_tool_value(tool: &str, value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    match tool {
+        "pandoc" => trimmed.eq_ignore_ascii_case("pandoc"),
+        "plantuml" => trimmed.eq_ignore_ascii_case("plantuml"),
+        "d2" => trimmed.eq_ignore_ascii_case("d2"),
+        "graphviz" => trimmed.eq_ignore_ascii_case("dot") || trimmed.eq_ignore_ascii_case("graphviz"),
+        "git" => trimmed.eq_ignore_ascii_case("git"),
+        _ => false,
+    }
+}
+
+fn inspect_and_connect_external_tools_sync(
+    app: Option<&AppHandle>,
+    auto_connect: bool,
+    force_redetect: bool,
+) -> Result<ExternalToolsSnapshot, String> {
+    let mgr = SettingsManager::new();
+    inspect_and_connect_external_tools_with_mgr(&mgr, app, auto_connect, force_redetect)
+}
+
+fn inspect_and_connect_external_tools_with_mgr(
+    mgr: &SettingsManager,
+    app: Option<&AppHandle>,
+    auto_connect: bool,
+    force_redetect: bool,
+) -> Result<ExternalToolsSnapshot, String> {
+    let mut settings = mgr.load_user_settings();
+    let mut patch = serde_json::Map::new();
+    let mut tools = Vec::new();
+
+    // 1. Pandoc
+    let pandoc_configured = settings.pandoc_command.trim().to_string();
+    let mut pandoc_status = pandoc::pandoc_status_with_command(&pandoc_configured);
+    let mut pandoc_connected = false;
+    if auto_connect
+        && ((is_unset_or_default_tool_value("pandoc", &pandoc_configured) && (!pandoc_status.available || pandoc_configured != pandoc_status.command))
+            || (force_redetect && !pandoc_status.available))
+    {
+        let detected = pandoc::pandoc_status_with_command("");
+        if detected.available && !detected.command.trim().is_empty() {
+            if detected.command != pandoc_configured {
+                patch.insert("pandocCommand".to_string(), json!(detected.command));
+                settings.pandoc_command = detected.command.clone();
+                pandoc_connected = true;
+            }
+            pandoc_status = detected;
+        }
+    }
+    tools.push(ExternalToolEntry {
+        tool: "pandoc".to_string(),
+        setting_key: "pandocCommand".to_string(),
+        configured_path: settings.pandoc_command.clone(),
+        resolved_path: if pandoc_status.available {
+            Some(pandoc_status.command.clone())
+        } else {
+            None
+        },
+        available: pandoc_status.available,
+        version: pandoc_status.version,
+        error: pandoc_status.error,
+        auto_connected: pandoc_connected,
+    });
+
+    // 2. Java (OpenJDK) - check before PlantUML so PlantUML uses connected OpenJDK
+    let java_configured = settings.java_home.trim().to_string();
+    let mut java_status = diagrams::java_tool_status(&java_configured);
+    let mut java_connected = false;
+    if auto_connect
+        && (java_configured.is_empty() || (force_redetect && !java_status.available))
+    {
+        let detected = diagrams::java_tool_status("");
+        if detected.available {
+            if let Some(ref resolved) = detected.resolved_path {
+                if resolved != &java_configured {
+                    patch.insert("javaHome".to_string(), json!(resolved));
+                    settings.java_home = resolved.clone();
+                    java_connected = true;
+                }
+            }
+            java_status = detected;
+        }
+    }
+    tools.push(ExternalToolEntry {
+        tool: "java".to_string(),
+        setting_key: "javaHome".to_string(),
+        configured_path: settings.java_home.clone(),
+        resolved_path: java_status.resolved_path.clone(),
+        available: java_status.available,
+        version: java_status.version,
+        error: java_status.error,
+        auto_connected: java_connected,
+    });
+
+    // 3. PlantUML
+    let puml_configured = settings.plantuml_command.trim().to_string();
+    let mut puml_status = diagrams::tool_status_with_java("plantuml", &puml_configured, &settings.java_home);
+    let mut puml_connected = false;
+    if auto_connect
+        && (is_unset_or_default_tool_value("plantuml", &puml_configured)
+            || (force_redetect && !puml_status.available))
+    {
+        let detected = diagrams::tool_status_with_java("plantuml", "", &settings.java_home);
+        if detected.available {
+            if let Some(ref resolved) = detected.resolved_path {
+                if resolved != &puml_configured {
+                    patch.insert("plantumlCommand".to_string(), json!(resolved));
+                    settings.plantuml_command = resolved.clone();
+                    puml_connected = true;
+                }
+            }
+            puml_status = detected;
+        }
+    }
+    tools.push(ExternalToolEntry {
+        tool: "plantuml".to_string(),
+        setting_key: "plantumlCommand".to_string(),
+        configured_path: settings.plantuml_command.clone(),
+        resolved_path: puml_status.resolved_path.clone(),
+        available: puml_status.available,
+        version: puml_status.version,
+        error: puml_status.error,
+        auto_connected: puml_connected,
+    });
+
+    // 4. D2
+    let d2_configured = settings.d2_command.trim().to_string();
+    let mut d2_status = diagrams::tool_status("d2", &d2_configured);
+    let mut d2_connected = false;
+    if auto_connect
+        && (is_unset_or_default_tool_value("d2", &d2_configured)
+            || (force_redetect && !d2_status.available))
+    {
+        let detected = diagrams::tool_status("d2", "");
+        if detected.available {
+            if let Some(ref resolved) = detected.resolved_path {
+                if resolved != &d2_configured {
+                    patch.insert("d2Command".to_string(), json!(resolved));
+                    settings.d2_command = resolved.clone();
+                    d2_connected = true;
+                }
+            }
+            d2_status = detected;
+        }
+    }
+    tools.push(ExternalToolEntry {
+        tool: "d2".to_string(),
+        setting_key: "d2Command".to_string(),
+        configured_path: settings.d2_command.clone(),
+        resolved_path: d2_status.resolved_path.clone(),
+        available: d2_status.available,
+        version: d2_status.version,
+        error: d2_status.error,
+        auto_connected: d2_connected,
+    });
+
+    // 5. Graphviz (dot)
+    let gv_configured = settings.graphviz_command.trim().to_string();
+    let mut gv_status = diagrams::tool_status("graphviz", &gv_configured);
+    let mut gv_connected = false;
+    if auto_connect
+        && (is_unset_or_default_tool_value("graphviz", &gv_configured)
+            || (force_redetect && !gv_status.available))
+    {
+        let detected = diagrams::tool_status("graphviz", "");
+        if detected.available {
+            if let Some(ref resolved) = detected.resolved_path {
+                if resolved != &gv_configured {
+                    patch.insert("graphvizCommand".to_string(), json!(resolved));
+                    settings.graphviz_command = resolved.clone();
+                    gv_connected = true;
+                }
+            }
+            gv_status = detected;
+        }
+    }
+    tools.push(ExternalToolEntry {
+        tool: "graphviz".to_string(),
+        setting_key: "graphvizCommand".to_string(),
+        configured_path: settings.graphviz_command.clone(),
+        resolved_path: gv_status.resolved_path.clone(),
+        available: gv_status.available,
+        version: gv_status.version,
+        error: gv_status.error,
+        auto_connected: gv_connected,
+    });
+
+    // 6. Git
+    let git_configured = settings.git_command.trim().to_string();
+    let mut git_status = git::git_tool_status(&git_configured);
+    let mut git_connected = false;
+    if auto_connect
+        && (is_unset_or_default_tool_value("git", &git_configured)
+            || (force_redetect && !git_status.available))
+    {
+        let detected = git::git_tool_status("");
+        if detected.available {
+            if let Some(ref resolved) = detected.resolved_path {
+                if resolved != &git_configured {
+                    patch.insert("gitCommand".to_string(), json!(resolved));
+                    settings.git_command = resolved.clone();
+                    git_connected = true;
+                }
+            }
+            git_status = detected;
+        }
+    }
+    tools.push(ExternalToolEntry {
+        tool: "git".to_string(),
+        setting_key: "gitCommand".to_string(),
+        configured_path: settings.git_command.clone(),
+        resolved_path: git_status.resolved_path.clone(),
+        available: git_status.available,
+        version: git_status.version,
+        error: git_status.error,
+        auto_connected: git_connected,
+    });
+
+    if !patch.is_empty() {
+        if let Some(handle) = app {
+            if let Some(watcher) = handle.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+                watcher.ignore(mgr.settings_file_path());
+            }
+        }
+        let updated = mgr.update_user_settings(&Value::Object(patch))?;
+        git::set_git_command(&updated.git_command);
+        if let Some(handle) = app {
+            let sync_js = mgr.build_live_sync_js(&updated);
+            for (_, webview) in handle.webview_windows() {
+                let _ = webview.eval(&sync_js);
+            }
+        }
+        settings = updated;
+    } else {
+        git::set_git_command(&settings.git_command);
+    }
+
+    Ok(ExternalToolsSnapshot {
+        tools,
+        settings: settings.to_frontend_value(),
+    })
+}
+
+/// Reports which local diagram & export tools are installed (Settings → Check Local Tools).
 #[tauri::command]
 async fn diagram_tools_status() -> Result<Vec<diagrams::ToolStatus>, String> {
     let settings = SettingsManager::new().load_user_settings();
@@ -530,11 +860,71 @@ async fn diagram_tools_status() -> Result<Vec<diagrams::ToolStatus>, String> {
             diagrams::java_tool_status(&settings.java_home),
             diagrams::tool_status_with_java("plantuml", &settings.plantuml_command, &settings.java_home),
             diagrams::tool_status("d2", &settings.d2_command),
-            diagrams::tool_status("graphviz", "dot"),
+            diagrams::tool_status("graphviz", &settings.graphviz_command),
         ]
     })
     .await
     .map_err(|err| err.to_string())
+}
+
+/// Auto-detects non-embedded external tools (Pandoc, OpenJDK, PlantUML, D2, Graphviz, Git),
+/// optionally connects found paths into user settings, and returns detailed status + settings.
+#[tauri::command]
+async fn inspect_external_tools(
+    app: AppHandle,
+    auto_connect: Option<bool>,
+    force_redetect: Option<bool>,
+) -> Result<ExternalToolsSnapshot, String> {
+    let should_connect = auto_connect.unwrap_or(true);
+    let force = force_redetect.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        inspect_and_connect_external_tools_sync(Some(&app), should_connect, force)
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+/// Opens a native file or folder picker for connecting a non-embedded external executable/runtime.
+#[tauri::command]
+async fn pick_tool_executable(
+    window: WebviewWindow,
+    tool: String,
+) -> Result<Option<String>, String> {
+    let title = match tool.as_str() {
+        "pandoc" => "Select Pandoc Executable",
+        "java" => "Select OpenJDK / Java Folder",
+        "plantuml" => "Select PlantUML Executable or plantuml.jar",
+        "d2" => "Select D2 Executable",
+        "graphviz" => "Select Graphviz (dot) Executable",
+        "git" => "Select Git Executable",
+        _ => "Select External Tool Executable",
+    };
+
+    if tool == "java" {
+        return Ok(rfd::AsyncFileDialog::new()
+            .set_title(title)
+            .set_parent(&window)
+            .pick_folder()
+            .await
+            .map(|handle| handle.path().to_string_lossy().into_owned()));
+    }
+
+    #[allow(unused_mut)]
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title(title)
+        .set_parent(&window);
+    #[cfg(windows)]
+    {
+        if tool == "plantuml" {
+            dialog = dialog.add_filter("Executable or JAR", &["jar", "exe", "cmd", "bat"]);
+        } else {
+            dialog = dialog.add_filter("Executable", &["exe", "cmd", "bat"]);
+        }
+    }
+    Ok(dialog
+        .pick_file()
+        .await
+        .map(|handle| handle.path().to_string_lossy().into_owned()))
 }
 
 /// Searches the system for installed OpenJDK / Java runtimes (Settings → Find OpenJDK).
@@ -733,6 +1123,7 @@ async fn settings_update(
         watcher.ignore(mgr.settings_file_path());
     }
     let updated = mgr.update_user_settings(&patch)?;
+    git::set_git_command(&updated.git_command);
     menu::sync_theme_mode_menu(&app, updated.appearance == "dark");
     windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&updated));
     let sync_js = mgr.build_live_sync_js(&updated);
@@ -749,6 +1140,7 @@ async fn settings_reset(app: AppHandle) -> Result<Value, String> {
         watcher.ignore(mgr.settings_file_path());
     }
     let defaults = mgr.reset_user_settings()?;
+    git::set_git_command(&defaults.git_command);
     menu::sync_theme_mode_menu(&app, defaults.appearance == "dark");
     windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&defaults));
     let sync_js = mgr.build_live_sync_js(&defaults);
@@ -825,34 +1217,114 @@ async fn write_file_text(path: String, content: String) -> Result<(), String> {
     .map_err(|error| error.to_string())?
 }
 
-/// Loads workspace reading-position bookmarks from `<folder>/.supermark/bookmarks.json`.
-#[tauri::command]
-async fn workspace_bookmarks_load(folder: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let path = std::path::Path::new(&folder)
-            .join(".supermark")
-            .join("bookmarks.json");
-        match std::fs::read_to_string(&path) {
-            Ok(content) => Ok(content),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-            Err(error) => Err(error.to_string()),
-        }
-    })
-    .await
-    .map_err(|error| error.to_string())?
+#[derive(serde::Serialize)]
+struct AppLicenseInfo {
+    version: String,
+    author: String,
+    #[serde(rename = "licensesText")]
+    licenses_text: String,
 }
 
-/// Saves workspace reading-position bookmarks to `<folder>/.supermark/bookmarks.json`.
+/// Returns application metadata (version, author) and license notices for About / Help dialogs.
+#[tauri::command]
+fn get_app_license_info() -> AppLicenseInfo {
+    AppLicenseInfo {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        author: "firegong".to_string(),
+        licenses_text: crate::licenses::all_licenses_text(),
+    }
+}
+
+const DEFAULT_BOOKMARK_STORE_JSON: &str = r##"{
+  "version": 1,
+  "tags": [
+    {
+      "id": "reading",
+      "label": "다음 읽을 곳",
+      "icon": "📍",
+      "mode": "single",
+      "color": "#2563eb"
+    },
+    {
+      "id": "revisit",
+      "label": "다시 보기",
+      "icon": "🔖",
+      "mode": "multi",
+      "color": "#d97706"
+    },
+    {
+      "id": "important",
+      "label": "중요",
+      "icon": "⭐",
+      "mode": "multi",
+      "color": "#dc2626"
+    },
+    {
+      "id": "todo",
+      "label": "확인 필요",
+      "icon": "❓",
+      "mode": "multi",
+      "color": "#7c3aed"
+    }
+  ],
+  "bookmarks": []
+}
+"##;
+
+fn load_workspace_bookmark_store(folder: &str) -> Result<String, String> {
+    let folder_path = std::path::Path::new(folder);
+    let dir = folder_path.join(".supermark");
+    let path = dir.join("bookmark.json");
+    match std::fs::read_to_string(&path) {
+        Ok(content) => Ok(content),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let legacy_path = dir.join("bookmarks.json");
+            match std::fs::read_to_string(&legacy_path) {
+                Ok(legacy) => {
+                    let _ = std::fs::create_dir_all(&dir);
+                    let _ = std::fs::write(&path, legacy.as_bytes());
+                    Ok(legacy)
+                }
+                Err(legacy_err) if legacy_err.kind() == std::io::ErrorKind::NotFound => {
+                    if folder_path.is_dir() {
+                        std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+                        std::fs::write(&path, DEFAULT_BOOKMARK_STORE_JSON.as_bytes())
+                            .map_err(|err| err.to_string())?;
+                        Ok(DEFAULT_BOOKMARK_STORE_JSON.to_string())
+                    } else {
+                        Ok(String::new())
+                    }
+                }
+                Err(legacy_err) => Err(legacy_err.to_string()),
+            }
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn save_workspace_bookmark_store(folder: &str, content: &str) -> Result<(), String> {
+    let dir = std::path::Path::new(folder).join(".supermark");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let path = dir.join("bookmark.json");
+    std::fs::write(&path, content.as_bytes()).map_err(|error| error.to_string())
+}
+
+/// Loads workspace reading-position bookmarks and tag presets from `<folder>/.supermark/bookmark.json`.
+/// Migrates legacy `<folder>/.supermark/bookmarks.json` automatically and initializes a default
+/// `bookmark.json` inside `<folder>/.supermark/` when opening an existing folder.
+#[tauri::command]
+async fn workspace_bookmarks_load(folder: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || load_workspace_bookmark_store(&folder))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Saves workspace reading-position bookmarks and tag presets to `<folder>/.supermark/bookmark.json`.
 #[tauri::command]
 async fn workspace_bookmarks_save(folder: String, content: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let dir = std::path::Path::new(&folder).join(".supermark");
-        std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-        let path = dir.join("bookmarks.json");
-        std::fs::write(&path, content.as_bytes()).map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || save_workspace_bookmark_store(&folder, &content))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// Paginates the full document rendered in the webview into a temporary PDF and returns its page count & thumbnails.
@@ -902,6 +1374,52 @@ async fn save_pdf_pages(
         decorations.as_ref(),
     )
     .await
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PickedPdfImagePayload {
+    file_name: String,
+    data_url: String,
+}
+
+/// Opens a native PNG/JPG image picker and returns a validated base64 data URL for PDF headers/footers.
+#[tauri::command]
+async fn pick_pdf_decoration_image(
+    window: WebviewWindow,
+) -> Result<Option<PickedPdfImagePayload>, String> {
+    let handle = rfd::AsyncFileDialog::new()
+        .set_title("Select Header/Footer Image (PNG / JPG)")
+        .add_filter("PNG / JPG Images", &["png", "jpg", "jpeg"])
+        .set_parent(&window)
+        .pick_file()
+        .await;
+    let Some(file) = handle else {
+        return Ok(None);
+    };
+    let path = file.path().to_path_buf();
+    let file_name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("image.png")
+        .to_string();
+    let bytes = std::fs::read(&path).map_err(|e| format!("Failed to read image: {e}"))?;
+    if bytes.len() > 10 * 1024 * 1024 {
+        return Err("Image file is too large (maximum 10 MB).".to_string());
+    }
+    let data_url = pdf::encode_png_or_jpg_bytes(&bytes, Some(&file_name))?;
+    Ok(Some(PickedPdfImagePayload {
+        file_name,
+        data_url,
+    }))
+}
+
+/// Builds `@page` margin-box CSS and watermark HTML for print-based WebView2 PDF export.
+#[tauri::command]
+fn build_pdf_decoration_injection_cmd(
+    decorations: pdf::PdfDecorationOptions,
+) -> pdf::PdfDecorationInjection {
+    pdf::build_pdf_decoration_injection(&decorations)
 }
 
 /// Writes selected pages of a prepared paginated PDF as PNG or JPG image files.
@@ -1349,8 +1867,12 @@ async fn workspace_file_index(folder: String) -> Result<Vec<WorkspaceFileEntry>,
 }
 
 #[tauri::command]
-async fn pick_folder() -> Result<Option<String>, String> {
-    Ok(rfd::FileDialog::new().pick_folder().map(|p| p.to_string_lossy().into_owned()))
+async fn pick_folder(window: WebviewWindow) -> Result<Option<String>, String> {
+    Ok(rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .pick_folder()
+        .await
+        .map(|handle| handle.path().to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -1811,10 +2333,14 @@ async fn git_is_repo(folder: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
-async fn pick_file() -> Result<Option<String>, String> {
-    Ok(crate::document::add_document_file_filters(rfd::FileDialog::new(), true)
-        .pick_file()
-        .map(|p| p.to_string_lossy().into_owned()))
+async fn pick_file(window: WebviewWindow) -> Result<Option<String>, String> {
+    Ok(crate::document::add_document_file_filters_async(
+        rfd::AsyncFileDialog::new().set_parent(&window),
+        true,
+    )
+    .pick_file()
+    .await
+    .map(|handle| handle.path().to_string_lossy().into_owned()))
 }
 
 #[derive(serde::Serialize)]
@@ -1927,12 +2453,14 @@ async fn open_document(window: WebviewWindow, app: AppHandle, path: String) -> R
     let text = match temp_session.load_from_path(&path) {
         Ok(text) => text,
         Err(error) => {
-            let _ = rfd::MessageDialog::new()
+            let _ = rfd::AsyncMessageDialog::new()
+                .set_parent(&window)
                 .set_title("SuperMark")
                 .set_description(format!("Failed to open file:\n{error}"))
                 .set_level(rfd::MessageLevel::Error)
                 .set_buttons(rfd::MessageButtons::Ok)
-                .show();
+                .show()
+                .await;
             return Ok(());
         }
     };
@@ -2040,9 +2568,7 @@ async fn update_links_for_rename(
     new_path: String,
 ) -> Result<knowledge::LinkRefactorReport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let report = knowledge::update_links_for_rename(&folder, &old_path, &new_path)?;
-        let _ = compile::update_compile_manifest_for_rename(&folder, &old_path, &new_path);
-        Ok(report)
+        knowledge::update_links_for_rename(&folder, &old_path, &new_path)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2076,9 +2602,12 @@ async fn workspace_citations(
 
 #[tauri::command]
 async fn pandoc_status() -> Result<pandoc::PandocStatus, String> {
-    tauri::async_runtime::spawn_blocking(pandoc::pandoc_status)
-        .await
-        .map_err(|e| e.to_string())
+    let settings = SettingsManager::new().load_user_settings();
+    tauri::async_runtime::spawn_blocking(move || {
+        pandoc::pandoc_status_with_command(&settings.pandoc_command)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2089,8 +2618,10 @@ async fn pandoc_export(
     format: String,
     assets: Vec<pandoc::PandocAsset>,
 ) -> Result<pandoc::PandocExportResult, String> {
+    let settings = SettingsManager::new().load_user_settings();
     tauri::async_runtime::spawn_blocking(move || {
-        pandoc::run_pandoc_export(
+        pandoc::run_pandoc_export_with_configured(
+            &settings.pandoc_command,
             source_path.as_deref(),
             &staged_markdown,
             &output_path,
@@ -2508,6 +3039,7 @@ fn fit_window_to_screen<R: Runtime>(window: &WebviewWindow<R>, center: bool) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    diagnostics::record_startup_start();
     let init_script = build_bootstrap_script();
 
     tauri::Builder::default()
@@ -2580,11 +3112,20 @@ pub fn run() {
                 .initialization_script(&init_script)
                 .visible(false)
                 .build()?;
-            let initial_is_dark = windows_theme::is_dark_for_settings(&SettingsManager::new().load_user_settings());
+            let initial_settings = SettingsManager::new().load_user_settings();
+            git::set_git_command(&initial_settings.git_command);
+            let initial_is_dark = windows_theme::is_dark_for_settings(&initial_settings);
             windows_theme::apply_app_theme(app_handle, initial_is_dark);
             fit_window_to_screen(&main_window, true);
             let _ = main_window.show();
             let _ = main_window.set_focus();
+
+            // Auto-detect and connect non-embedded external tools (Pandoc, OpenJDK, PlantUML, D2,
+            // Graphviz, Git) in the background so Settings displays discovered paths immediately.
+            let tools_app = app_handle.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let _ = inspect_and_connect_external_tools_sync(Some(&tools_app), true, false);
+            });
 
             let doc_mgr = app.state::<DocumentManager>();
 
@@ -2607,6 +3148,7 @@ pub fn run() {
                 let settings_norm = crate::document::watcher::normalize_path(&settings_mgr.settings_file_path());
                 if crate::document::watcher::normalize_path(&path) == settings_norm {
                     if let Some(reloaded) = settings_mgr.try_load_valid_user_settings() {
+                        git::set_git_command(&reloaded.git_command);
                         menu::sync_theme_mode_menu(&app, reloaded.appearance == "dark");
                         windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&reloaded));
                         let sync_js = settings_mgr.build_live_sync_js(&reloaded);
@@ -2894,6 +3436,7 @@ pub fn run() {
                 }
             });
 
+            diagnostics::record_setup_complete();
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -3001,19 +3544,6 @@ pub fn run() {
             workspace_citations,
             pandoc_status,
             pandoc_export,
-            compile::compile_config_load,
-            compile::compile_config_save,
-            compile::compile_read_sources,
-            compile::compile_read_asset_bytes,
-            compile::compile_pick_cover_image,
-            compile::compile_package_epub,
-            compile::compile_package_html,
-            compile::compile_package_fb2,
-            compile::compile_package_mobi,
-            compile::compile_package_markdown,
-            compile::compile_package_pdf,
-            compile::compile_package_pandoc,
-            compile::compile_open_output,
             list_templates,
             open_templates_folder,
             slide_preview_state_changed,
@@ -3065,6 +3595,8 @@ pub fn run() {
             git_is_repo,
             extensions_bootstrap,
             diagram_tools_status,
+            inspect_external_tools,
+            pick_tool_executable,
             find_java_installations,
             install_extension_from_url,
             extensions_get_state,
@@ -3085,6 +3617,8 @@ pub fn run() {
             prepare_pdf_export,
             render_pdf_thumbnails,
             save_pdf_pages,
+            pick_pdf_decoration_image,
+            build_pdf_decoration_injection_cmd,
             save_pdf_pages_as_images,
             prepare_image_export,
             save_image_export,
@@ -3093,6 +3627,9 @@ pub fn run() {
             versions_get_content,
             versions_restore,
             versions_delete_all,
+            get_app_license_info,
+            render_markdown_native,
+            perf_diagnostics,
             open_link
         ])
         .build(tauri::generate_context!())
@@ -3202,5 +3739,67 @@ mod tests {
         assert!(names.contains(&"docs"));
         assert!(names.contains(&".gitignore"));
         assert!(names.contains(&"README.md"));
+    }
+
+    #[test]
+    fn workspace_bookmark_store_initializes_and_migrates_bookmark_json() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path();
+        let root_str = root.to_string_lossy().into_owned();
+
+        // Initializing an empty folder creates .supermark/bookmark.json with preset tags
+        let created = super::load_workspace_bookmark_store(&root_str).expect("init bookmark.json");
+        assert!(root.join(".supermark/bookmark.json").is_file());
+        let parsed: serde_json::Value = serde_json::from_str(&created).expect("valid json");
+        assert_eq!(parsed["version"], 1);
+        assert!(parsed["tags"].as_array().is_some_and(|t| t.len() == 4));
+
+        // Legacy .supermark/bookmarks.json migrates automatically when bookmark.json is missing
+        let legacy_dir = tempfile::tempdir().expect("legacy tempdir");
+        let legacy_root = legacy_dir.path();
+        std::fs::create_dir_all(legacy_root.join(".supermark")).unwrap();
+        std::fs::write(
+            legacy_root.join(".supermark/bookmarks.json"),
+            r#"{"version":1,"bookmarks":[]}"#,
+        )
+        .unwrap();
+        let migrated = super::load_workspace_bookmark_store(&legacy_root.to_string_lossy())
+            .expect("migrate legacy");
+        assert!(migrated.contains("\"bookmarks\":[]"));
+        assert!(legacy_root.join(".supermark/bookmark.json").is_file());
+    }
+
+    #[test]
+    fn external_tools_inspector_preserves_custom_paths_and_connects_unset_defaults() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mgr = crate::settings::SettingsManager::with_dir(dir.path());
+        mgr.update_user_settings(&serde_json::json!({
+            "pandocCommand": "/custom/nonexistent/pandoc-manual",
+            "gitCommand": "",
+        }))
+        .expect("seed settings");
+
+        // Regular auto-connect must keep explicit custom paths intact without clobbering them.
+        let snapshot = super::inspect_and_connect_external_tools_with_mgr(&mgr, None, true, false)
+            .expect("inspect tools");
+
+        let pandoc_entry = snapshot
+            .tools
+            .iter()
+            .find(|t| t.tool == "pandoc")
+            .expect("pandoc entry");
+        assert_eq!(pandoc_entry.configured_path, "/custom/nonexistent/pandoc-manual");
+        assert!(!pandoc_entry.available);
+
+        let git_entry = snapshot
+            .tools
+            .iter()
+            .find(|t| t.tool == "git")
+            .expect("git entry");
+        if git_entry.available {
+            assert!(git_entry.auto_connected);
+            assert!(!git_entry.configured_path.is_empty());
+            assert_eq!(mgr.load_user_settings().git_command, git_entry.configured_path);
+        }
     }
 }

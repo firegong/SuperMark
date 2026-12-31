@@ -1924,19 +1924,7 @@ function documentFingerprint(context: SuperContext): string {
  */
 function stateToken(context: SuperContext): string {
   const counters = context.counters;
-  return [
-    counters.fig,
-    counters.tbl,
-    counters.eq,
-    counters.lst,
-    counters.example,
-    context.headings.length,
-    context.labels.size,
-    context.usedIds.size,
-    context.exampleLabels.size,
-    context.footnoteOrder.length,
-    context.duplicateLabels.size,
-  ].join('.');
+  return `${counters.fig}.${counters.tbl}.${counters.eq}.${counters.lst}.${counters.example}.${context.headings.length}.${context.labels.size}.${context.usedIds.size}.${context.exampleLabels.size}.${context.footnoteOrder.length}.${context.duplicateLabels.size}`;
 }
 
 function dispatchBlock(lines: SourceLine[], index: number, context: SuperContext, tight: boolean): { html: string; consumed: number } {

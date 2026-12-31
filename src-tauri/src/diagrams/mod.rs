@@ -43,6 +43,7 @@ impl LocalRenderError {
 pub struct ToolStatus {
     pub tool: String,
     pub command: String,
+    pub resolved_path: Option<String>,
     pub available: bool,
     pub version: Option<String>,
     pub error: Option<String>,
@@ -211,9 +212,71 @@ fn path_search_dirs() -> Vec<PathBuf> {
     if cfg!(target_os = "macos") {
         dirs.push(PathBuf::from("/opt/homebrew/bin"));
         dirs.push(PathBuf::from("/usr/local/bin"));
+        dirs.push(PathBuf::from("/opt/local/bin"));
+    } else if cfg!(windows) {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let local_path = PathBuf::from(&local);
+            dirs.push(local_path.join("Programs"));
+            dirs.push(local_path.join("Microsoft").join("WinGet").join("Links"));
+            dirs.push(local_path.join("Pandoc"));
+        }
+        if let Some(profile) = std::env::var_os("USERPROFILE") {
+            dirs.push(PathBuf::from(profile).join("scoop").join("shims"));
+        }
+        if let Some(pd) = std::env::var_os("ProgramData") {
+            dirs.push(PathBuf::from(pd).join("chocolatey").join("bin"));
+        }
+        for env_var in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+            if let Some(pf) = std::env::var_os(env_var) {
+                let pf_path = PathBuf::from(pf);
+                dirs.push(pf_path.join("Pandoc"));
+                dirs.push(pf_path.join("Graphviz").join("bin"));
+                dirs.push(pf_path.join("D2"));
+                dirs.push(pf_path.join("PlantUML"));
+                dirs.push(pf_path.join("Git").join("cmd"));
+            }
+        }
+    } else {
+        dirs.push(PathBuf::from("/usr/local/bin"));
+        dirs.push(PathBuf::from("/usr/bin"));
+        dirs.push(PathBuf::from("/snap/bin"));
+        if let Ok(home) = std::env::var("HOME") {
+            dirs.push(PathBuf::from(home).join(".local").join("bin"));
+        }
     }
 
     dirs
+}
+
+fn find_plantuml_jar_fallback() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if cfg!(target_os = "macos") {
+        candidates.push(PathBuf::from("/opt/homebrew/opt/plantuml/libexec/plantuml.jar"));
+        candidates.push(PathBuf::from("/usr/local/opt/plantuml/libexec/plantuml.jar"));
+    } else if cfg!(windows) {
+        if let Some(profile) = std::env::var_os("USERPROFILE") {
+            candidates.push(
+                PathBuf::from(profile)
+                    .join("scoop")
+                    .join("apps")
+                    .join("plantuml")
+                    .join("current")
+                    .join("plantuml.jar"),
+            );
+        }
+        if let Some(pf) = std::env::var_os("ProgramFiles") {
+            candidates.push(PathBuf::from(pf).join("PlantUML").join("plantuml.jar"));
+        }
+    } else {
+        candidates.push(PathBuf::from("/usr/share/plantuml/plantuml.jar"));
+        candidates.push(PathBuf::from("/usr/local/share/plantuml/plantuml.jar"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+/// Searches standard install locations and PATH for PlantUML (binary or `plantuml.jar`).
+pub fn detect_plantuml_command() -> Option<PathBuf> {
+    find_executable("plantuml").or_else(find_plantuml_jar_fallback)
 }
 
 fn find_all_executables(name: &str) -> Vec<PathBuf> {
@@ -312,8 +375,24 @@ pub fn resolve_command_with_java(
         return Ok((PathBuf::from(java.executable), rest.to_vec(), envs));
     }
 
-    let program = find_executable(first)
-        .ok_or_else(|| LocalRenderError::NotInstalled(format!("'{first}' was not found on PATH")))?;
+    let program = if let Some(found) = find_executable(first) {
+        found
+    } else if first.eq_ignore_ascii_case("plantuml") {
+        if let Some(jar) = find_plantuml_jar_fallback() {
+            let java = resolve_java_cached(java_home)?;
+            let envs = java_env_overrides(&java);
+            let mut args = vec!["-jar".to_string(), jar.to_string_lossy().into_owned()];
+            args.extend(rest.iter().cloned());
+            return Ok((PathBuf::from(java.executable), args, envs));
+        }
+        return Err(LocalRenderError::NotInstalled(format!(
+            "'{first}' was not found on PATH"
+        )));
+    } else {
+        return Err(LocalRenderError::NotInstalled(format!(
+            "'{first}' was not found on PATH"
+        )));
+    };
 
     let is_plantuml_cmd = Path::new(first)
         .file_stem()
@@ -575,6 +654,7 @@ pub fn java_tool_status(configured_java_home: &str) -> ToolStatus {
             ToolStatus {
                 tool: "java".to_string(),
                 command: inst.java_home.clone(),
+                resolved_path: Some(inst.java_home.clone()),
                 available: true,
                 version: Some(format!("{ver} — {}", inst.java_home)),
                 error: None,
@@ -583,6 +663,7 @@ pub fn java_tool_status(configured_java_home: &str) -> ToolStatus {
         Err(err) => ToolStatus {
             tool: "java".to_string(),
             command: configured_java_home.trim().to_string(),
+            resolved_path: None,
             available: false,
             version: None,
             error: Some(err.to_bridge_string()),
@@ -1113,16 +1194,34 @@ pub fn tool_status_with_java(tool: &str, command_spec: &str, java_home: &str) ->
         return java_tool_status(java_home);
     }
 
+    let default_cmd = match tool {
+        "graphviz" => "dot",
+        other => other,
+    };
+    let effective_spec = if command_spec.trim().is_empty() {
+        default_cmd
+    } else {
+        command_spec.trim()
+    };
+
     let mut status = ToolStatus {
         tool: tool.to_string(),
-        command: command_spec.to_string(),
+        command: effective_spec.to_string(),
+        resolved_path: None,
         available: false,
         version: None,
         error: None,
     };
 
-    match resolve_command_with_java(command_spec, java_home) {
+    match resolve_command_with_java(effective_spec, java_home) {
         Ok((program, mut args, env)) => {
+            // If `-jar <path>` was resolved (either directly or via plantuml.jar fallback),
+            // expose the jar path as resolved_path rather than only the java host binary.
+            let detected_target = if args.len() >= 2 && args[0] == "-jar" {
+                args[1].clone()
+            } else {
+                program.to_string_lossy().into_owned()
+            };
             args.push(match tool {
                 "plantuml" => "-version".into(),
                 "graphviz" => "-V".into(),
@@ -1131,6 +1230,10 @@ pub fn tool_status_with_java(tool: &str, command_spec: &str, java_home: &str) ->
             match run_process_with_env(&program, &args, b"", &env, Duration::from_secs(20)) {
                 Ok(output) => {
                     status.available = true;
+                    status.resolved_path = Some(detected_target.clone());
+                    if command_spec.trim().is_empty() || command_spec.trim() == default_cmd {
+                        status.command = detected_target;
+                    }
                     status.version = String::from_utf8_lossy(&output.stdout)
                         .lines()
                         .chain(String::from_utf8_lossy(&output.stderr).lines())

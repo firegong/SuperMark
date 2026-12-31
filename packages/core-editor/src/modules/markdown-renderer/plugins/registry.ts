@@ -196,37 +196,127 @@ export function diagramError(message: string, code: string): string {
   return `<div class="markedit-diagram is-error"><div class="markedit-diagram-status">${escapeHtml(message)}</div><pre class="markedit-diagram-source"><code>${escapeHtml(code)}</code></pre></div>`;
 }
 
-/**
- * Completes every pending diagram placeholder inside `root`. Safe to call repeatedly: each
- * placeholder is hydrated once.
- */
-export async function hydrateDiagrams(root: ParentNode): Promise<void> {
-  const pending = Array.from(root.querySelectorAll<HTMLElement>('.markedit-diagram.is-pending[data-diagram-plugin]:not([data-hydrating])'));
-  await Promise.all(pending.map(async element => {
-    element.dataset.hydrating = 'true';
-    const plugin = diagramPlugins.find(item => item.id === element.dataset.diagramPlugin);
-    const code = element.querySelector('.markedit-diagram-source code')?.textContent ?? '';
-    const lang = element.dataset.diagramLang ?? '';
-    if (plugin?.hydrate === undefined) {
-      return;
-    }
+export interface HydrateDiagramsOptions {
+  /** Scroll container for viewport-based lazy hydration; omit to hydrate every pending diagram eagerly. */
+  viewportRoot?: Element | null;
+  /** Intersection margin around `viewportRoot` (defaults to `'600px 0px'`). */
+  rootMargin?: string;
+  /** Optional callback fired after lazy off-screen diagrams finish hydrating. */
+  onHydrated?: () => void;
+}
 
-    try {
-      const options = new Map<string, string>();
-      if (element.dataset.diagramFormat !== undefined && element.dataset.diagramFormat.length > 0) {
-        options.set('format', element.dataset.diagramFormat);
-      }
-      if (element.dataset.diagramLabel !== undefined && element.dataset.diagramLabel.length > 0) {
-        options.set('label', element.dataset.diagramLabel);
-      }
-      if (element.dataset.diagramCache !== undefined && element.dataset.diagramCache.length > 0) {
-        options.set('cache', element.dataset.diagramCache);
-      }
-      await plugin.hydrate(element, code, lang, context(options.size > 0 ? options : undefined));
-    } catch (error) {
-      markDiagramFailed(element, `The ${plugin.name} renderer failed: ${String(error)}`);
+const activeDiagramObservers = new WeakMap<ParentNode, IntersectionObserver>();
+
+async function hydrateDiagramElement(element: HTMLElement): Promise<boolean> {
+  if (element.dataset.hydrating === 'true' || !element.classList.contains('is-pending')) {
+    return false;
+  }
+  element.dataset.hydrating = 'true';
+  const plugin = diagramPlugins.find(item => item.id === element.dataset.diagramPlugin);
+  const code = element.querySelector('.markedit-diagram-source code')?.textContent ?? '';
+  const lang = element.dataset.diagramLang ?? '';
+  if (plugin?.hydrate === undefined) {
+    return false;
+  }
+
+  try {
+    const options = new Map<string, string>();
+    if (element.dataset.diagramFormat !== undefined && element.dataset.diagramFormat.length > 0) {
+      options.set('format', element.dataset.diagramFormat);
     }
-  }));
+    if (element.dataset.diagramLabel !== undefined && element.dataset.diagramLabel.length > 0) {
+      options.set('label', element.dataset.diagramLabel);
+    }
+    if (element.dataset.diagramCache !== undefined && element.dataset.diagramCache.length > 0) {
+      options.set('cache', element.dataset.diagramCache);
+    }
+    await plugin.hydrate(element, code, lang, context(options.size > 0 ? options : undefined));
+    return true;
+  } catch (error) {
+    markDiagramFailed(element, `The ${plugin.name} renderer failed: ${String(error)}`);
+    return false;
+  }
+}
+
+/**
+ * Completes pending diagram placeholders inside `root`. Safe to call repeatedly: each
+ * placeholder is hydrated once. When `options.viewportRoot` is supplied, off-screen diagrams
+ * are deferred via `IntersectionObserver` until scrolled near the viewport.
+ */
+export async function hydrateDiagrams(root: ParentNode, options?: HydrateDiagramsOptions): Promise<void> {
+  const existingObserver = activeDiagramObservers.get(root);
+  if (existingObserver !== undefined) {
+    existingObserver.disconnect();
+    activeDiagramObservers.delete(root);
+  }
+
+  const pending = Array.from(root.querySelectorAll<HTMLElement>('.markedit-diagram.is-pending[data-diagram-plugin]:not([data-hydrating])'));
+  if (pending.length === 0) {
+    return;
+  }
+
+  const viewportRoot = options?.viewportRoot ?? null;
+  if (viewportRoot === null || typeof IntersectionObserver !== 'function') {
+    await Promise.all(pending.map(hydrateDiagramElement));
+    return;
+  }
+
+  const rootRect = viewportRoot.getBoundingClientRect();
+  if (rootRect.height <= 0 && rootRect.width <= 0) {
+    await Promise.all(pending.map(hydrateDiagramElement));
+    return;
+  }
+
+  const preloadMarginPx = 600;
+  const nearViewport: HTMLElement[] = [];
+  const deferred: HTMLElement[] = [];
+
+  for (const element of pending) {
+    const rect = element.getBoundingClientRect();
+    const isUnmeasured = rect.width === 0 && rect.height === 0 && rect.top === 0 && rect.bottom === 0;
+    const isNear = isUnmeasured || (
+      rect.bottom >= rootRect.top - preloadMarginPx
+      && rect.top <= rootRect.bottom + preloadMarginPx
+    );
+    if (isNear) {
+      nearViewport.push(element);
+    } else {
+      deferred.push(element);
+    }
+  }
+
+  if (deferred.length > 0) {
+    const observer = new IntersectionObserver(entries => {
+      const visible = entries
+        .filter(entry => entry.isIntersecting)
+        .map(entry => entry.target)
+        .filter((target): target is HTMLElement => target instanceof HTMLElement);
+      if (visible.length === 0) {
+        return;
+      }
+      for (const el of visible) {
+        observer.unobserve(el);
+      }
+      void (async () => {
+        const results = await Promise.all(visible.map(hydrateDiagramElement));
+        if (results.some(Boolean)) {
+          options?.onHydrated?.();
+        }
+      })();
+    }, {
+      root: viewportRoot,
+      rootMargin: options?.rootMargin ?? `${preloadMarginPx}px 0px`,
+    });
+
+    for (const el of deferred) {
+      observer.observe(el);
+    }
+    activeDiagramObservers.set(root, observer);
+  }
+
+  if (nearViewport.length > 0) {
+    await Promise.all(nearViewport.map(hydrateDiagramElement));
+  }
 }
 
 /** Shows `content` (trusted HTML or a node) in a placeholder and hides the source. */

@@ -9,6 +9,7 @@ import { closeTab, createNewTab, getActiveTab, reopenLastClosedTab, stepAdjacent
 import { getSupermarkCaptionGuidelines, isPreviewSyncScroll, setSupermarkCaptionGuidelines } from './markdownPreview';
 import { executeGitCommand } from './gitPanel';
 import { closeReferencePane } from './referencePane';
+import { createAlertModal } from './alertModal';
 import { createElement } from './utils';
 
 export type PaletteMode = 'file' | 'command' | 'heading' | 'line';
@@ -667,7 +668,7 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
     {
       id: 'openExtensions',
       category: 'App',
-      label: 'Manage Extensions',
+      label: 'Manage Theme',
       keywords: ['plugins', 'themes'],
       run: () => ui()?.openExtensionsManager('discover'),
     },
@@ -749,21 +750,6 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       run: () => ui()?.openDocumentProperties(),
     },
     {
-      id: 'openCompileModal',
-      category: 'Publishing',
-      label: 'Compile Book / Build EPUB…',
-      keybindingActionId: 'openCompileModal',
-      keywords: ['compile', 'build', 'epub', 'book', 'scrivener', '전자책', '컴파일', '빌드'],
-      run: () => ui()?.openCompileModal(),
-    },
-    {
-      id: 'quickCompileBook',
-      category: 'Publishing',
-      label: 'Quick Compile Active Profile',
-      keywords: ['compile', 'build', 'epub', 'quick', '빠른 빌드'],
-      run: () => ui()?.quickCompile(),
-    },
-    {
       id: 'exportPandocDocx',
       category: 'Export',
       label: 'Export Word (.docx) via Pandoc',
@@ -780,7 +766,7 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
     {
       id: 'exportPandocHwpx',
       category: 'Export',
-      label: 'Export HWPX (.hwpx) via Pandoc',
+      label: 'Export HWPX (.hwpx)',
       keywords: ['pandoc', 'hwpx', 'hangul', 'export'],
       run: () => ui()?.exportWithPandoc('hwpx'),
     },
@@ -881,6 +867,58 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       label: 'Open from Git Server (Clone Repository)…',
       keywords: ['clone', 'github', 'gitlab', 'bitbucket', 'codeberg', 'remote', 'repo'],
       run: () => ui()?.openGitCloneModal(),
+    },
+    {
+      id: 'perf.diagnostics',
+      category: 'Help',
+      label: 'Performance & Startup Diagnostics',
+      keywords: ['performance', 'benchmark', 'startup', 'speed', 'rust', 'timing'],
+      run: async () => {
+        const invoke = (window as unknown as {
+          __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+        }).__TAURI_INTERNALS__?.invoke;
+        let message = 'Performance diagnostics require the desktop host.';
+        if (invoke !== undefined) {
+          try {
+            const report = await invoke('perf_diagnostics', { benchmarkLines: 50_000 }) as {
+              startup?: {
+                setupMs?: number;
+                windowDidLoadMs?: number;
+                lastNativeRenderMs?: number;
+                lastNativeRenderBytes?: number;
+                totalNativeRenders?: number;
+              };
+              benchmark?: {
+                lines?: number;
+                bytes?: number;
+                elapsedMs?: number;
+                throughputMbPerSec?: number;
+              } | null;
+              platform?: string;
+            };
+            const s = report.startup ?? {};
+            const b = report.benchmark;
+            const lines = [
+              `Platform: ${report.platform ?? 'desktop'}`,
+              `Rust setup: ${(s.setupMs ?? 0).toFixed(1)} ms`,
+              `Window ready (cold start): ${(s.windowDidLoadMs ?? 0).toFixed(1)} ms`,
+              `Native Markdown renders: ${s.totalNativeRenders ?? 0} (last: ${(s.lastNativeRenderMs ?? 0).toFixed(2)} ms / ${s.lastNativeRenderBytes ?? 0} B)`,
+            ];
+            if (b !== null && b !== undefined) {
+              lines.push(
+                `Rust 50k-line benchmark: ${(b.elapsedMs ?? 0).toFixed(2)} ms (${b.throughputMbPerSec ?? 0} MB/s, ${b.bytes ?? 0} B)`,
+              );
+            }
+            message = lines.join('\n');
+          } catch (error) {
+            message = `Failed to collect performance diagnostics: ${String(error)}`;
+          }
+        }
+        const host = document.querySelector('.markedit-chrome-root') ?? document.body;
+        const alert = createAlertModal({ title: 'Performance & Startup Diagnostics', message }, () => {});
+        host.appendChild(alert.element);
+        alert.focus();
+      },
     },
   ];
 }

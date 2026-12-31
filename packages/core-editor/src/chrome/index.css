@@ -1093,6 +1093,18 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
   color: #fff;
 }
 
+.markedit-chrome-extensions-notice {
+  margin: 10px 16px 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--chrome-border);
+  background: var(--chrome-bg-secondary, rgba(127, 127, 127, 0.08));
+  color: var(--chrome-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  flex-shrink: 0;
+}
+
 .markedit-chrome-extensions-error {
   display: flex;
   align-items: flex-start;
@@ -1998,8 +2010,8 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
 /* PDF export modal */
 
 .markedit-pdf-modal {
-  width: min(860px, 90vw);
-  height: min(620px, 84vh);
+  width: min(940px, 94vw);
+  height: min(680px, 88vh);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2080,6 +2092,7 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
 }
 
 .markedit-pdf-page-thumb {
+  position: relative;
   width: 100%;
   aspect-ratio: 1 / 1.414;
   background: #ffffff;
@@ -2091,11 +2104,88 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
   justify-content: center;
 }
 
-.markedit-pdf-page-thumb img {
+.markedit-pdf-page-thumb > img.markedit-pdf-thumb-base {
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
+}
+
+.markedit-pdf-thumb-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 5px 6px;
+}
+
+.markedit-pdf-thumb-band {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+  gap: 3px;
+  min-height: 10px;
+}
+
+.markedit-pdf-thumb-band.is-header.has-content {
+  border-bottom: 1px solid rgba(140, 149, 159, 0.35);
+  padding-bottom: 2px;
+}
+
+.markedit-pdf-thumb-band.is-footer.has-content {
+  border-top: 1px solid rgba(140, 149, 159, 0.35);
+  padding-top: 2px;
+}
+
+.markedit-pdf-thumb-slot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  font-size: 6px;
+  line-height: 1.1;
+  color: #5c6370;
+}
+
+.markedit-pdf-thumb-slot.is-left {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.markedit-pdf-thumb-slot.is-center {
+  justify-content: center;
+  text-align: center;
+}
+
+.markedit-pdf-thumb-slot.is-right {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.markedit-pdf-thumb-slot-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markedit-pdf-thumb-slot-img {
+  max-height: 9px;
+  max-width: 24px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.markedit-pdf-thumb-watermark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(-45deg);
+  font-size: 16px;
+  font-weight: 700;
+  color: rgba(110, 110, 118, 0.9);
+  white-space: nowrap;
 }
 
 .markedit-pdf-page-placeholder {
@@ -2131,7 +2221,7 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
 }
 
 .markedit-pdf-modal-sidebar {
-  width: 248px;
+  width: 304px;
   flex-shrink: 0;
   border-left: 1px solid var(--chrome-border);
   padding: 14px;
@@ -2192,6 +2282,94 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
 }
 
 .markedit-pdf-option-hint.is-error {
+  color: #cf222e;
+}
+
+.markedit-pdf-band-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  background: var(--chrome-bg-secondary, rgba(127, 127, 127, 0.04));
+}
+
+.markedit-pdf-band-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chrome-text);
+}
+
+.markedit-pdf-slot-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.markedit-pdf-slot-pos {
+  font-size: 11px;
+  color: var(--chrome-text-secondary);
+}
+
+.markedit-pdf-slot-input {
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.markedit-pdf-slot-img-btn {
+  padding: 3px 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.markedit-pdf-slot-chip-wrap {
+  grid-column: 2 / 4;
+  display: flex;
+}
+
+.markedit-pdf-slot-chip-wrap:empty {
+  display: none;
+}
+
+.markedit-pdf-slot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--chrome-border);
+  background: var(--chrome-input-bg);
+  font-size: 11px;
+  color: var(--chrome-text);
+}
+
+.markedit-pdf-slot-chip-img {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.markedit-pdf-slot-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markedit-pdf-slot-chip-clear {
+  border: none;
+  background: none;
+  padding: 0 2px;
+  cursor: pointer;
+  color: var(--chrome-text-secondary);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.markedit-pdf-slot-chip-clear:hover {
   color: #cf222e;
 }
 
@@ -3819,6 +3997,71 @@ li.markedit-preview-task-item > p {
   flex-shrink: 0;
   padding: 2px 8px;
   font-size: 11px;
+}
+
+.markedit-settings-ext-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--chrome-border);
+  border-radius: 6px;
+  background: var(--chrome-bg-secondary, rgba(127, 127, 127, 0.04));
+}
+
+.markedit-settings-ext-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.markedit-settings-ext-titles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.markedit-settings-ext-purpose {
+  font-size: 11px;
+  color: var(--chrome-text-secondary);
+}
+
+.markedit-settings-ext-badge {
+  font-size: 11px;
+  line-height: 1.4;
+  padding-left: 2px;
+  overflow-wrap: anywhere;
+  color: var(--chrome-text-secondary);
+}
+
+.markedit-settings-ext-badge:empty {
+  display: none;
+}
+
+.markedit-settings-ext-badge.is-available {
+  color: var(--preview-status-ok-fg, #1a7f37);
+}
+
+.markedit-settings-ext-badge.is-missing {
+  color: var(--preview-error-fg, #cf222e);
+}
+
+.markedit-settings-ext-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.markedit-settings-ext-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.markedit-settings-ext-browse {
+  flex-shrink: 0;
 }
 
 /* Quick offline drawing shown while the full diagram renders. */
@@ -5851,587 +6094,10 @@ li.markedit-preview-task-item > p {
   cursor: pointer;
 }
 
-/* Scrivener-style Manuscript Compile Studio (DES-005) */
-.markedit-compile-backdrop {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
-.markedit-compile-modal {
-  width: min(1080px, 95vw);
-  height: min(740px, 90vh);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 12px;
-  padding: 0;
-  color: var(--chrome-text);
-  background: var(--chrome-panel-bg);
-  border: 1px solid var(--chrome-border);
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.28);
-}
-
-.markedit-compile-header {
-  display: flex;
-  align-items: center;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--chrome-border);
-  flex-shrink: 0;
-}
-
-.markedit-compile-title {
-  flex: 1;
-  font-size: 13.5px;
-  font-weight: 600;
-  text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.markedit-compile-mobile-tabs {
-  display: none;
-  gap: 4px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--chrome-border);
-  flex-shrink: 0;
-}
-
-.markedit-compile-mobile-tab {
-  flex: 1;
-  padding: 6px 8px;
-  border: 1px solid var(--chrome-border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--chrome-text);
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.markedit-compile-mobile-tab.is-active {
-  background: var(--chrome-accent, #2563eb);
-  border-color: var(--chrome-accent, #2563eb);
-  color: #ffffff;
-  font-weight: 600;
-}
-
-.markedit-compile-body {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 300px;
-}
-
-.markedit-compile-pane {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 12px;
-  overflow-y: auto;
-  box-sizing: border-box;
-}
-
-.markedit-compile-left {
-  border-right: 1px solid var(--chrome-border);
-  gap: 10px;
-}
-
-.markedit-compile-center {
-  border-right: 1px solid var(--chrome-border);
-  padding: 0;
-}
-
-.markedit-compile-center > .markedit-compile-section-head {
-  padding: 12px 12px 8px;
-  border-bottom: 1px solid var(--chrome-border);
-}
-
-.markedit-compile-center-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 10px 12px;
-}
-
-.markedit-compile-center-summary {
-  padding: 8px 12px;
-  border-top: 1px solid var(--chrome-border);
-  font-size: 11.5px;
-  color: var(--chrome-muted-text, var(--chrome-text));
-  opacity: 0.8;
-}
-
-.markedit-compile-right {
-  padding: 0;
-}
-
-.markedit-compile-right-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--chrome-border);
-  flex-shrink: 0;
-}
-
-.markedit-compile-right-tab {
-  flex: 1;
-  padding: 9px 6px;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--chrome-text);
-  font-size: 12px;
-  cursor: pointer;
-  opacity: 0.72;
-}
-
-.markedit-compile-right-tab.is-active {
-  opacity: 1;
-  font-weight: 600;
-  border-bottom-color: var(--chrome-accent, #2563eb);
-}
-
-.markedit-compile-right-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.markedit-compile-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11.5px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  opacity: 0.8;
-}
-
-.markedit-compile-group-head {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  opacity: 0.72;
-  margin: 10px 0 4px;
-}
-
-.markedit-compile-profile-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.markedit-compile-profile-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 7px 9px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--chrome-text);
-  font-size: 12.5px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.markedit-compile-profile-item:hover {
-  background: rgba(128, 128, 128, 0.1);
-}
-
-.markedit-compile-profile-item.is-active {
-  background: color-mix(in srgb, var(--chrome-accent, #2563eb) 14%, transparent);
-  border-color: color-mix(in srgb, var(--chrome-accent, #2563eb) 36%, transparent);
-  font-weight: 600;
-}
-
-.markedit-compile-badge {
-  font-size: 10px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(128, 128, 128, 0.16);
-}
-
-.markedit-compile-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.markedit-compile-label {
-  font-size: 11.5px;
-  font-weight: 500;
-  opacity: 0.82;
-}
-
-.markedit-compile-checkbox-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.markedit-compile-cover-row {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.markedit-compile-cover-row .markedit-chrome-input {
-  flex: 1;
-  min-width: 0;
-}
-
-.markedit-compile-cover-card {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 8px;
-  border-radius: 8px;
-  border: 1px solid var(--chrome-border);
-  background: rgba(128, 128, 128, 0.05);
-}
-
-.markedit-compile-cover-thumb {
-  width: 66px;
-  height: 99px;
-  flex-shrink: 0;
-  padding: 0;
-  border-radius: 5px;
-  overflow: hidden;
-  border: 1px solid var(--chrome-border);
-  background: rgba(128, 128, 128, 0.08);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  cursor: pointer;
-  color: var(--chrome-text);
-}
-
-.markedit-compile-cover-thumb.is-empty {
-  border-style: dashed;
-}
-
-.markedit-compile-cover-thumb:hover {
-  border-color: var(--chrome-accent, #2563eb);
-}
-
-.markedit-compile-cover-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.markedit-compile-cover-empty-icon {
-  font-size: 20px;
-  line-height: 1;
-}
-
-.markedit-compile-cover-empty-text {
-  font-size: 10.5px;
-  opacity: 0.78;
-}
-
-.markedit-compile-cover-controls {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.markedit-compile-cover-mini {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.markedit-compile-cover-mini-thumb {
-  width: 26px;
-  height: 39px;
-  object-fit: cover;
-  border-radius: 3px;
-  border: 1px solid var(--chrome-border);
-  flex-shrink: 0;
-}
-
-.markedit-compile-pdf-box {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 8px;
-  border-radius: 8px;
-  border: 1px solid var(--chrome-border);
-  background: rgba(128, 128, 128, 0.05);
-}
-
-.markedit-compile-pdf-pair {
+.markedit-pdf-pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
-}
-
-.markedit-compile-pdf-align-row {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-
-.markedit-compile-pdf-align-row > input {
-  flex: 1;
-  min-width: 0;
-}
-
-.markedit-compile-align-select {
-  width: 48px;
-  flex-shrink: 0;
-}
-
-.markedit-compile-pdf-hint {
-  font-size: 10.5px;
-  opacity: 0.7;
-  line-height: 1.35;
-}
-
-.markedit-compile-binder-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.markedit-compile-binder-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--chrome-border);
-  background: rgba(128, 128, 128, 0.04);
-}
-
-.markedit-compile-binder-row.is-excluded {
-  opacity: 0.52;
-}
-
-.markedit-compile-binder-row.is-dragging {
-  opacity: 0.4;
-}
-
-.markedit-compile-item-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.markedit-compile-item-name {
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.markedit-compile-type-select {
-  font-size: 11px;
-  padding: 2px 4px;
-  border-radius: 4px;
-  border: 1px solid var(--chrome-border);
-  background: var(--chrome-input-bg, transparent);
-  color: var(--chrome-text);
-}
-
-.markedit-compile-order-btns {
-  display: flex;
-  gap: 2px;
-}
-
-.markedit-compile-icon-btn {
-  padding: 2px 6px;
-  font-size: 11px;
-  border-radius: 4px;
-  border: 1px solid var(--chrome-border);
-  background: transparent;
-  color: var(--chrome-text);
-  cursor: pointer;
-}
-
-.markedit-compile-icon-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.markedit-compile-small-btn {
-  padding: 3px 8px;
-  font-size: 11.5px;
-}
-
-.markedit-compile-danger-btn {
-  color: #dc2626;
-}
-
-.markedit-compile-empty {
-  font-size: 12px;
-  opacity: 0.6;
-  padding: 4px 2px;
-}
-
-.markedit-compile-subhead {
-  font-size: 11.5px;
-  font-weight: 600;
-  margin-top: 4px;
-}
-
-.markedit-compile-diag {
-  font-size: 11.5px;
-  padding: 5px 8px;
-  border-radius: 5px;
-  border-left: 3px solid #d97706;
-  background: rgba(217, 119, 6, 0.1);
-}
-
-.markedit-compile-diag.is-error {
-  border-left-color: #dc2626;
-  background: rgba(220, 38, 38, 0.1);
-}
-
-.markedit-compile-toc-preview {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  font-size: 12px;
-}
-
-.markedit-compile-toc-preview li {
-  padding: 3px 0;
-  border-bottom: 1px dotted rgba(128, 128, 128, 0.25);
-}
-
-.markedit-compile-toc-preview li.is-level-2 {
-  padding-left: 14px;
-  opacity: 0.85;
-}
-
-.markedit-compile-toc-preview li.is-level-3 {
-  padding-left: 28px;
-  opacity: 0.75;
-}
-
-.markedit-compile-result {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--chrome-border);
-  background: rgba(22, 163, 74, 0.1);
-  font-size: 12px;
-}
-
-.markedit-compile-result.is-error {
-  background: rgba(220, 38, 38, 0.1);
-}
-
-.markedit-compile-result-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.markedit-compile-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--chrome-border);
-  flex-shrink: 0;
-}
-
-.markedit-compile-footer-left {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.markedit-compile-status {
-  font-size: 11.5px;
-  opacity: 0.8;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.markedit-compile-progress {
-  width: 100%;
-  max-width: 260px;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(128, 128, 128, 0.22);
-  overflow: hidden;
-}
-
-.markedit-compile-progress-fill {
-  height: 100%;
-  width: 0%;
-  background: var(--chrome-accent, #2563eb);
-  transition: width 160ms ease;
-}
-
-.markedit-compile-footer-actions {
-  display: flex;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.markedit-compile-primary-btn {
-  background: var(--chrome-accent, #2563eb);
-  border-color: var(--chrome-accent, #2563eb);
-  color: #ffffff;
-  font-weight: 600;
-}
-
-@media (max-width: 768px) {
-  .markedit-compile-backdrop {
-    padding: 0;
-  }
-  .markedit-compile-modal {
-    width: 100vw;
-    height: 100vh;
-    border-radius: 0;
-    border: none;
-  }
-  .markedit-compile-mobile-tabs {
-    display: flex;
-  }
-  .markedit-compile-body {
-    display: flex;
-    flex-direction: column;
-  }
-  .markedit-compile-left,
-  .markedit-compile-center,
-  .markedit-compile-right {
-    border-right: none;
-    flex: 1;
-    display: none;
-  }
-  .markedit-compile-modal[data-mobile-tab="format"] .markedit-compile-left,
-  .markedit-compile-modal[data-mobile-tab="contents"] .markedit-compile-center,
-  .markedit-compile-modal[data-mobile-tab="metadata"] .markedit-compile-right,
-  .markedit-compile-modal[data-mobile-tab="build"] .markedit-compile-right {
-    display: flex;
-  }
 }
 
 /* -------------------------------------------------------------------------
@@ -6643,3 +6309,235 @@ body.markedit-viewing-pdf > .markedit-markdown-preview-pane {
   color: #d9383a;
   opacity: 1;
 }
+
+/* About & Licenses Modals */
+.markedit-about-dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(680px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  background: #f0e0d0 !important;
+  color: #1f1c19;
+}
+
+.markedit-about-dialog .markedit-chrome-modal-header {
+  border-bottom-color: rgba(31, 28, 25, 0.1);
+}
+
+.markedit-about-dialog .markedit-chrome-modal-header .markedit-chrome-modal-title,
+.markedit-about-dialog .markedit-about-app-name,
+.markedit-about-dialog .markedit-about-author-name {
+  color: #1f1c19;
+}
+
+.markedit-about-dialog .markedit-about-desc,
+.markedit-about-dialog .markedit-about-author-label,
+.markedit-about-dialog .markedit-about-version {
+  color: #4b4238;
+}
+
+.markedit-about-dialog .markedit-about-version {
+  background: rgba(31, 28, 25, 0.08);
+}
+
+.markedit-about-dialog .markedit-about-footer {
+  border-top-color: rgba(31, 28, 25, 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-about-dialog {
+    background: var(--chrome-bg-solid, #202020) !important;
+    color: var(--chrome-text);
+  }
+
+  :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-about-dialog .markedit-chrome-modal-header {
+    border-bottom-color: var(--chrome-border);
+  }
+
+  :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-about-dialog .markedit-chrome-modal-header .markedit-chrome-modal-title,
+  :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-about-dialog .markedit-about-app-name,
+  :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-about-dialog .markedit-about-author-name {
+    color: var(--chrome-text);
+  }
+
+  :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-about-dialog .markedit-about-desc,
+  :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-about-dialog .markedit-about-author-label,
+  :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-about-dialog .markedit-about-version {
+    color: var(--chrome-text-secondary, var(--chrome-text));
+  }
+
+  :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-about-dialog .markedit-about-version {
+    background: var(--chrome-hover, rgba(255, 255, 255, 0.1));
+  }
+
+  :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-about-dialog .markedit-about-footer {
+    border-top-color: var(--chrome-border);
+  }
+}
+
+:root[data-appearance="dark"] .markedit-about-dialog,
+:root[data-theme-mode="dark"] .markedit-about-dialog {
+  background: var(--chrome-bg-solid, #1e1e1e) !important;
+  color: var(--chrome-text);
+}
+
+:root[data-appearance="dark"] .markedit-about-dialog .markedit-chrome-modal-header,
+:root[data-theme-mode="dark"] .markedit-about-dialog .markedit-chrome-modal-header {
+  border-bottom-color: var(--chrome-border);
+}
+
+:root[data-appearance="dark"] .markedit-about-dialog .markedit-chrome-modal-header .markedit-chrome-modal-title,
+:root[data-appearance="dark"] .markedit-about-dialog .markedit-about-app-name,
+:root[data-appearance="dark"] .markedit-about-dialog .markedit-about-author-name,
+:root[data-theme-mode="dark"] .markedit-about-dialog .markedit-chrome-modal-header .markedit-chrome-modal-title,
+:root[data-theme-mode="dark"] .markedit-about-dialog .markedit-about-app-name,
+:root[data-theme-mode="dark"] .markedit-about-dialog .markedit-about-author-name {
+  color: var(--chrome-text);
+}
+
+:root[data-appearance="dark"] .markedit-about-dialog .markedit-about-desc,
+:root[data-appearance="dark"] .markedit-about-dialog .markedit-about-author-label,
+:root[data-appearance="dark"] .markedit-about-dialog .markedit-about-version,
+:root[data-theme-mode="dark"] .markedit-about-dialog .markedit-about-desc,
+:root[data-theme-mode="dark"] .markedit-about-dialog .markedit-about-author-label,
+:root[data-theme-mode="dark"] .markedit-about-dialog .markedit-about-version {
+  color: var(--chrome-text-secondary, var(--chrome-text));
+}
+
+:root[data-appearance="dark"] .markedit-about-dialog .markedit-about-version,
+:root[data-theme-mode="dark"] .markedit-about-dialog .markedit-about-version {
+  background: var(--chrome-hover, rgba(255, 255, 255, 0.1));
+}
+
+:root[data-appearance="dark"] .markedit-about-dialog .markedit-about-footer,
+:root[data-theme-mode="dark"] .markedit-about-dialog .markedit-about-footer {
+  border-top-color: var(--chrome-border);
+}
+
+.markedit-about-body {
+  padding: 16px 20px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.markedit-about-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.markedit-about-app-name {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--chrome-text);
+}
+
+.markedit-about-version {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--chrome-hover, rgba(128, 128, 128, 0.14));
+  color: var(--chrome-text-secondary, var(--chrome-text));
+}
+
+.markedit-about-desc {
+  margin: 0;
+  max-width: 340px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--chrome-text-secondary, var(--chrome-text));
+  opacity: 0.85;
+}
+
+.markedit-about-figure {
+  margin: 4px 0 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.markedit-about-art-frame {
+  width: min(120px, 100%);
+  aspect-ratio: 2 / 3;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  overflow: visible;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.markedit-about-art {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  border: none;
+  -webkit-mask-image: radial-gradient(ellipse 88% 92% at 50% 50%, #000 72%, rgba(0, 0, 0, 0.72) 86%, transparent 100%);
+  mask-image: radial-gradient(ellipse 88% 92% at 50% 50%, #000 72%, rgba(0, 0, 0, 0.72) 86%, transparent 100%);
+}
+
+.markedit-about-author {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.markedit-about-author-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--chrome-text-secondary, var(--chrome-text));
+  opacity: 0.7;
+}
+
+.markedit-about-author-name {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--chrome-text);
+}
+
+.markedit-about-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--chrome-border);
+}
+
+.markedit-licenses-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(620px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+}
+
+.markedit-licenses-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px;
+}
+
+.markedit-licenses-pre {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--chrome-text);
+}
+

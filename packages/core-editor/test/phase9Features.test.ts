@@ -2,7 +2,7 @@ import { describe, expect, test, beforeEach, afterEach, jest } from '@jest/globa
 import { SuperMarkdownEngine } from '../src/modules/markdown-renderer/formats/markdownSuperSet/engine';
 import { includeOptions, clearIncludeCache } from '../src/modules/markdown-renderer/preview/includeLoader';
 import { renderLinks } from '../src/chrome/linksPanel';
-import { preprocessMarkdownForPandoc } from '../src/chrome/pandocExport';
+import { exportDocumentWithPandoc, preprocessMarkdownForPandoc } from '../src/chrome/pandocExport';
 import { createTemplateModal, expandTemplateVariables } from '../src/chrome/templateModal';
 import { createSlideDeckOverlay, splitPreviewHtmlIntoSlides } from '../src/chrome/slidePreview';
 import { getActiveTab, resetTabsForTesting } from '../src/chrome/documentTabs';
@@ -169,5 +169,27 @@ describe('Phase 9 features: Note embeds (M7.4), Backlinks/Tags (M9.1), Pandoc (M
     deck.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(onExit).toHaveBeenCalledTimes(1);
     deck.dispose();
+  });
+
+  test('M9.2 HWPX export exports natively without requiring pandoc_status', async () => {
+    setUp('# HWPX Test\n\nBody text.');
+    const called: string[] = [];
+    (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string) => {
+        called.push(cmd);
+        if (cmd === 'choose_export_path') {
+          return '/tmp/out.hwpx';
+        }
+        if (cmd === 'pandoc_export') {
+          return { outputPath: '/tmp/out.hwpx', format: 'hwpx' };
+        }
+        return null;
+      },
+    };
+
+    await exportDocumentWithPandoc('hwpx');
+    expect(called).not.toContain('pandoc_status');
+    expect(called).toContain('choose_export_path');
+    expect(called).toContain('pandoc_export');
   });
 });

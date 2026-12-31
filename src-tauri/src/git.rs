@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{OnceLock, RwLock};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GitChange {
@@ -307,8 +309,133 @@ pub struct GitConflictFile {
     pub content: String,
 }
 
+static CONFIGURED_GIT_COMMAND: OnceLock<RwLock<String>> = OnceLock::new();
+
+fn configured_git_lock() -> &'static RwLock<String> {
+    CONFIGURED_GIT_COMMAND.get_or_init(|| RwLock::new(String::new()))
+}
+
+pub fn set_git_command(command: &str) {
+    if let Ok(mut guard) = configured_git_lock().write() {
+        *guard = command.trim().to_string();
+    }
+}
+
+pub fn get_configured_git_command() -> String {
+    configured_git_lock()
+        .read()
+        .map(|g| g.clone())
+        .unwrap_or_default()
+}
+
+pub fn find_git_executable(configured: &str) -> Option<PathBuf> {
+    let trimmed = configured.trim();
+    if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("git") {
+        let words = crate::diagrams::split_command(trimmed);
+        if let Some(first) = words.first() {
+            return crate::diagrams::find_executable(first);
+        }
+        return None;
+    }
+
+    if let Some(found) = crate::diagrams::find_executable("git") {
+        return Some(found);
+    }
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if cfg!(target_os = "macos") {
+        candidates.push(PathBuf::from("/opt/homebrew/bin/git"));
+        candidates.push(PathBuf::from("/usr/local/bin/git"));
+        candidates.push(PathBuf::from("/usr/bin/git"));
+    } else if cfg!(windows) {
+        for env_var in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+            if let Some(pf) = std::env::var_os(env_var) {
+                let base = PathBuf::from(pf);
+                candidates.push(base.join("Git").join("cmd").join("git.exe"));
+                candidates.push(base.join("Git").join("bin").join("git.exe"));
+            }
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            candidates.push(
+                PathBuf::from(local)
+                    .join("Programs")
+                    .join("Git")
+                    .join("cmd")
+                    .join("git.exe"),
+            );
+        }
+    } else {
+        candidates.push(PathBuf::from("/usr/bin/git"));
+        candidates.push(PathBuf::from("/usr/local/bin/git"));
+    }
+
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn resolve_git_program() -> PathBuf {
+    let configured = get_configured_git_command();
+    find_git_executable(&configured).unwrap_or_else(|| {
+        let trimmed = configured.trim();
+        if trimmed.is_empty() {
+            PathBuf::from("git")
+        } else {
+            PathBuf::from(trimmed)
+        }
+    })
+}
+
+pub fn git_tool_status(configured: &str) -> crate::diagrams::ToolStatus {
+    let trimmed = configured.trim();
+    let Some(exe) = find_git_executable(trimmed) else {
+        let msg = if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("git") {
+            format!("Configured Git executable was not found: {trimmed}")
+        } else {
+            "Git was not found on PATH or standard install locations.".to_string()
+        };
+        return crate::diagrams::ToolStatus {
+            tool: "git".to_string(),
+            command: if trimmed.is_empty() {
+                "git".to_string()
+            } else {
+                trimmed.to_string()
+            },
+            resolved_path: None,
+            available: false,
+            version: None,
+            error: Some(msg),
+        };
+    };
+
+    let exe_str = exe.to_string_lossy().into_owned();
+    match crate::diagrams::run_with_timeout(&exe, &["--version".to_string()], b"", Duration::from_secs(5)) {
+        Ok(out) => {
+            let ver = String::from_utf8_lossy(&out)
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .map(|l| l.chars().take(120).collect());
+            crate::diagrams::ToolStatus {
+                tool: "git".to_string(),
+                command: exe_str.clone(),
+                resolved_path: Some(exe_str),
+                available: true,
+                version: ver,
+                error: None,
+            }
+        }
+        Err(err) => crate::diagrams::ToolStatus {
+            tool: "git".to_string(),
+            command: exe_str,
+            resolved_path: None,
+            available: false,
+            version: None,
+            error: Some(err.to_bridge_string()),
+        },
+    }
+}
+
 fn git_command(folder: &str) -> Command {
-    let mut cmd = Command::new("git");
+    let mut cmd = Command::new(resolve_git_program());
     cmd.arg("-C").arg(folder);
     cmd.arg("-c").arg("core.quotepath=false");
     #[cfg(target_os = "macos")]
@@ -365,7 +492,17 @@ pub fn status(folder: &str) -> Result<GitStatus, String> {
             is_repo: false,
         });
     }
-    let out = run_git(folder, &["status", "--porcelain=v2", "--branch", "--", "."])?;
+    let out = git_command(folder)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(["status", "--porcelain=v2", "--branch", "--", "."])
+        .output()
+        .map_err(|e| format!("failed to run git: {}", e))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Err(if stderr.is_empty() { stdout } else { stderr });
+    }
+    let out = String::from_utf8_lossy(&out.stdout).to_string();
     let mut branch = String::new();
     let mut upstream = None;
     let mut ahead = 0usize;
@@ -2009,7 +2146,7 @@ pub fn clone_repo(
     let target_str = target_dir.to_string_lossy().into_owned();
 
     if !reuse_existing {
-        let mut cmd = Command::new("git");
+        let mut cmd = Command::new(resolve_git_program());
         cmd.env("GIT_TERMINAL_PROMPT", "0");
         #[cfg(windows)]
         {
@@ -2380,5 +2517,29 @@ mod git_tests {
 
         let current_scope = graph(path, 20, 0, "current").unwrap();
         assert!(!current_scope.commits.is_empty());
+    }
+
+    #[test]
+    fn git_tool_status_handles_configured_and_missing_executable_paths() {
+        let detected = git_tool_status("");
+        if let Some(real_git) = find_git_executable("") {
+            assert!(detected.available);
+            assert_eq!(
+                detected.resolved_path.as_deref(),
+                Some(real_git.to_string_lossy().as_ref())
+            );
+            let explicit = git_tool_status(&real_git.to_string_lossy());
+            assert!(explicit.available);
+        }
+
+        let missing = git_tool_status("/nonexistent/supermark-missing-git-bin");
+        assert!(!missing.available);
+        assert!(missing
+            .error
+            .as_deref()
+            .is_some_and(|msg| msg.contains("Configured Git executable was not found")));
+
+        set_git_command("");
+        assert_eq!(get_configured_git_command(), "");
     }
 }

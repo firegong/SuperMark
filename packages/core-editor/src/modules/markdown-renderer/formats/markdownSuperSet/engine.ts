@@ -8,6 +8,7 @@ import { highlightCode } from '../../plugins/codeHighlightPlugin';
 import type { MarkdownBlockPlugin, MarkdownRendererEngine, MarkdownRenderOptions } from '../../types';
 import { blockAttributes, isFenceOpen, isBlank, renderBlocks, leadingSpaces } from './blocks';
 import { parseInline } from './inline';
+import { NATIVE_RENDER_CHAR_THRESHOLD, tryRenderMarkdownNative } from './preview';
 import {
   defaultCrossRefLabels,
   group,
@@ -712,6 +713,16 @@ export class SuperMarkdownEngine implements MarkdownRendererEngine {
     const footnotes = renderFootnotes(context);
     const bibliography = renderBibliography(context);
     return resolvePlaceholders(header + body + footnotes + bibliography, context);
+  }
+
+  async renderAsync(markdown: string): Promise<string> {
+    if (markdown.length >= NATIVE_RENDER_CHAR_THRESHOLD) {
+      const nativeHtml = await tryRenderMarkdownNative(markdown);
+      if (nativeHtml !== null) {
+        return nativeHtml;
+      }
+    }
+    return this.render(markdown);
   }
 
   renderInline(markdown: string, options?: MarkdownRenderOptions & SuperMarkdownOptions): string {

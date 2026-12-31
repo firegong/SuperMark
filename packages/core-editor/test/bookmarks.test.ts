@@ -5,7 +5,9 @@ import {
   extractAnchorTextForLine,
   getBookmarkTagMeta,
   getBookmarksForDocument,
+  getConfiguredBookmarkTags,
   loadBookmarks,
+  parseBookmarkStoreJson,
   parseBookmarksJson,
   removeBookmarkEntry,
   resolveBookmarkFullPath,
@@ -22,6 +24,7 @@ import {
   deleteBookmarkEntryById,
   getActiveDocumentBookmarkSummaries,
   jumpToBookmarkById,
+  openBookmarkConfigJson,
   renderBookmarksPanel,
 } from '../src/chrome/bookmarksPanel';
 import { setDocumentPath } from '../src/common/documentPath';
@@ -459,5 +462,73 @@ describe('bookmarks persistence and sidebar panel', () => {
     expect(container.textContent).toContain('Beta snippet');
 
     setDocumentPath(null);
+  });
+
+  test('loads and preserves custom tag definitions from .supermark/bookmark.json', async () => {
+    const customJson = JSON.stringify({
+      version: 1,
+      tags: [
+        { id: 'reading', label: '다음 읽을 곳', icon: '📍', mode: 'single', color: '#2563eb' },
+        { id: 'citation', label: '인용 출처', icon: '📚', mode: 'multi', color: '#059669' },
+      ],
+      bookmarks: [
+        {
+          id: 'bm_cite',
+          path: 'paper.md',
+          line: 4,
+          anchorText: 'Citation target',
+          tag: 'citation',
+          updatedAt: '2026-12-31T00:00:00.000Z',
+        },
+      ],
+    });
+    savedFiles.set('/mock-workspace', customJson);
+
+    const parsed = parseBookmarkStoreJson(customJson);
+    expect(parsed.tags.map(t => t.id)).toEqual(['reading', 'citation']);
+
+    await loadBookmarks('/mock-workspace');
+    expect(getConfiguredBookmarkTags().map(t => t.id)).toEqual(['reading', 'citation']);
+    expect(getBookmarkTagMeta('citation').label).toBe('인용 출처');
+    expect(getBookmarkTagMeta('citation').icon).toBe('📚');
+
+    const serialized = serializeBookmarksJson(parsed.bookmarks);
+    expect(JSON.parse(serialized).tags).toHaveLength(2);
+
+    // Clicking bookmark.json quick button saves & opens .supermark/bookmark.json
+    const opened: string[] = [];
+    (window as unknown as {
+      __TAURI_INTERNALS__?: {
+        invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+      };
+    }).__TAURI_INTERNALS__ = {
+      invoke: async (cmd, args) => {
+        if (cmd === 'workspace_bookmarks_load') {
+          return savedFiles.get(String(args?.folder ?? '')) ?? '';
+        }
+        if (cmd === 'workspace_bookmarks_save') {
+          savedFiles.set(String(args?.folder ?? ''), String(args?.content ?? ''));
+          return true;
+        }
+        if (cmd === 'open_document') {
+          opened.push(String(args?.path ?? ''));
+          return null;
+        }
+        return null;
+      },
+    };
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderBookmarksPanel(container);
+    await new Promise(resolve => setTimeout(resolve, 10));
+
+    const duplicateJsonBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('.markedit-bookmarks-quick-btn'))
+      .find(btn => btn.textContent.includes('bookmark.json'));
+    expect(duplicateJsonBtn).toBeUndefined();
+
+    await openBookmarkConfigJson();
+
+    expect(opened).toEqual(['/mock-workspace/.supermark/bookmark.json']);
   });
 });

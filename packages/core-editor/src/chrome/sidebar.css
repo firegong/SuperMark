@@ -98,6 +98,10 @@ body.is-col-resizing * {
    ----------------------------------------------------------------------------- */
 
 .markedit-sidebar {
+  --sidebar-font-family: var(--chrome-sidebar-font-family, var(--chrome-ui-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif));
+  --sidebar-size-item: var(--chrome-sidebar-font-size, 13px);
+  --sidebar-size-control: calc(var(--sidebar-size-item) - 1px);
+  --sidebar-size-meta: var(--chrome-sidebar-font-caption, calc(var(--sidebar-size-item) - 2px));
   width: 260px;
   min-width: 180px;
   max-width: 600px;
@@ -106,13 +110,21 @@ body.is-col-resizing * {
   flex-direction: column;
   background: var(--chrome-bg-solid, #f3f3f3);
   border-right: 1px solid var(--chrome-border, rgba(0, 0, 0, 0.08));
-  font-family: var(--chrome-sidebar-font-family, var(--chrome-ui-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif));
+  font-family: var(--sidebar-font-family);
+  font-size: var(--sidebar-size-item);
   position: relative;
   overflow: hidden;
   user-select: none;
   z-index: 20;
   flex-shrink: 0;
   box-sizing: border-box;
+}
+
+.markedit-sidebar input,
+.markedit-sidebar textarea,
+.markedit-sidebar button,
+.markedit-sidebar select {
+  font-family: inherit;
 }
 
 .markedit-sidebar.is-hidden {
@@ -516,9 +528,9 @@ body.is-col-resizing * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--chrome-ui-font-caption, 11px);
+  font-size: var(--sidebar-size-meta, 11px);
   font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: inherit;
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--chrome-hover, rgba(0, 0, 0, 0.08));
@@ -930,6 +942,9 @@ body.is-col-resizing * {
   gap: 2px;
   font-family: var(--chrome-ui-font-family);
   color: var(--chrome-text);
+  opacity: 1;
+  transform: none;
+  animation: none;
 }
 .markedit-git-row-menu-item {
   appearance: none;
@@ -1694,6 +1709,13 @@ body.is-col-resizing * {
 
 .markedit-git-token-badge {
   appearance: none;
+  flex: 0 0 auto;
+  display: block;
+  width: 100%;
+  height: 26px;
+  min-height: 26px;
+  line-height: 16px;
+  box-sizing: border-box;
   border: 1px solid var(--chrome-border);
   border-radius: 5px;
   padding: 4px 8px;
@@ -1706,6 +1728,10 @@ body.is-col-resizing * {
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.markedit-git-token-badge[hidden] {
+  display: none;
 }
 
 .markedit-git-token-badge.is-saved {
@@ -2011,4 +2037,114 @@ body.is-col-resizing * {
 .markedit-git-settings-modal .markedit-chrome-input:focus,
 .markedit-git-branch-modal .markedit-chrome-input:focus {
   border-color: var(--git-accent, var(--chrome-accent));
+}
+
+/* Unified Sidebar Typography Scale (Files, Outline, Search, Git, Backlinks & Tags, Bookmarks) */
+.markedit-sidebar :is(
+  .markedit-sidebar-content,
+  .markedit-sidebar-pane,
+  .markedit-filetree,
+  .markedit-outline-list,
+  .markedit-search-panel,
+  .markedit-git-panel,
+  .markedit-links-panel,
+  .markedit-bookmarks-panel
+) {
+  font-family: var(--sidebar-font-family);
+}
+
+/* Primary row items & primary action labels (default 13px) */
+.markedit-sidebar :is(
+  .markedit-filetree-item,
+  .markedit-filetree-label,
+  .markedit-sidebar-action-btn,
+  .markedit-outline-item,
+  .markedit-outline-label,
+  .markedit-outline-inline-input,
+  .markedit-search-results,
+  .markedit-search-match-item,
+  .markedit-search-line,
+  .markedit-search-match,
+  .markedit-git-item,
+  .markedit-git-item-name,
+  .markedit-git-graph-subject,
+  .markedit-git-empty,
+  .markedit-links-item,
+  .markedit-links-item-name,
+  .markedit-links-tag-row,
+  .markedit-bookmarks-item
+) {
+  font-family: var(--sidebar-font-family);
+  font-size: var(--sidebar-size-item);
+  line-height: 1.35;
+}
+
+/* Inputs, controls, toolbar buttons & secondary copy (default 12px) */
+.markedit-sidebar :is(
+  .markedit-chrome-input,
+  .markedit-chrome-button,
+  .markedit-chrome-select,
+  .markedit-sidebar-empty,
+  .markedit-sidebar-empty-desc,
+  .markedit-git-branch-btn,
+  .markedit-git-commitmsg,
+  .markedit-git-commitbtn,
+  .markedit-git-graph-file-row,
+  .markedit-git-graph-file-path,
+  .markedit-links-filter,
+  .markedit-links-toolbar .markedit-chrome-button,
+  .markedit-links-hint,
+  .markedit-links-empty,
+  .markedit-bookmarks-quick-btn,
+  .markedit-bookmarks-scope-btn,
+  .markedit-bookmarks-filter,
+  .markedit-bookmarks-empty,
+  .markedit-bookmarks-excerpt
+) {
+  font-family: var(--sidebar-font-family);
+  font-size: var(--sidebar-size-control);
+}
+
+/* Section titles, headers, badges, paths & metadata (default 11px) */
+.markedit-sidebar :is(
+  .markedit-sidebar-title,
+  .markedit-sidebar-empty-title,
+  .markedit-sidebar-empty-hint,
+  .markedit-sidebar-divider,
+  .markedit-filetree-root-header,
+  .markedit-outline-badge,
+  .markedit-search-toggle,
+  .markedit-search-action,
+  .markedit-search-status,
+  .markedit-search-lineno,
+  .markedit-git-toolbar-btn,
+  .markedit-git-action,
+  .markedit-git-statusline,
+  .markedit-git-progress,
+  .markedit-git-token-badge,
+  .markedit-git-amend-label,
+  .markedit-git-section-title,
+  .markedit-git-collapse-btn,
+  .markedit-git-item-dir,
+  .markedit-git-item-status,
+  .markedit-git-graph-scope-btn,
+  .markedit-git-graph-expand-btn,
+  .markedit-git-graph-ref,
+  .markedit-git-graph-meta,
+  .markedit-git-graph-detail,
+  .markedit-git-graph-detail-body,
+  .markedit-git-graph-file-status,
+  .markedit-links-section-title,
+  .markedit-links-item-line,
+  .markedit-links-item-excerpt,
+  .markedit-links-tag-chip,
+  .markedit-links-tag-toggle,
+  .markedit-links-tag-rename,
+  .markedit-bookmark-chip,
+  .markedit-bookmarks-badge,
+  .markedit-bookmarks-loc,
+  .markedit-bookmarks-note
+) {
+  font-family: var(--sidebar-font-family);
+  font-size: var(--sidebar-size-meta);
 }

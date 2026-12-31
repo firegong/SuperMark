@@ -401,16 +401,17 @@ describe('Extensions Manager', () => {
     initChromeUI();
   });
 
-  test('openExtensionsManager renders Discover cards and fetches state', async () => {
+  test('openExtensionsManager renders Discover theme cards and Manage Theme title', async () => {
     await openAndRender('discover');
 
     expect(document.querySelector('.markedit-chrome-extensions-backdrop')).not.toBeNull();
-    expect(document.querySelector('.markedit-chrome-extensions-title')?.textContent).toBe('Extensions');
+    expect(document.querySelector('.markedit-chrome-extensions-title')?.textContent).toBe('Manage Theme');
     expect(invokeMock).toHaveBeenCalledWith('extensions_get_state', { forceRefresh: false });
 
     const cards = document.querySelectorAll('.markedit-chrome-extensions-card');
     expect(cards.length).toBe(1);
     expect(cards[0].textContent).toContain('Catppuccin Theme');
+    expect(cards[0].textContent).not.toContain('MarkEdit Preview');
 
     const icons = document.querySelectorAll('.markedit-ext-icon');
     expect(icons.length).toBe(1);
@@ -419,38 +420,28 @@ describe('Extensions Manager', () => {
     expect(document.querySelectorAll('.markedit-ext-theme-pane').length).toBe(2);
   });
 
-  test('built-in extensions are listed in Installed with a toggle and no Uninstall', async () => {
-    invokeMock.mockImplementation(async (_cmd: string, args?: Record<string, unknown>) => ({
+  test('Installed tab excludes non-theme extensions and builtins, showing installed themes only', async () => {
+    invokeMock.mockImplementation(async () => ({
       ...sampleState,
       builtins: [{
         id: 'supermarkdown',
         name: 'SuperMarkdown',
         description: 'Markdown parser',
         version: '0.1.0',
-        enabled: args?.id === 'supermarkdown' ? Boolean(args.enabled) : true,
+        enabled: true,
       }],
+      installed: [
+        ...sampleState.installed,
+        { id: 'markedit-preview', version: '1.2.0', file: 'markedit-preview.js', enabled: true },
+      ],
     }));
     await openAndRender('installed');
 
-    const row = document.querySelector('[data-builtin-id="supermarkdown"]') as HTMLElement;
-    expect(row).not.toBeNull();
-    expect(row.textContent).toContain('SuperMarkdown');
-    expect(row.textContent).toContain('Built-in');
-    expect(row.querySelector('[data-action="uninstall"]')).toBeNull();
-    // Built-in first, then the installed extension.
     const rows = document.querySelectorAll('.markedit-chrome-extensions-row');
-    expect(rows[0]).toBe(row);
-    expect(rows.length).toBe(2);
-
-    const toggle = row.querySelector('[data-action="toggle-enabled"]') as HTMLInputElement;
-    expect(toggle.checked).toBe(true);
-    toggle.checked = false;
-    toggle.dispatchEvent(new Event('change', { bubbles: true }));
-    await tick();
-
-    expect(invokeMock).toHaveBeenCalledWith('extensions_set_enabled', { id: 'supermarkdown', enabled: false });
-    const updated = document.querySelector('[data-builtin-id="supermarkdown"] [data-action="toggle-enabled"]') as HTMLInputElement;
-    expect(updated.checked).toBe(false);
+    expect(rows.length).toBe(1);
+    expect(rows[0].textContent).toContain('markedit-theme-sample');
+    expect(rows[0].textContent).not.toContain('SuperMarkdown');
+    expect(rows[0].textContent).not.toContain('markedit-preview');
   });
 
   test('search filters Discover cards', async () => {
@@ -465,16 +456,39 @@ describe('Extensions Manager', () => {
     expect(cards[0].textContent).toContain('Catppuccin Theme');
   });
 
-  test('category pills filter Discover cards', async () => {
+  test('Discover tab lists only Light & Dark paired themes and shows a support notice', async () => {
+    invokeMock.mockImplementation(async () => ({
+      ...sampleState,
+      catalog: [
+        ...sampleState.catalog,
+        {
+          id: 'markedit-theme-dark-only',
+          name: 'Dark Only Theme',
+          description: 'Single dark mode theme.',
+          category: 'theme',
+          colorScheme: 'dark',
+          latest: { version: '1.0.0', url: 'https://example.com/dark.zip', sha256: '111' },
+        },
+        {
+          id: 'markedit-theme-light-only',
+          name: 'Light Only Theme',
+          description: 'Single light mode theme.',
+          category: 'theme',
+          colorScheme: 'light',
+          latest: { version: '1.0.0', url: 'https://example.com/light.zip', sha256: '222' },
+        },
+      ],
+    }));
     await openAndRender('discover');
 
-    const pills = document.querySelectorAll('.markedit-chrome-extensions-pill');
-    const themesPill = Array.from(pills).find(pill => pill.textContent === 'Themes') as HTMLButtonElement;
-    themesPill.click();
+    const notice = document.querySelector('.markedit-chrome-extensions-notice');
+    expect(notice?.textContent).toContain('Light and Dark');
 
     const cards = document.querySelectorAll('.markedit-chrome-extensions-card');
     expect(cards.length).toBe(1);
     expect(cards[0].textContent).toContain('Catppuccin Theme');
+    expect(document.body.textContent).not.toContain('Dark Only Theme');
+    expect(document.body.textContent).not.toContain('Light Only Theme');
   });
 
   test('clicking Install invokes extensions_install', async () => {
@@ -591,7 +605,7 @@ describe('Extensions Manager', () => {
 
     await tick();
 
-    expect(document.querySelector('.markedit-chrome-extensions-empty')?.textContent).toBe('No extensions found.');
+    expect(document.querySelector('.markedit-chrome-extensions-empty')?.textContent).toBe('No themes found.');
   });
 
   test('displays error banner when IPC call rejects', async () => {
@@ -2553,6 +2567,83 @@ describe('PDF Export & Page Selection', () => {
     checkBtn?.click();
     await flushAsync();
     expect(status.textContent).toContain('Java (OpenJDK): openjdk version "21.0.5"');
+  });
+
+  test('general settings auto-connects detected tools and lets users browse missing tools manually', async () => {
+    let pandocPath = '';
+    const invoke = jest.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'inspect_external_tools') {
+        const pandocAvailable = pandocPath.length > 0;
+        return {
+          settings: {
+            pandocCommand: pandocPath,
+            d2Command: '/opt/homebrew/bin/d2',
+          },
+          tools: [
+            {
+              tool: 'pandoc',
+              settingKey: 'pandocCommand',
+              configuredPath: pandocPath,
+              resolvedPath: pandocAvailable ? pandocPath : null,
+              available: pandocAvailable,
+              version: pandocAvailable ? 'pandoc 3.9.9' : null,
+              error: pandocAvailable ? null : 'Pandoc was not found',
+              autoConnected: false,
+            },
+            {
+              tool: 'd2',
+              settingKey: 'd2Command',
+              configuredPath: '/opt/homebrew/bin/d2',
+              resolvedPath: '/opt/homebrew/bin/d2',
+              available: true,
+              version: 'v0.6.8',
+              error: null,
+              autoConnected: true,
+            },
+          ],
+        };
+      }
+      if (cmd === 'pick_tool_executable' && args?.tool === 'pandoc') {
+        return '/custom/bin/pandoc';
+      }
+      if (cmd === 'settings_update') {
+        const patch = args?.patch as Record<string, unknown> | undefined;
+        if (typeof patch?.pandocCommand === 'string') {
+          pandocPath = patch.pandocCommand;
+        }
+        return null;
+      }
+      return null;
+    });
+    window.__TAURI_INTERNALS__ = { invoke } as unknown as typeof window.__TAURI_INTERNALS__;
+    initChromeUI();
+
+    window.chromeUI?.openSettings('general');
+    await flushAsync();
+
+    expect(invoke).toHaveBeenCalledWith('inspect_external_tools', {
+      autoConnect: true,
+      forceRedetect: false,
+    });
+
+    const d2Input = document.querySelector('input[data-external-tool="d2"]') as HTMLInputElement;
+    expect(d2Input.value).toBe('/opt/homebrew/bin/d2');
+
+    const pandocInput = document.querySelector('input[data-external-tool="pandoc"]') as HTMLInputElement;
+    expect(pandocInput.value).toBe('');
+    const pandocCard = pandocInput.closest('.markedit-settings-ext-tool') as HTMLElement;
+    expect(pandocCard.querySelector('.markedit-settings-ext-badge')?.textContent).toContain('✗ Not Found');
+
+    const browseBtn = pandocCard.querySelector('.markedit-settings-ext-browse') as HTMLButtonElement;
+    browseBtn.click();
+    await flushAsync();
+
+    expect(invoke).toHaveBeenCalledWith('pick_tool_executable', { tool: 'pandoc' });
+    expect(invoke).toHaveBeenCalledWith('settings_update', {
+      patch: { pandocCommand: '/custom/bin/pandoc' },
+    });
+    expect(pandocInput.value).toBe('/custom/bin/pandoc');
+    expect(pandocCard.querySelector('.markedit-settings-ext-badge')?.textContent).toContain('✓ Connected — pandoc 3.9.9');
   });
 
   test('assistant settings manage structured text replacements and custom snippets', async () => {

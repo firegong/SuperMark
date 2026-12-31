@@ -340,8 +340,6 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .build()?;
 
     let export_submenu = SubmenuBuilder::new(app, "Export")
-        .item(&MenuItemBuilder::with_id("file.compileBook", "Compile Book / Export EPUB...").build(app)?)
-        .separator()
         .item(&MenuItemBuilder::with_id("file.exportPdf", "PDF...").build(app)?)
         .item(&MenuItemBuilder::with_id("file.exportPng", "PNG...").build(app)?)
         .item(&MenuItemBuilder::with_id("file.exportJpg", "JPG...").build(app)?)
@@ -397,8 +395,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&reopen_encoding_submenu)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("file.close", "Close")
-                .accelerator("CmdOrCtrl+W")
+            &MenuItemBuilder::with_id("file.close", "Fold Close")
                 .build(app)?,
         )
         .item(
@@ -859,7 +856,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
 
     let mut extensions_builder = SubmenuBuilder::new(app, "Extensions")
         .item(
-            &MenuItemBuilder::with_id("extensions.manage", "Manage Extensions...").build(app)?,
+            &MenuItemBuilder::with_id("extensions.manage", "Manage Theme...").build(app)?,
         )
         .item(&MenuItemBuilder::with_id("extensions.check_updates", "Check for Updates...").build(app)?)
         .item(
@@ -919,6 +916,8 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&MenuItemBuilder::with_id("help.homepage", "SuperMark Home Page").build(app)?)
         .item(&MenuItemBuilder::with_id("help.releases", "Version History & Releases").build(app)?)
         .item(&MenuItemBuilder::with_id("help.issue", "Report an Issue...").build(app)?)
+        .separator()
+        .item(&MenuItemBuilder::with_id("help.licenses", "Licenses...").build(app)?)
         .build()?;
 
     MenuBuilder::new(app)
@@ -946,12 +945,23 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
     }
 
     match menu_id {
+        "app.about" => Some(WebBridge::format_chrome_call(
+            "openAbout",
+            Some(json!({ "version": env!("CARGO_PKG_VERSION"), "author": "firegong" })),
+        )),
+        "help.licenses" => Some(WebBridge::format_chrome_call(
+            "openLicenses",
+            Some(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "licensesText": crate::licenses::all_licenses_text(),
+            })),
+        )),
         "app.settings" | "edit.font.customize" => Some(WebBridge::format_chrome_call(
             "openSettings",
             Some(json!("editor")),
         )),
         "file.new" => Some(WebBridge::reset_editor("")), 
-        "file.close" => Some(format!("{}; {}; {}", WebBridge::reset_editor(""), WebBridge::set_document_path(None), WebBridge::mark_content_clean())),
+        "file.close" => Some("if (window.chromeUI?.closeWorkspaceFolder) { window.chromeUI.closeWorkspaceFolder(); } else { window.__markeditCloseFolder?.(); }".to_string()),
         "file.save" => Some(
             "window.__TAURI_INTERNALS__?.invoke('save_document_content', { text: window.webModules?.core?.getEditorText?.() ?? '', saveAs: false });"
                 .to_string(),
@@ -964,7 +974,6 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         // The preview pane scrolls inside the window, so native print would capture only the
         // visible part. The frontend lays the whole document out before exporting.
         "file.new_from_template" => Some("window.chromeUI?.openTemplatesModal?.();".to_string()),
-        "file.compileBook" => Some("window.chromeUI?.openCompileModal?.();".to_string()),
         "file.exportPdf" => Some("window.chromeUI?.exportPdf?.();".to_string()),
         "file.exportPng" => Some("window.chromeUI?.exportPng?.();".to_string()),
         "file.exportJpg" => Some("window.chromeUI?.exportJpg?.();".to_string()),
@@ -1691,14 +1700,35 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
     }
 
     if menu_id == "app.about" {
+        if let Some(webview) = focused_webview(app) {
+            if let Some(script) = menu_id_to_web_script("app.about") {
+                let _ = webview.eval(&script);
+                return;
+            }
+        }
         let _ = MessageDialog::new()
             .set_title("About SuperMark")
             .set_description(format!(
-                "SuperMark v{}\n\n{}\n\n{}",
+                "SuperMark v{}\n\n{}\n\nCreated by firegong",
                 env!("CARGO_PKG_VERSION"),
                 "Fast, lightweight Markdown editor powered by Tauri v2 (Rust) and CodeMirror 6 CoreEditor.",
-                crate::licenses::third_party_licenses_text()
             ))
+            .set_level(MessageLevel::Info)
+            .set_buttons(MessageButtons::Ok)
+            .show();
+        return;
+    }
+
+    if menu_id == "help.licenses" {
+        if let Some(webview) = focused_webview(app) {
+            if let Some(script) = menu_id_to_web_script("help.licenses") {
+                let _ = webview.eval(&script);
+                return;
+            }
+        }
+        let _ = MessageDialog::new()
+            .set_title("Open Source Licenses — SuperMark")
+            .set_description(crate::licenses::all_licenses_text())
             .set_level(MessageLevel::Info)
             .set_buttons(MessageButtons::Ok)
             .show();
@@ -2212,6 +2242,14 @@ mod tests {
         let settings = menu_id_to_web_script("app.settings").expect("app.settings");
         assert!(settings.contains("openSettings"));
 
+        let about = menu_id_to_web_script("app.about").expect("app.about");
+        assert!(about.contains("openAbout"));
+        assert!(about.contains("firegong"));
+
+        let licenses = menu_id_to_web_script("help.licenses").expect("help.licenses");
+        assert!(licenses.contains("openLicenses"));
+        assert!(licenses.contains("Third-party licenses"));
+
         // View mode items set the mode (radio-like check items), not toggle it.
         for mode in VIEW_MODES {
             let script = menu_id_to_web_script(&format!("view.mode.{mode}")).expect("view mode");
@@ -2375,6 +2413,9 @@ mod tests {
         assert!(menu_id_to_web_script("file.new_from_template")
             .expect("new from template")
             .contains("openTemplatesModal"));
+        assert!(menu_id_to_web_script("file.close")
+            .expect("fold close")
+            .contains("closeWorkspaceFolder"));
         assert!(menu_id_to_web_script("view.slide_preview")
             .expect("slide preview")
             .contains("toggleSlidePreview"));
@@ -2382,5 +2423,179 @@ mod tests {
         assert!(menu_id_to_web_script("view.line_numbers")
             .expect("line numbers")
             .contains("settings_update"));
+    }
+
+    fn collect_static_menu_ids() -> Vec<String> {
+        let source = include_str!("mod.rs");
+        let build_end = source
+            .find("pub fn menu_id_to_web_script")
+            .expect("menu_id_to_web_script marker");
+        let build_src = &source[..build_end];
+        let mut ids = Vec::new();
+        for needle in ["with_id(\"", "shortcut_item(\""] {
+            let mut rest = build_src;
+            while let Some(pos) = rest.find(needle) {
+                let after = &rest[pos + needle.len()..];
+                if let Some(end) = after.find('"') {
+                    let id = &after[..end];
+                    if !id.is_empty() && !id.contains('{') {
+                        ids.push(id.to_string());
+                    }
+                    rest = &after[end + 1..];
+                } else {
+                    break;
+                }
+            }
+        }
+        ids
+    }
+
+    #[test]
+    fn every_static_menu_item_is_mapped_to_handler_or_script() {
+        let static_ids = collect_static_menu_ids();
+        assert!(static_ids.len() >= 90, "expected >=90 menu items, got {}", static_ids.len());
+
+        // Dynamic/native handlers handled directly inside `handle_menu_event` &
+        // `handle_extension_menu_event` rather than `menu_id_to_web_script`.
+        let native_handled: std::collections::HashSet<&str> = [
+            "app.updates",
+            "app.open_settings_file",
+            "app.quit",
+            "file.recent_empty",
+            "file.clear_recents",
+            "file.open",
+            "file.open_folder",
+            "file.open_textbundle",
+            "file.autosave",
+            "file.new_from_clipboard",
+            "file.save_all",
+            "file.revert",
+            "file.versions.delete",
+            "file.reveal_in_folder",
+            "file.copy_file_path",
+            "file.copy_folder_path",
+            "file.print",
+            "file.exit",
+            "view.zoom_in",
+            "view.zoom_out",
+            "view.zoom_reset",
+            "view.fullscreen",
+            "view.toggle_sidebar",
+            "extensions.manage",
+            "extensions.check_updates",
+            "extensions.install_url",
+            "extensions.open_folder",
+            "extensions.reload",
+            "window.minimize",
+            "window.zoom",
+            "window.float_on_top",
+            "window.front",
+            "help.homepage",
+            "help.releases",
+            "help.issue",
+        ]
+        .into_iter()
+        .collect();
+
+        for id in &static_ids {
+            let has_script = menu_id_to_web_script(id).is_some() || parser_menu_script(id).is_some();
+            let has_native = native_handled.contains(id.as_str());
+            assert!(
+                has_script || has_native,
+                "Orphaned menu item `{id}`: neither mapped in `menu_id_to_web_script` nor handled in `handle_menu_event`"
+            );
+
+            if let Some(script) = menu_id_to_web_script(id).or_else(|| parser_menu_script(id)) {
+                assert!(!script.trim().is_empty(), "empty script for {id}");
+                let has_known_target = script.contains("window.webModules")
+                    || script.contains("window.chromeUI")
+                    || script.contains("window.__TAURI_INTERNALS__")
+                    || script.contains("window.__markedit")
+                    || script.contains("window.config");
+                assert!(has_known_target, "unexpected JS target for `{id}`: {script}");
+            }
+        }
+    }
+
+    #[test]
+    fn format_edit_view_and_go_menu_commands_generate_valid_bridge_payloads() {
+        for (id, expected_substr) in [
+            ("file.new", "resetEditor"),
+            ("file.save", "save_document_content"),
+            ("file.save_as", "saveAs: true"),
+            ("file.versions.browse", "openVersionHistory"),
+            ("file.open_git_repo", "openGitCloneModal"),
+            ("edit.undo", "undo"),
+            ("edit.redo", "redo"),
+            ("edit.find", "openFindBar"),
+            ("edit.replace", "openFindBar"),
+            ("edit.goto_line", "openGotoLine"),
+            ("edit.indent_more", "indentMore"),
+            ("edit.indent_less", "indentLess"),
+            ("edit.move_line_up", "moveLineUp"),
+            ("edit.move_line_down", "moveLineDown"),
+            ("edit.copy_line_up", "copyLineUp"),
+            ("edit.copy_line_down", "copyLineDown"),
+            ("edit.toggle_comment", "toggleLineComment"),
+            ("edit.toggle_block_comment", "toggleBlockComment"),
+            ("edit.font.bigger", "editor.fontSize"),
+            ("edit.font.smaller", "editor.fontSize"),
+            ("edit.font.reset", "editor.fontSize"),
+            ("edit.read_only", "setReadOnlyMode"),
+            ("format.h1", "\"level\":1"),
+            ("format.h6", "\"level\":6"),
+            ("format.bold", "toggleBold"),
+            ("format.italic", "toggleItalic"),
+            ("format.strikethrough", "toggleStrikethrough"),
+            ("format.bullet", "toggleBullet"),
+            ("format.numbering", "toggleNumbering"),
+            ("format.todo", "toggleTodo"),
+            ("format.inline_code", "toggleInlineCode"),
+            ("format.code_block", "insertCodeBlock"),
+            ("format.inline_math", "toggleInlineMath"),
+            ("format.math_block", "insertMathBlock"),
+            ("format.blockquote", "toggleBlockquote"),
+            ("format.hr", "insertHorizontalRule"),
+            ("format.subscript", "toggleSubscript"),
+            ("format.superscript", "toggleSuperscript"),
+            ("format.highlight", "toggleHighlight"),
+            ("format.underline", "toggleUnderline"),
+            ("format.callout", "[!NOTE]"),
+            ("format.fenced_div", ":::{.warning"),
+            ("format.tabset", "::::{.tabset}"),
+            ("format.page_break", "<!-- pagebreak -->"),
+            ("format.wikilink", "[[doc]]"),
+            ("format.footnote", "[^1]"),
+            ("format.toc", "[TOC]"),
+            ("format.crossref", "[#label]"),
+            ("format.variable", "{{key}}"),
+            ("format.include", "@include path"),
+            ("format.keyboard", "[Ctrl]+[S]"),
+            ("format.exec_chunk", "```{python run}"),
+            ("format.render_chunk", "```{plantuml render"),
+            ("format.math_number", "[#eq:energy]"),
+            ("format.def_list", ": definition"),
+            ("view.toc", "toggleToc"),
+            ("view.stats", "toggleStatistics"),
+            ("view.knowledge_graph", "openGraphModal"),
+            ("view.reference_pane", "toggleReferencePane"),
+            ("view.diagnostics", "openDiagnosticsModal"),
+            ("view.active_line", "showActiveLineIndicator"),
+            ("view.line_wrapping", "lineWrapping"),
+            ("view.invisibles", "invisiblesBehavior"),
+            ("view.typewriter", "typewriterMode"),
+            ("view.focus", "focusMode"),
+            ("view.le_crlf", "\"lineEndings\":2"),
+            ("view.le_lf", "\"lineEndings\":1"),
+            ("view.le_cr", "\"lineEndings\":3"),
+            ("go.back", "navigateGoBack"),
+            ("go.header", "toggleToc"),
+        ] {
+            let script = menu_id_to_web_script(id).unwrap_or_else(|| panic!("missing script for {id}"));
+            assert!(
+                script.contains(expected_substr),
+                "menu `{id}` script `{script}` did not contain `{expected_substr}`"
+            );
+        }
     }
 }

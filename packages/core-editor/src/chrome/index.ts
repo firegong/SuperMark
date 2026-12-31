@@ -26,18 +26,19 @@ import {
 } from './settingsModal';
 import { createVersionHistoryModal } from './versionHistoryModal';
 import { createTemplateModal } from './templateModal';
+import { createAboutModal, createLicensesModal } from './aboutModal';
 import { createGraphModal } from './graphModal';
 import { createDiagnosticsModal } from './diagnosticsModal';
 import { createGitCloneModal } from './gitCloneModal';
-import { createCompileModal, quickCompileActiveProfile } from './compileModal';
 import { createFrontmatterModal } from './frontmatterCard';
-import { buildActiveDocumentPrintHtml } from './compileEngine';
+import { buildActiveDocumentPrintHtml } from './printableHtml';
 import { openReferencePane, toggleReferencePane } from './referencePane';
 import { selectedLinesDecoration } from '../styling/nodes/selection';
 import { exportDocumentWithPandoc, type PandocExportFormat } from './pandocExport';
 import { resolveKeybinding } from './keybindings';
 import {
   openFolder,
+  closeFolder,
   refreshFolder,
   toggleSidebar,
   setActiveTab,
@@ -377,6 +378,32 @@ export function initChromeUI(): void {
       root.appendChild(activePanel);
       modal.focus();
     },
+    openAbout(options) {
+      closeActive();
+
+      const modal = createAboutModal(options, () => {
+        activePanel = null;
+        activeCloseHandler = null;
+      });
+
+      activePanel = modal.element;
+      activeCloseHandler = modal.close;
+      root.appendChild(activePanel);
+      modal.focus();
+    },
+    openLicenses(options) {
+      closeActive();
+
+      const modal = createLicensesModal(options, () => {
+        activePanel = null;
+        activeCloseHandler = null;
+      });
+
+      activePanel = modal.element;
+      activeCloseHandler = modal.close;
+      root.appendChild(activePanel);
+      modal.focus();
+    },
     openVersionHistory() {
       closeActive();
 
@@ -474,6 +501,9 @@ export function initChromeUI(): void {
     },
     setWorkspaceFolder(path, options) {
       void openFolder(path, options);
+    },
+    closeWorkspaceFolder() {
+      closeFolder();
     },
     refreshFolder() {
       return refreshFolder();
@@ -631,20 +661,6 @@ export function initChromeUI(): void {
     exportWithPandoc(format: PandocExportFormat) {
       void exportDocumentWithPandoc(format);
     },
-    openCompileModal(options) {
-      closeActive();
-      const modal = createCompileModal({
-        onClose: () => {
-          activePanel = null;
-          activeCloseHandler = null;
-        },
-        initialFolderPath: options?.folderPath ?? null,
-      });
-      activePanel = modal.element;
-      activeCloseHandler = modal.close;
-      root.appendChild(activePanel);
-      modal.focus();
-    },
     openDocumentProperties() {
       closeActive();
       const modal = createFrontmatterModal({
@@ -657,9 +673,6 @@ export function initChromeUI(): void {
       activeCloseHandler = modal.close;
       root.appendChild(activePanel);
       modal.focus();
-    },
-    quickCompile() {
-      void quickCompileActiveProfile();
     },
     getPrintableDocumentHtml(options) {
       return buildActiveDocumentPrintHtml(options);
@@ -796,7 +809,6 @@ export function initChromeUI(): void {
     toggleSidebar: () => toggleSidebar(),
     openGraph: () => chromeUI.openGraphModal(),
     toggleReferencePane: () => toggleReferencePane(),
-    openCompileModal: () => chromeUI.openCompileModal(),
     newTab: () => createNewTab(),
     closeTab: () => {
       const active = getActiveTab();

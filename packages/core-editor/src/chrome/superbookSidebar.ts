@@ -12,6 +12,7 @@
 
 import { openToolsMenu } from './documentTabs';
 import { hasActiveDocumentFrontmatter } from './frontmatterCard';
+import { openGitCloneModal } from './gitCloneModal';
 import { isEditorLivePreview } from './liveEditorPreview';
 import { getMarkdownPreviewMode } from './markdownPreview';
 import { isSidebarPinned, isSidebarVisible, openFolder, toggleSidebar, toggleSidebarPinned } from './sidebar';
@@ -24,6 +25,7 @@ type ViewMode = 'editor' | 'preview' | 'split';
 interface DesktopChromeUI {
   openQuickOpen?: () => void;
   openSettings?: () => void;
+  openGitCloneModal?: () => void;
   setMarkdownPreviewMode?: (mode: ViewMode) => void;
   openDocumentProperties?: () => void;
   markReadingPosition?: () => Promise<boolean> | void;
@@ -63,6 +65,7 @@ const ICONS = {
   sidebar: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="10.8" rx="2"/><line x1="6" y1="2.6" x2="6" y2="13.4"/><line x1="3.4" y1="5.6" x2="4.6" y2="5.6"/><line x1="3.4" y1="7.8" x2="4.6" y2="7.8"/></svg>',
   openFile: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.2h5.2L12.5 5.5v8.3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3.2a1 1 0 0 1 1-1z"/><path d="M9 2.2v3.5h3.5"/></svg>',
   openFolder: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.2a1 1 0 0 1 1-1h3.2l1.4 1.6H13a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.2z"/></svg>',
+  openGit: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.1" y="3.1" width="9.8" height="9.8" rx="1.7" transform="rotate(45 8 8)"/><line x1="5.8" y1="3.3" x2="8" y2="5.5"/><line x1="8" y1="5.5" x2="8" y2="11.2"/><line x1="8" y1="5.5" x2="10.9" y2="8.4"/><circle cx="8" cy="5.5" r="1.05" fill="currentColor" stroke="none"/><circle cx="8" cy="11.2" r="1.05" fill="currentColor" stroke="none"/><circle cx="10.9" cy="8.4" r="1.05" fill="currentColor" stroke="none"/></svg>',
   quickOpen: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.2"/><line x1="10.4" y1="10.4" x2="13.6" y2="13.6"/></svg>',
   settings: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.9v1.5M8 12.6v1.5M2.7 4.9l1.3.8M12 10.3l1.3.8M2.7 11.1l1.3-.8M12 5.7l1.3-.8"/></svg>',
   lineNumbers: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6.5" y1="4" x2="13.5" y2="4"/><line x1="6.5" y1="8" x2="13.5" y2="8"/><line x1="6.5" y1="12" x2="13.5" y2="12"/><path d="M2.5 4.8V3.2l-.7.5"/><path d="M2.1 7.6c.4-.6 1.4-.5 1.4.2 0 .5-.8.8-1.4 1.3h1.5"/><path d="M2.1 11.2c.5-.4 1.4-.3 1.4.3 0 .4-.4.6-.8.6.5 0 .9.2.9.6 0 .7-1 .8-1.5.4"/></svg>',
@@ -296,7 +299,20 @@ body.supermark-desktop-shell > #markedit-app-layout {
   width: 0 !important; min-width: 0 !important; max-width: 0 !important; border: none !important;
 }
 
-#markedit-sidebar { display: flex; flex-direction: column; background: var(--chrome-surface, var(--chrome-bg, #f6f6f7)); font-family: ${FONT}; }
+#markedit-sidebar {
+  --sidebar-font-family: ${FONT};
+  --sidebar-size-item: var(--chrome-sidebar-font-size, 13px);
+  --sidebar-size-control: calc(var(--sidebar-size-item) - 1px);
+  --sidebar-size-meta: var(--chrome-sidebar-font-caption, calc(var(--sidebar-size-item) - 2px));
+  display: flex; flex-direction: column;
+  background: var(--chrome-surface, var(--chrome-bg, #f6f6f7));
+  font-family: var(--sidebar-font-family);
+  font-size: var(--sidebar-size-item);
+}
+#markedit-sidebar input,
+#markedit-sidebar textarea,
+#markedit-sidebar button,
+#markedit-sidebar select { font-family: var(--sidebar-font-family) !important; }
 #markedit-sidebar.is-hidden { display: none !important; }
 #markedit-sidebar .markedit-sidebar-content { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 
@@ -325,7 +341,7 @@ body.supermark-desktop-shell > #markedit-app-layout {
 .supermark-sidebar-seg-btn.is-active { background: var(--supermark-active-blue) !important; color: #ffffff !important; box-shadow: none !important; }
 .supermark-sidebar-seg-badge {
   position: absolute; top: 2px; right: 3px; min-width: 13px; height: 13px; padding: 0 3px;
-  border-radius: 999px; font-size: 9px; font-weight: 700; line-height: 13px; text-align: center;
+  border-radius: 999px; font-size: 9px !important; font-weight: 700; line-height: 13px; text-align: center;
   background: var(--supermark-active-blue); color: #ffffff; pointer-events: none; box-sizing: border-box;
 }
 .supermark-sidebar-seg-btn.is-active .supermark-sidebar-seg-badge { background: #ffffff; color: var(--supermark-active-blue); }
@@ -341,7 +357,7 @@ body.supermark-desktop-shell > #markedit-app-layout {
   background: transparent; box-sizing: border-box; flex-shrink: 0;
 }
 #markedit-sidebar .markedit-sidebar-title {
-  flex: 1 1 auto; min-width: 0; font-family: ${FONT} !important; font-size: 11px !important;
+  flex: 1 1 auto; min-width: 0; font-family: var(--sidebar-font-family) !important; font-size: var(--sidebar-size-meta) !important;
   font-weight: 600 !important; letter-spacing: 0.04em !important; text-transform: uppercase;
   color: var(--chrome-text-secondary, rgba(128, 128, 128, 0.9));
 }
@@ -354,30 +370,81 @@ body.supermark-desktop-shell > #markedit-app-layout {
 #markedit-sidebar .markedit-search-panel,
 #markedit-sidebar .markedit-git-panel,
 #markedit-sidebar .markedit-links-panel,
-#markedit-sidebar .markedit-bookmarks-panel { font-family: ${FONT} !important; }
+#markedit-sidebar .markedit-bookmarks-panel { font-family: var(--sidebar-font-family) !important; }
 #markedit-sidebar .markedit-filetree-item,
 #markedit-sidebar .markedit-filetree-label,
+#markedit-sidebar .markedit-sidebar-action-btn,
 #markedit-sidebar .markedit-outline-item,
 #markedit-sidebar .markedit-outline-label,
-#markedit-sidebar .markedit-search-match,
+#markedit-sidebar .markedit-outline-inline-input,
+#markedit-sidebar .markedit-search-results,
 #markedit-sidebar .markedit-search-match-item,
+#markedit-sidebar .markedit-search-line,
+#markedit-sidebar .markedit-search-match,
 #markedit-sidebar .markedit-git-item,
 #markedit-sidebar .markedit-git-item-name,
+#markedit-sidebar .markedit-git-graph-subject,
+#markedit-sidebar .markedit-git-empty,
 #markedit-sidebar .markedit-links-item,
 #markedit-sidebar .markedit-links-item-name,
-#markedit-sidebar .markedit-bookmarks-item { font-family: ${FONT} !important; font-size: 13px !important; line-height: 1.35 !important; }
+#markedit-sidebar .markedit-links-tag-row,
+#markedit-sidebar .markedit-bookmarks-item { font-family: var(--sidebar-font-family) !important; font-size: var(--sidebar-size-item) !important; line-height: 1.35 !important; }
+#markedit-sidebar .markedit-chrome-input,
+#markedit-sidebar .markedit-chrome-button,
+#markedit-sidebar .markedit-chrome-select,
+#markedit-sidebar .markedit-sidebar-empty,
+#markedit-sidebar .markedit-sidebar-empty-desc,
+#markedit-sidebar .markedit-git-branch-btn,
+#markedit-sidebar .markedit-git-commitmsg,
+#markedit-sidebar .markedit-git-commitbtn,
+#markedit-sidebar .markedit-git-graph-file-row,
+#markedit-sidebar .markedit-git-graph-file-path,
+#markedit-sidebar .markedit-links-filter,
+#markedit-sidebar .markedit-links-toolbar .markedit-chrome-button,
+#markedit-sidebar .markedit-links-hint,
+#markedit-sidebar .markedit-links-empty,
+#markedit-sidebar .markedit-bookmarks-quick-btn,
+#markedit-sidebar .markedit-bookmarks-scope-btn,
+#markedit-sidebar .markedit-bookmarks-filter,
+#markedit-sidebar .markedit-bookmarks-empty,
+#markedit-sidebar .markedit-bookmarks-excerpt { font-family: var(--sidebar-font-family) !important; font-size: var(--sidebar-size-control) !important; }
 #markedit-sidebar .markedit-filetree-root-header,
+#markedit-sidebar .markedit-sidebar-empty-title,
 #markedit-sidebar .markedit-search-file,
 #markedit-sidebar .markedit-git-section-title,
-#markedit-sidebar .markedit-links-section-title { font-family: ${FONT} !important; font-size: 11px !important; font-weight: 600 !important; letter-spacing: 0.03em !important; }
+#markedit-sidebar .markedit-git-collapse-btn,
+#markedit-sidebar .markedit-links-section-title { font-family: var(--sidebar-font-family) !important; font-size: var(--sidebar-size-meta) !important; font-weight: 600 !important; letter-spacing: 0.03em !important; }
+#markedit-sidebar .markedit-sidebar-empty-hint,
+#markedit-sidebar .markedit-sidebar-divider,
+#markedit-sidebar .markedit-outline-badge,
+#markedit-sidebar .markedit-search-toggle,
+#markedit-sidebar .markedit-search-action,
 #markedit-sidebar .markedit-search-status,
 #markedit-sidebar .markedit-search-lineno,
+#markedit-sidebar .markedit-git-toolbar-btn,
+#markedit-sidebar .markedit-git-action,
+#markedit-sidebar .markedit-git-statusline,
+#markedit-sidebar .markedit-git-progress,
+#markedit-sidebar .markedit-git-token-badge,
+#markedit-sidebar .markedit-git-amend-label,
 #markedit-sidebar .markedit-git-item-dir,
-#markedit-sidebar .markedit-links-item-excerpt,
+#markedit-sidebar .markedit-git-item-status,
+#markedit-sidebar .markedit-git-graph-scope-btn,
+#markedit-sidebar .markedit-git-graph-expand-btn,
+#markedit-sidebar .markedit-git-graph-ref,
+#markedit-sidebar .markedit-git-graph-meta,
+#markedit-sidebar .markedit-git-graph-detail,
+#markedit-sidebar .markedit-git-graph-detail-body,
+#markedit-sidebar .markedit-git-graph-file-status,
 #markedit-sidebar .markedit-links-item-line,
-#markedit-sidebar .markedit-bookmarks-excerpt,
+#markedit-sidebar .markedit-links-item-excerpt,
+#markedit-sidebar .markedit-links-tag-chip,
+#markedit-sidebar .markedit-links-tag-toggle,
+#markedit-sidebar .markedit-links-tag-rename,
+#markedit-sidebar .markedit-bookmark-chip,
+#markedit-sidebar .markedit-bookmarks-badge,
 #markedit-sidebar .markedit-bookmarks-loc,
-#markedit-sidebar .markedit-bookmarks-note { font-family: ${FONT} !important; font-size: 11.5px !important; }
+#markedit-sidebar .markedit-bookmarks-note { font-family: var(--sidebar-font-family) !important; font-size: var(--sidebar-size-meta) !important; }
 `;
 
 let bookmarkPopoverEl: HTMLElement | null = null;
@@ -682,6 +749,16 @@ function mountTopToolbar(): void {
     })();
   });
 
+  const openGitBtn = makePillButton('open-git-repo', 'Open from Git…', ICONS.openGit);
+  openGitBtn.addEventListener('click', () => {
+    const ui = win().chromeUI;
+    if (typeof ui?.openGitCloneModal === 'function') {
+      ui.openGitCloneModal();
+    } else {
+      void openGitCloneModal();
+    }
+  });
+
   const quickOpenBtn = makePillButton('quick-open', 'Quick Open', ICONS.quickOpen);
   quickOpenBtn.addEventListener('click', () => {
     win().chromeUI?.openQuickOpen?.();
@@ -692,7 +769,7 @@ function mountTopToolbar(): void {
     win().chromeUI?.openSettings?.();
   });
 
-  left.append(sidebarBtn, openFileBtn, openFolderBtn, quickOpenBtn, settingsBtn);
+  left.append(sidebarBtn, openFileBtn, openFolderBtn, openGitBtn, quickOpenBtn, settingsBtn);
 
   // Center Edit / Preview / Split segmented control
   const center = document.createElement('div');
@@ -772,8 +849,8 @@ function mountTopToolbar(): void {
     window.addEventListener('markedit-editor-reset', syncTopToolbarState);
     window.addEventListener('markedit-sidebar-pin-changed', syncTopToolbarState);
     window.addEventListener('markedit-bookmarks-changed', event => {
-      const detail = (event as CustomEvent<{ count?: number }>).detail;
-      hasActiveBookmarks = typeof detail.count === 'number' && detail.count > 0;
+      const detail = (event as CustomEvent<{ count?: number } | null>).detail;
+      hasActiveBookmarks = typeof detail?.count === 'number' && detail.count > 0;
       syncTopToolbarState();
     });
   }

@@ -12,6 +12,7 @@ import {
   sidebarVisibleWidth,
   openFolder,
   closeFolder,
+  getCurrentFolderPath,
   refreshOutline,
   registerSidebarTab,
   type FolderNode,
@@ -138,6 +139,24 @@ describe('VS Code Style Sidebar & Layout', () => {
 
     setActiveTab('outline');
     expect(title?.textContent).toBe('OUTLINE');
+    const addHeadingBtn = document.querySelector<HTMLButtonElement>('.markedit-sidebar-actions [data-action-id="add-outline-heading"]');
+    expect(addHeadingBtn).not.toBeNull();
+    expect(addHeadingBtn?.innerHTML).toContain('M2.5 3.5v9M7.5 3.5v9M2.5 8h5');
+    expect(addHeadingBtn?.innerHTML).not.toContain('M9 1H4a1 1');
+
+    setActiveTab('bookmarks');
+    expect(title?.textContent).toBe('BOOKMARKS');
+    const addBookmarkBtn = document.querySelector<HTMLButtonElement>('.markedit-sidebar-actions [data-action-id="add-bookmark"]');
+    expect(addBookmarkBtn).not.toBeNull();
+    expect(addBookmarkBtn?.innerHTML).toContain('M2.5 3a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v10.2l-3-2.1-3 2.1V3z');
+    expect(addBookmarkBtn?.innerHTML).not.toContain('M9 1H4a1 1');
+    const bookmarkActionIds = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('.markedit-sidebar-actions .markedit-sidebar-icon-btn'),
+    ).map(btn => btn.dataset.actionId);
+    expect(bookmarkActionIds.slice(0, 2)).toEqual(['add-bookmark', 'open-bookmark-config']);
+    const openConfigBtn = document.querySelector<HTMLButtonElement>('.markedit-sidebar-actions [data-action-id="open-bookmark-config"]');
+    expect(openConfigBtn?.title).toBe('Open bookmark.json');
+    expect(openConfigBtn?.innerHTML).toContain('M10.8 4.5');
   });
 
   test('clicking active Activity Bar tab button closes sidebar (VS Code behavior)', () => {
@@ -290,9 +309,12 @@ describe('VS Code Style Sidebar & Layout', () => {
         document.querySelectorAll<HTMLButtonElement>('.markedit-sidebar-actions .markedit-sidebar-icon-btn'),
       ).map(btn => btn.dataset.actionId);
 
+      expect(actionIds).not.toContain('open-folder');
+      expect(actionIds).not.toContain('open-git-repo');
+      expect(actionIds).not.toContain('new-file');
       expect(actionIds).not.toContain('daily-note');
       expect(actionIds).not.toContain('collapse-all');
-      expect(actionIds).toEqual(['open-folder', 'open-git-repo', 'new-file', 'refresh-folder', 'close-sidebar']);
+      expect(actionIds).toEqual(['refresh-folder', 'close-sidebar']);
     } finally {
       delete win.__SUPERMARK_IPAD__;
     }
@@ -424,5 +446,28 @@ describe('VS Code Style Sidebar & Layout', () => {
     expect(isSidebarPinned()).toBe(false);
     editorEl?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     expect(isSidebarVisible()).toBe(false);
+  });
+
+  test('window.__markeditCloseFolder and chromeUI.closeWorkspaceFolder close active workspace folder', async () => {
+    const invoke = jest.fn(async (cmd: string) => {
+      if (cmd === 'list_folder_tree') {
+        return { name: 'WS', path: '/WS', is_dir: true, children: [] };
+      }
+      return undefined;
+    });
+    (window as unknown as { __TAURI_INTERNALS__?: { invoke?: typeof invoke } }).__TAURI_INTERNALS__ = { invoke };
+
+    initChromeUI();
+    initSidebar();
+    await openFolder('/WS');
+    expect(getCurrentFolderPath()).toBe('/WS');
+
+    window.chromeUI?.closeWorkspaceFolder?.();
+    expect(getCurrentFolderPath()).toBeNull();
+
+    await openFolder('/WS');
+    expect(getCurrentFolderPath()).toBe('/WS');
+    (window as unknown as { __markeditCloseFolder?: () => void }).__markeditCloseFolder?.();
+    expect(getCurrentFolderPath()).toBeNull();
   });
 });

@@ -3,6 +3,33 @@ import { createButton, createElement, setupModalTitleBar } from './utils';
 export type PdfPaperSize = 'a4' | 'letter';
 export type PdfOrientation = 'portrait' | 'landscape';
 export type PaginatedExportFormat = 'pdf' | 'png' | 'jpg';
+export type PdfSlotPosition = 'left' | 'center' | 'right';
+
+export interface PdfSlotContent {
+  text: string;
+  imageDataUrl: string | null;
+  imageName?: string | null;
+}
+
+export interface PdfBandSlots {
+  left: PdfSlotContent;
+  center: PdfSlotContent;
+  right: PdfSlotContent;
+}
+
+export interface PdfExportDecorations {
+  header: string;
+  footer: string;
+  headerAlign: PdfSlotPosition;
+  footerAlign: PdfSlotPosition;
+  headerSlots: PdfBandSlots;
+  footerSlots: PdfBandSlots;
+  skipFirstPage: boolean;
+  watermarkText: string;
+  watermarkOpacity: number;
+  title: string;
+  date: string;
+}
 
 export interface PdfPrepareResult {
   exportId: string;
@@ -16,6 +43,7 @@ export interface PdfExportModalOptions {
   defaultFileName: string;
   initialPrepare: PdfPrepareResult;
   prepareCapture: (paperSize: PdfPaperSize, orientation: PdfOrientation) => Promise<PdfPrepareResult>;
+  printWithDecorations?: (decorations: PdfExportDecorations, runPrint: () => Promise<void>) => Promise<void>;
   onClose: () => void;
 }
 
@@ -117,6 +145,61 @@ function replaceFileExtension(fileName: string, extension: string): string {
   return `${stem.length > 0 ? stem : 'Untitled'}.${extension}`;
 }
 
+function emptySlot(text = ''): PdfSlotContent {
+  return { text, imageDataUrl: null, imageName: null };
+}
+
+function todayYmd(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function isSupportedPngOrJpgDataUrl(dataUrl: string): boolean {
+  return /^data:image\/(?:png|jpeg|jpg);base64,[a-z0-9+/=\s]+$/i.test(dataUrl.trim());
+}
+
+function readBrowserImageAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const ext = file.name.toLowerCase();
+    const mimeOk = file.type === 'image/png' || file.type === 'image/jpeg'
+      || ext.endsWith('.png') || ext.endsWith('.jpg') || ext.endsWith('.jpeg');
+    if (!mimeOk) {
+      reject(new Error('Only PNG and JPG images are supported.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.addEventListener('load', () => {
+      if (typeof reader.result === 'string' && isSupportedPngOrJpgDataUrl(reader.result)) {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Only PNG and JPG images are supported.'));
+      }
+    });
+    reader.addEventListener('error', () => {
+      reject(new Error('Failed to read selected image file.'));
+    });
+    reader.readAsDataURL(file);
+  });
+}
+
+function expandSlotPreviewTokens(
+  template: string,
+  title: string,
+  page: number,
+  total: number,
+  date: string,
+): string {
+  return template
+    .replaceAll('{bookTitle}', title)
+    .replaceAll('{title}', title)
+    .replaceAll('{page}', String(page))
+    .replaceAll('{pages}', String(total))
+    .replaceAll('{date}', date);
+}
+
 export function createPdfExportModal(options: PdfExportModalOptions): PdfExportModalController {
   let exportId = options.initialPrepare.exportId;
   let pageCount = options.initialPrepare.pageCount;
@@ -124,10 +207,16 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   let paperSize: PdfPaperSize = 'a4';
   let orientation: PdfOrientation = 'portrait';
   let outputFormat: PaginatedExportFormat = options.initialFormat ?? 'pdf';
-  let headerText = '';
-  let footerText = '{page} / {pages}';
-  let headerAlign: 'left' | 'center' | 'right' = 'center';
-  let footerAlign: 'left' | 'center' | 'right' = 'center';
+  const headerSlots: PdfBandSlots = {
+    left: emptySlot(''),
+    center: emptySlot(''),
+    right: emptySlot(''),
+  };
+  const footerSlots: PdfBandSlots = {
+    left: emptySlot(''),
+    center: emptySlot('{page} / {pages}'),
+    right: emptySlot(''),
+  };
   let skipFirstPage = true;
   let watermarkText = '';
   let watermarkOpacity = 0.14;
@@ -268,33 +357,129 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   const decoSection = createElement('div', 'markedit-pdf-option-group', sidebar);
   createElement('div', 'markedit-pdf-option-title', decoSection, 'Header / Footer / Watermark');
 
-  const headerInput = createElement('input', 'markedit-pdf-range-input', decoSection) as HTMLInputElement;
-  headerInput.type = 'text';
-  headerInput.placeholder = 'Header (e.g. {title})';
-  headerInput.value = headerText;
-  headerInput.addEventListener('input', () => {
-    headerText = headerInput.value;
-  });
+  const slotChipUpdaters: (() => void)[] = [];
 
-  const footerInput = createElement('input', 'markedit-pdf-range-input', decoSection) as HTMLInputElement;
-  footerInput.type = 'text';
-  footerInput.placeholder = 'Footer (e.g. {page} / {pages})';
-  footerInput.value = footerText;
-  footerInput.addEventListener('input', () => {
-    footerText = footerInput.value;
-  });
+  async function selectSlotImage(slot: PdfSlotContent, updateChip: () => void): Promise<void> {
+    if (busy) {
+      return;
+    }
+    errorMessage = '';
+    try {
+      if (window.__TAURI_INTERNALS__?.invoke !== undefined) {
+        const picked = await invokeTauri<{ fileName: string; dataUrl: string } | null | undefined>(
+          'pick_pdf_decoration_image',
+        );
+        if (picked !== undefined && picked !== null) {
+          if (!isSupportedPngOrJpgDataUrl(picked.dataUrl)) {
+            errorMessage = 'Only PNG and JPG images are supported.';
+            render();
+            return;
+          }
+          slot.imageDataUrl = picked.dataUrl;
+          slot.imageName = picked.fileName;
+          updateChip();
+          updateThumbnailOverlays();
+          return;
+        }
+        if (picked === null) {
+          return;
+        }
+      }
 
-  const alignRow = createElement('div', 'markedit-compile-pdf-pair', decoSection);
-  const hAlignSel = createElement('select', 'markedit-pdf-select', alignRow) as HTMLSelectElement;
-  hAlignSel.innerHTML = '<option value="left">Header: Left</option><option value="center" selected>Header: Center</option><option value="right">Header: Right</option>';
-  hAlignSel.addEventListener('change', () => {
-    headerAlign = hAlignSel.value as 'left' | 'center' | 'right';
-  });
-  const fAlignSel = createElement('select', 'markedit-pdf-select', alignRow) as HTMLSelectElement;
-  fAlignSel.innerHTML = '<option value="left">Footer: Left</option><option value="center" selected>Footer: Center</option><option value="right">Footer: Right</option>';
-  fAlignSel.addEventListener('change', () => {
-    footerAlign = fAlignSel.value as 'left' | 'center' | 'right';
-  });
+      const fileInput = document.createElement('input');
+      fileInput.type = 'file';
+      fileInput.accept = 'image/png,image/jpeg,.png,.jpg,.jpeg';
+      fileInput.addEventListener('change', () => {
+        const file = fileInput.files?.[0];
+        if (file === undefined) {
+          return;
+        }
+        void (async () => {
+          try {
+            const dataUrl = await readBrowserImageAsDataUrl(file);
+            slot.imageDataUrl = dataUrl;
+            slot.imageName = file.name;
+            updateChip();
+            updateThumbnailOverlays();
+          } catch (err) {
+            errorMessage = err instanceof Error ? err.message : String(err);
+            render();
+          }
+        })();
+      });
+      fileInput.click();
+    } catch (error) {
+      errorMessage = error instanceof Error ? error.message : String(error);
+      render();
+    }
+  }
+
+  function renderBandControls(band: 'header' | 'footer', titleText: string, slots: PdfBandSlots): void {
+    const group = createElement('div', 'markedit-pdf-band-group', decoSection);
+    createElement('div', 'markedit-pdf-band-label', group, titleText);
+    const headerPositions: { pos: PdfSlotPosition; label: string; placeholder: string }[] = [
+      { pos: 'left', label: 'Left', placeholder: 'e.g. Company / {date}' },
+      { pos: 'center', label: 'Center', placeholder: 'e.g. {title}' },
+      { pos: 'right', label: 'Right', placeholder: 'e.g. Draft' },
+    ];
+    const footerPositions: { pos: PdfSlotPosition; label: string; placeholder: string }[] = [
+      { pos: 'left', label: 'Left', placeholder: 'e.g. Confidential' },
+      { pos: 'center', label: 'Center', placeholder: 'e.g. {page} / {pages}' },
+      { pos: 'right', label: 'Right', placeholder: 'e.g. {date}' },
+    ];
+    const positions = band === 'header' ? headerPositions : footerPositions;
+
+    for (const item of positions) {
+      const slot = slots[item.pos];
+      const slotKey = `${band}-${item.pos}`;
+      const row = createElement('div', 'markedit-pdf-slot-row', group);
+      createElement('span', 'markedit-pdf-slot-pos', row, item.label);
+
+      const input = createElement('input', 'markedit-pdf-range-input markedit-pdf-slot-input', row) as HTMLInputElement;
+      input.type = 'text';
+      input.placeholder = item.placeholder;
+      input.value = slot.text;
+      input.dataset.pdfSlot = slotKey;
+      input.addEventListener('input', () => {
+        slot.text = input.value;
+        updateThumbnailOverlays();
+      });
+
+      const chipWrap = createElement('div', 'markedit-pdf-slot-chip-wrap', row);
+      const updateChip = (): void => {
+        chipWrap.innerHTML = '';
+        if (slot.imageDataUrl !== null && slot.imageDataUrl.length > 0) {
+          const chip = createElement('span', 'markedit-pdf-slot-chip', chipWrap);
+          const thumbImg = createElement('img', 'markedit-pdf-slot-chip-img', chip) as HTMLImageElement;
+          thumbImg.src = slot.imageDataUrl;
+          thumbImg.alt = slot.imageName ?? 'image';
+          createElement('span', 'markedit-pdf-slot-chip-name', chip, slot.imageName ?? 'image');
+          const clearBtn = createButton('×', () => {
+            slot.imageDataUrl = null;
+            slot.imageName = null;
+            updateChip();
+            updateThumbnailOverlays();
+          }, 'markedit-pdf-slot-chip-clear') as HTMLButtonElement;
+          clearBtn.title = 'Remove image';
+          clearBtn.dataset.pdfImageClear = slotKey;
+          chip.appendChild(clearBtn);
+        }
+      };
+
+      const imgBtn = createButton('PNG/JPG', () => {
+        void selectSlotImage(slot, updateChip);
+      }, 'markedit-chrome-button markedit-pdf-slot-img-btn') as HTMLButtonElement;
+      imgBtn.title = 'Insert PNG or JPG image';
+      imgBtn.dataset.pdfImagePick = slotKey;
+      row.appendChild(imgBtn);
+
+      updateChip();
+      slotChipUpdaters.push(updateChip);
+    }
+  }
+
+  renderBandControls('header', 'Header', headerSlots);
+  renderBandControls('footer', 'Footer', footerSlots);
 
   const skipFirstRow = createElement('label', 'markedit-pdf-radio-row', decoSection);
   const skipFirstCb = createElement('input', '', skipFirstRow) as HTMLInputElement;
@@ -302,6 +487,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   skipFirstCb.checked = skipFirstPage;
   skipFirstCb.addEventListener('change', () => {
     skipFirstPage = skipFirstCb.checked;
+    updateThumbnailOverlays();
   });
   createElement('span', '', skipFirstRow, 'Skip header/footer on page 1');
 
@@ -311,6 +497,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   watermarkInput.value = watermarkText;
   watermarkInput.addEventListener('input', () => {
     watermarkText = watermarkInput.value;
+    updateThumbnailOverlays();
   });
 
   const opacityRow = createElement('label', 'markedit-pdf-select-row', decoSection);
@@ -319,9 +506,10 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   opacitySelect.innerHTML = '<option value="0.08">8%</option><option value="0.14" selected>14%</option><option value="0.22">22%</option><option value="0.32">32%</option>';
   opacitySelect.addEventListener('change', () => {
     watermarkOpacity = Number(opacitySelect.value);
+    updateThumbnailOverlays();
   });
 
-  createElement('div', 'markedit-pdf-option-hint', decoSection, 'Tokens: {title}, {page}, {pages}, {date}');
+  createElement('div', 'markedit-pdf-option-hint', decoSection, 'Tokens: {title}, {page}, {pages}, {date} · Images: PNG/JPG');
 
   // Destination info section
   const destSection = createElement('div', 'markedit-pdf-option-group', sidebar);
@@ -506,21 +694,52 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
       const pages = Array.from(selectedPages).sort((a, b) => a - b);
       if (outputFormat === 'pdf') {
         const stemTitle = options.defaultFileName.replace(/\.[^.]+$/, '') || 'Document';
-        await invokeTauri('save_pdf_pages', {
-          exportId,
-          path: target,
-          pages,
-          decorations: {
-            header: headerText,
-            footer: footerText,
-            headerAlign,
-            footerAlign,
-            skipFirstPage,
-            watermarkText,
-            watermarkOpacity,
-            title: stemTitle,
-          },
+        const cloneSlot = (s: PdfSlotContent) => ({
+          text: s.text,
+          imageDataUrl: s.imageDataUrl,
         });
+        const decorations: PdfExportDecorations = {
+          header: headerSlots.center.text || headerSlots.left.text || headerSlots.right.text,
+          footer: footerSlots.center.text || footerSlots.left.text || footerSlots.right.text,
+          headerAlign: headerSlots.left.text.trim().length > 0 && headerSlots.center.text.trim().length === 0
+            ? 'left'
+            : headerSlots.right.text.trim().length > 0 && headerSlots.center.text.trim().length === 0
+              ? 'right'
+              : 'center',
+          footerAlign: footerSlots.left.text.trim().length > 0 && footerSlots.center.text.trim().length === 0
+            ? 'left'
+            : footerSlots.right.text.trim().length > 0 && footerSlots.center.text.trim().length === 0
+              ? 'right'
+              : 'center',
+          headerSlots: {
+            left: cloneSlot(headerSlots.left),
+            center: cloneSlot(headerSlots.center),
+            right: cloneSlot(headerSlots.right),
+          },
+          footerSlots: {
+            left: cloneSlot(footerSlots.left),
+            center: cloneSlot(footerSlots.center),
+            right: cloneSlot(footerSlots.right),
+          },
+          skipFirstPage,
+          watermarkText,
+          watermarkOpacity,
+          title: stemTitle,
+          date: todayYmd(),
+        };
+        const runSave = async () => {
+          await invokeTauri('save_pdf_pages', {
+            exportId,
+            path: target,
+            pages,
+            decorations,
+          });
+        };
+        if (options.printWithDecorations !== undefined) {
+          await options.printWithDecorations(decorations, runSave);
+        } else {
+          await runSave();
+        }
       } else {
         await invokeTauri('save_pdf_pages_as_images', {
           exportId,
@@ -571,19 +790,83 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
       const preview = createElement('div', 'markedit-pdf-page-thumb', card);
       const thumb = thumbnails[page - 1] ?? null;
       if (thumb !== null) {
-        const img = createElement('img', '', preview) as HTMLImageElement;
+        const img = createElement('img', 'markedit-pdf-thumb-base', preview) as HTMLImageElement;
         img.src = thumb;
         img.alt = `Page ${page}`;
         img.draggable = false;
       } else {
         createElement('span', 'markedit-pdf-page-placeholder', preview, `Page ${page}`);
       }
+      const overlay = createElement('div', 'markedit-pdf-thumb-overlay', preview);
+      overlay.dataset.overlayPage = String(page);
 
       const meta = createElement('div', 'markedit-pdf-page-meta', card);
       const badge = createElement('span', 'markedit-pdf-page-check', meta, selectedPages.has(page) ? '✓' : '');
       badge.setAttribute('aria-hidden', 'true');
       createElement('span', 'markedit-pdf-page-label', meta, `Page ${page}`);
     }
+    updateThumbnailOverlays();
+  }
+
+  function renderBandOverlay(
+    overlay: HTMLElement,
+    bandClass: string,
+    slots: PdfBandSlots,
+    title: string,
+    page: number,
+    total: number,
+    date: string,
+  ): void {
+    const band = createElement('div', `markedit-pdf-thumb-band ${bandClass}`, overlay);
+    let bandHasContent = false;
+    for (const pos of ['left', 'center', 'right'] as const) {
+      const slot = slots[pos];
+      const slotEl = createElement('div', `markedit-pdf-thumb-slot is-${pos}`, band);
+      if (slot.imageDataUrl !== null && slot.imageDataUrl.length > 0) {
+        const img = createElement('img', 'markedit-pdf-thumb-slot-img', slotEl) as HTMLImageElement;
+        img.src = slot.imageDataUrl;
+        img.alt = '';
+        bandHasContent = true;
+      }
+      const text = expandSlotPreviewTokens(slot.text.trim(), title, page, total, date);
+      if (text.length > 0) {
+        createElement('span', 'markedit-pdf-thumb-slot-text', slotEl, text);
+        bandHasContent = true;
+      }
+    }
+    if (bandHasContent) {
+      band.classList.add('has-content');
+    }
+  }
+
+  function updateThumbnailOverlays(): void {
+    const stemTitle = options.defaultFileName.replace(/\.[^.]+$/, '') || 'Document';
+    const date = todayYmd();
+    const selectedSorted = Array.from(selectedPages).sort((a, b) => a - b);
+    const total = Math.max(selectedSorted.length, 1);
+
+    pageGrid.querySelectorAll<HTMLElement>('.markedit-pdf-thumb-overlay').forEach(overlay => {
+      overlay.innerHTML = '';
+      if (outputFormat !== 'pdf') {
+        return;
+      }
+      const rawPage = Number(overlay.dataset.overlayPage ?? '1');
+      const selectedIdx = selectedSorted.indexOf(rawPage);
+      const displayPage = selectedIdx >= 0 ? selectedIdx + 1 : rawPage;
+      const effectiveTotal = selectedIdx >= 0 ? total : pageCount;
+      const isSkippedFirst = skipFirstPage && displayPage === 1;
+
+      if (!isSkippedFirst) {
+        renderBandOverlay(overlay, 'is-header', headerSlots, stemTitle, displayPage, effectiveTotal, date);
+        renderBandOverlay(overlay, 'is-footer', footerSlots, stemTitle, displayPage, effectiveTotal, date);
+      }
+
+      const wm = watermarkText.trim();
+      if (wm.length > 0) {
+        const wmEl = createElement('div', 'markedit-pdf-thumb-watermark', overlay, wm);
+        wmEl.style.opacity = String(Math.min(0.6, Math.max(0.06, watermarkOpacity * 1.4)));
+      }
+    });
   }
 
   function updateSelectionVisuals(): void {
@@ -606,6 +889,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
         check.textContent = isSelected ? '✓' : '';
       }
     });
+    updateThumbnailOverlays();
   }
 
   function render(): void {

@@ -40,6 +40,10 @@ iconset*/
 SuperMark.icns
 supermark-icon.svg
 
-# Local project documentation (excluded from Git/GitHub)
+# Local project documentation & private About artwork (excluded from Git/GitHub)
 docs/
+packages/core-editor/src/chrome/assets/about-author.jpg
+
+# Local separated test cases workspace (excluded from Git/GitHub)
+/test/
 

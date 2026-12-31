@@ -862,4 +862,69 @@ describe('Git Source Control Panel & Status Bar', () => {
     expect(modal).not.toBeNull();
     expect(modal?.textContent).toContain('v1.0.0');
   });
+
+  test('token badge shows only "Token Saved" without token details when token is saved', async () => {
+    mockInvoke.mockImplementation(async (cmd) => {
+      switch (cmd) {
+        case 'git_is_repo':
+          return true;
+        case 'git_status':
+          return {
+            branch: 'main',
+            ahead: 0,
+            behind: 0,
+            upstream: 'origin/main',
+            changes: [],
+            is_repo: true,
+          };
+        case 'git_stash_list':
+          return [];
+        case 'git_log':
+          return [];
+        case 'git_graph':
+          return { commits: [], hasMore: false, totalReturned: 0 };
+        case 'git_remotes':
+          return [{ name: 'origin', url: 'https://github.com/user/repo.git', host: 'github.com' }];
+        case 'git_list_tokens':
+          return [{ host: 'github.com', hasToken: true, maskedPreview: 'ghp_12...abcd' }];
+        default:
+          return undefined;
+      }
+    });
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderGit(container);
+    await flushUi();
+
+    const badge = container.querySelector<HTMLButtonElement>('.markedit-git-token-badge');
+    expect(badge).not.toBeNull();
+    expect(badge?.hidden).toBe(false);
+    expect(badge?.textContent).toBe('Token Saved');
+    expect(badge?.classList.contains('is-saved')).toBe(true);
+  });
+
+  test('keeps the file row overflow menu open across background refreshes when items are unchanged', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    renderGit(container);
+    await flushUi();
+
+    const changeRow = container.querySelector<HTMLElement>('.markedit-git-item[data-path="notes/a.md"]');
+    const moreBtn = changeRow?.querySelector<HTMLButtonElement>('.markedit-git-more-btn');
+    moreBtn?.click();
+
+    expect(document.querySelector('.markedit-git-row-menu')).not.toBeNull();
+
+    // Simulate a background watcher/focus refresh while status items are unchanged.
+    const refreshGit = (container as unknown as { __refreshGit?: () => Promise<void> }).__refreshGit;
+    await refreshGit?.();
+    await flushUi();
+
+    expect(document.querySelector('.markedit-git-row-menu')).not.toBeNull();
+
+    // Clicking the same ⋯ button again toggles the menu closed.
+    moreBtn?.click();
+    expect(document.querySelector('.markedit-git-row-menu')).toBeNull();
+  });
 });
