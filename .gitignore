@@ -39,3 +39,7 @@ coverage/
 iconset*/
 SuperMark.icns
 supermark-icon.svg
+
+# Local project documentation (excluded from Git/GitHub)
+docs/
+

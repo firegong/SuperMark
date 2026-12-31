@@ -475,7 +475,7 @@ describe('SuperMarkdown: divs, tabs, TOC, includes, keys (§16–29)', () => {
 
 describe('SuperMarkdown: sample document', () => {
   test('renders the bundled sample without unexpected errors', () => {
-    const sampleDir = path.resolve(__dirname, '../../../docs/05-testing/samples');
+    const sampleDir = path.resolve(__dirname, './fixtures/samples');
     const source = fs.readFileSync(path.join(sampleDir, 'supermarkdown-sample.md'), 'utf8');
     const html = render(source, { includeResolver: file => fs.readFileSync(path.join(sampleDir, file), 'utf8') });
 

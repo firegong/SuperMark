@@ -13,11 +13,11 @@ import { buildPreviewThemeCss, normalizePreviewThemeStyles } from '../src/chrome
 
 /**
  * Robustness: malformed, pathological and hostile input must never throw, hang, or produce HTML
- * that runs script. Samples live in docs/05-testing/samples/malformed (open them in the app too).
+ * that runs script. Samples live in test/fixtures/samples/malformed.
  */
 
 const engines: MarkdownRendererEngine[] = [superMarkdownEngine];
-const samplesDir = join(__dirname, '../../../docs/05-testing/samples/malformed');
+const samplesDir = join(__dirname, './fixtures/samples/malformed');
 const samples = readdirSync(samplesDir)
   .filter(name => name.endsWith('.md') && name !== 'README.md')
   .map(name => ({ name, text: readFileSync(join(samplesDir, name), 'utf8') }));

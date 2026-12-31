@@ -153,7 +153,7 @@ describe('Block cache: document-wide numbering', () => {
 });
 
 describe('Block cache: real documents', () => {
-  const sample = fs.readFileSync(path.join(__dirname, '../../../docs/05-testing/samples/supermarkdown-sample.md'), 'utf8');
+  const sample = fs.readFileSync(path.join(__dirname, './fixtures/samples/supermarkdown-sample.md'), 'utf8');
   // Diagram renderers number their SVG internals with a process-wide counter, so two renders of
   // the same document never produce byte-identical draw.io markup.
   const normalize = (html: string) => html.replace(/drawio-\d+/g, 'drawio-N');

@@ -237,7 +237,7 @@ describe('diagram plugin registry', () => {
 });
 
 describe('diagram and math samples', () => {
-  const sampleDir = path.resolve(__dirname, '../../../docs/05-testing/samples');
+  const sampleDir = path.resolve(__dirname, './fixtures/samples');
   const source = fs.readFileSync(path.join(sampleDir, 'diagrams-and-math.md'), 'utf8');
 
   test.each([
