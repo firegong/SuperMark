@@ -2542,4 +2542,187 @@ mod git_tests {
         set_git_command("");
         assert_eq!(get_configured_git_command(), "");
     }
+
+    #[test]
+    fn selective_unstage_staged_diff_discard_all_and_file_head_content() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        init_repo_helper(dir.path());
+
+        let file_a = dir.path().join("a.md");
+        let file_b = dir.path().join("b.md");
+        fs::write(&file_a, "v1 a\n").unwrap();
+        fs::write(&file_b, "v1 b\n").unwrap();
+        stage_all(path).unwrap();
+        commit(path, "v1").unwrap();
+
+        // Non-repo & empty queries for file_head_content
+        assert!(!file_head_content(None, "").in_repo);
+        let untracked_head = file_head_content(Some(path), "missing.md");
+        assert!(untracked_head.in_repo);
+        assert!(!untracked_head.tracked);
+        assert!(untracked_head.content.is_none());
+
+        let tracked_head = file_head_content(Some(path), file_a.to_str().unwrap());
+        assert!(tracked_head.in_repo);
+        assert!(tracked_head.tracked);
+        assert_eq!(tracked_head.content.as_deref(), Some("v1 a\n"));
+
+        // Edit both, stage both, selectively unstage `b.md`, check staged vs unstaged diffs
+        fs::write(&file_a, "v2 a\n").unwrap();
+        fs::write(&file_b, "v2 b\n").unwrap();
+        stage_all(path).unwrap();
+        unstage(path, &["b.md".to_string()]).unwrap();
+
+        let staged_diff = diff(path, "a.md", true).unwrap();
+        assert!(staged_diff.contains("+v2 a"));
+        let unstaged_diff = diff(path, "b.md", false).unwrap();
+        assert!(unstaged_diff.contains("+v2 b"));
+
+        // Create an untracked file and run discard_all -> cleans untracked & reverts working edits
+        fs::write(dir.path().join("scratch.md"), "temp").unwrap();
+        unstage_all(path).unwrap();
+        discard_all(path).unwrap();
+        assert!(!dir.path().join("scratch.md").exists());
+        assert_eq!(fs::read_to_string(&file_a).unwrap(), "v1 a\n");
+        assert_eq!(fs::read_to_string(&file_b).unwrap(), "v1 b\n");
+    }
+
+    #[test]
+    fn real_two_branch_merge_conflict_read_manual_resolve_and_commit() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        init_repo_helper(dir.path());
+
+        let shared = dir.path().join("conflict.md");
+        fs::write(&shared, "base line\n").unwrap();
+        stage_all(path).unwrap();
+        commit(path, "base").unwrap();
+
+        create_branch(path, "side", true, None).unwrap();
+        fs::write(&shared, "side change\n").unwrap();
+        stage_all(path).unwrap();
+        commit(path, "side commit").unwrap();
+
+        checkout(path, "main").unwrap();
+        fs::write(&shared, "main change\n").unwrap();
+        stage_all(path).unwrap();
+        commit(path, "main commit").unwrap();
+
+        // Real git merge produces conflict markers + conflicted status
+        let merge_res = merge_branch(path, "side");
+        assert!(merge_res.is_err());
+
+        let st = status(path).unwrap();
+        assert!(st.changes.iter().any(|c| c.path == "conflict.md" && c.conflicted));
+
+        let read_conflict = conflict_read(path, "conflict.md").unwrap();
+        assert!(read_conflict.content.contains("<<<<<<<"));
+        assert!(read_conflict.content.contains(">>>>>>>"));
+
+        // Manual resolution + stage + commit completes the merge cleanly
+        resolve_conflict(path, "conflict.md", "manual", Some("merged result\n"), true).unwrap();
+        commit(path, "Resolve merge conflict").unwrap();
+        assert!(status(path).unwrap().changes.is_empty());
+        assert_eq!(fs::read_to_string(&shared).unwrap(), "merged result\n");
+    }
+
+    #[test]
+    fn two_clone_remote_fetch_pull_and_stash_apply_drop() {
+        let bare = tempdir().unwrap();
+        Command::new("git").arg("init").arg("--bare").arg(bare.path()).output().unwrap();
+        let bare_url = bare.path().to_str().unwrap();
+
+        let local1 = tempdir().unwrap();
+        let p1 = local1.path().to_str().unwrap();
+        init_repo_helper(local1.path());
+        Command::new("git")
+            .arg("-C")
+            .arg(p1)
+            .args(["remote", "add", "origin", bare_url])
+            .output()
+            .unwrap();
+        fs::write(local1.path().join("README.md"), "# V1\n").unwrap();
+        stage_all(p1).unwrap();
+        commit(p1, "initial").unwrap();
+        sync(p1).unwrap();
+
+        // Second working copy updates remote
+        let local2 = tempdir().unwrap();
+        let p2 = local2.path().to_str().unwrap();
+        Command::new("git").args(["clone", bare_url, p2]).output().unwrap();
+        Command::new("git").arg("-C").arg(p2).args(["config", "user.email", "t2@t.com"]).output().unwrap();
+        Command::new("git").arg("-C").arg(p2).args(["config", "user.name", "tester2"]).output().unwrap();
+        fs::write(local2.path().join("remote.md"), "# From Remote\n").unwrap();
+        stage_all(p2).unwrap();
+        commit(p2, "remote add").unwrap();
+        push(p2).unwrap();
+
+        // local1 sees incoming commit via fetch & integrates via pull
+        fetch(p1).unwrap();
+        let st_behind = status(p1).unwrap();
+        assert!(st_behind.behind >= 1);
+        pull(p1).unwrap();
+        assert!(local1.path().join("remote.md").is_file());
+
+        // Test stash apply (keeps stash entry) and stash drop (removes it)
+        fs::write(local1.path().join("README.md"), "# Stashed\n").unwrap();
+        stash_push(p1, Some("keep me")).unwrap();
+        let stashes = stash_list(p1).unwrap();
+        assert_eq!(stashes.len(), 1);
+        stash_apply(p1, &stashes[0].reference).unwrap();
+        assert_eq!(fs::read_to_string(local1.path().join("README.md")).unwrap(), "# Stashed\n");
+        assert_eq!(stash_list(p1).unwrap().len(), 1);
+        stash_drop(p1, &stashes[0].reference).unwrap();
+        assert!(stash_list(p1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn branch_force_delete_current_branch_guard_and_empty_repo_safety() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        init_repo_helper(dir.path());
+
+        // Fresh repo with zero commits must not fail on status/branches/log/graph/stash_list
+        assert!(status(path).unwrap().changes.is_empty());
+        assert!(branches(path).unwrap().is_empty());
+        assert!(log(path, 10).unwrap().is_empty());
+        assert!(stash_list(path).unwrap().is_empty());
+        let empty_graph = graph(path, 10, 0, "all").unwrap();
+        assert!(empty_graph.commits.is_empty());
+
+        fs::write(dir.path().join("init.md"), "root").unwrap();
+        stage_all(path).unwrap();
+        commit(path, "root").unwrap();
+
+        create_branch(path, "unmerged-feat", true, None).unwrap();
+        fs::write(dir.path().join("wip.md"), "unmerged").unwrap();
+        stage_all(path).unwrap();
+        commit(path, "unmerged commit").unwrap();
+
+        // Cannot delete currently checked-out branch
+        assert!(delete_branch(path, "unmerged-feat", true).is_err());
+
+        checkout(path, "main").unwrap();
+        // Non-forced delete rejects unmerged branch; forced delete succeeds
+        assert!(delete_branch(path, "unmerged-feat", false).is_err());
+        delete_branch(path, "unmerged-feat", true).unwrap();
+        assert!(!branches(path).unwrap().contains(&"unmerged-feat".to_string()));
+    }
+
+    #[test]
+    fn token_preview_host_extraction_and_validation_edges() {
+        assert_eq!(masked_token_preview("ghp_1234567890abcdef"), "ghp_•••• (20 chars)");
+        assert_eq!(masked_token_preview("short"), "•••• (5 chars)");
+        assert_eq!(
+            extract_host_from_url("https://user@git.company.internal:8443/team/docs.git").as_deref(),
+            Some("git.company.internal")
+        );
+        assert_eq!(
+            extract_host_from_url("ssh://git@codeberg.org/alice/repo.git").as_deref(),
+            Some("codeberg.org")
+        );
+        let invalid = verify_token("", None, None);
+        assert!(!invalid.ok);
+    }
 }
