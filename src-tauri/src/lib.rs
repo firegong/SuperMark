@@ -14,6 +14,7 @@ pub mod licenses;
 pub mod markdown;
 pub mod menu;
 pub mod links;
+pub mod pages;
 pub mod pandoc;
 pub mod pdf;
 pub mod platform_integration;
@@ -958,31 +959,35 @@ async fn install_extension_from_url(
     window: WebviewWindow,
     doc_mgr: State<'_, DocumentManager>,
     url: String,
-) -> Result<bool, String> {
-    let mgr = doc_mgr.extensions();
-    let _ = mgr.ensure_directories();
+) -> Result<crate::extensions::config::Installed, String> {
+    let mgr = doc_mgr.extensions().clone();
+    let installed = std::thread::spawn(move || {
+        let _ = mgr.ensure_directories();
+        let app_version = env!("CARGO_PKG_VERSION").to_string();
+        crate::extensions::downloader::install_url(
+            url.trim(),
+            &mgr.config(),
+            &mgr.scripts_dir(),
+            &app_version,
+        )
+    })
+    .join()
+    .map_err(|_| "Failed to join extension URL install worker".to_string())??;
 
-    let app_version = env!("CARGO_PKG_VERSION").to_string();
-    crate::extensions::downloader::install_url(
-        url.trim(),
-        &mgr.config(),
-        &mgr.scripts_dir(),
-        &app_version,
-    )?;
-
-    reload_extensions_everywhere(&window, mgr);
-    Ok(true)
+    reload_extensions_everywhere(&window, doc_mgr.extensions());
+    Ok(installed)
 }
 
 #[tauri::command]
 async fn extensions_get_state(
     doc_mgr: State<'_, DocumentManager>,
     force_refresh: Option<bool>,
+    mode: Option<String>,
 ) -> Result<crate::extensions::ExtensionsManagerState, String> {
     let mgr = doc_mgr.extensions().clone();
     let force = force_refresh.unwrap_or(false);
     let state = std::thread::spawn(move || {
-        mgr.get_manager_state(force, env!("CARGO_PKG_VERSION"))
+        mgr.get_manager_state_for_mode(force, mode.as_deref(), env!("CARGO_PKG_VERSION"))
     })
     .join()
     .map_err(|_| "Failed to join extension state worker".to_string())?;
@@ -990,14 +995,64 @@ async fn extensions_get_state(
 }
 
 #[tauri::command]
+async fn sync_window_exporters(
+    app: AppHandle,
+    doc_mgr: State<'_, DocumentManager>,
+    exporters: Vec<crate::document::ExporterMenuSpec>,
+) -> Result<(), String> {
+    if doc_mgr.set_exporter_menu_items(exporters) {
+        menu::refresh_app_menu(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn save_exported_file(
+    window: WebviewWindow,
+    default_file_name: String,
+    extension: String,
+    filter_name: Option<String>,
+    base64_data: String,
+) -> Result<Option<String>, String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(base64_data.trim())
+        .map_err(|e| format!("Invalid export payload encoding: {e}"))?;
+
+    let clean_ext = extension.trim().trim_start_matches('.').to_ascii_lowercase();
+    let label = filter_name
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| format!("{} File", clean_ext.to_uppercase()));
+
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_file_name(&default_file_name);
+    if !clean_ext.is_empty() {
+        dialog = dialog.add_filter(&label, &[clean_ext.as_str()]);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        dialog = dialog.add_filter("All Files", &["*"]);
+    }
+
+    let Some(handle) = dialog.save_file().await else {
+        return Ok(None);
+    };
+    let out_path = handle.path().to_path_buf();
+    std::fs::write(&out_path, &bytes).map_err(|e| format!("Failed to save export file: {e}"))?;
+    Ok(Some(out_path.to_string_lossy().into_owned()))
+}
+
+#[tauri::command]
 async fn extensions_install(
     window: WebviewWindow,
     doc_mgr: State<'_, DocumentManager>,
     id: String,
+    mode: Option<String>,
 ) -> Result<crate::extensions::ExtensionsManagerState, String> {
     let mgr = doc_mgr.extensions().clone();
     let state = std::thread::spawn(move || {
-        mgr.install_catalog_entry(&id, env!("CARGO_PKG_VERSION"))
+        mgr.install_catalog_entry_for_mode(&id, mode.as_deref(), env!("CARGO_PKG_VERSION"))
     })
     .join()
     .map_err(|_| "Failed to join extension install worker".to_string())??;
@@ -1011,10 +1066,11 @@ async fn extensions_install_url(
     window: WebviewWindow,
     doc_mgr: State<'_, DocumentManager>,
     url: String,
+    mode: Option<String>,
 ) -> Result<crate::extensions::ExtensionsManagerState, String> {
     let mgr = doc_mgr.extensions().clone();
     let state = std::thread::spawn(move || {
-        mgr.install_from_url_state(&url, env!("CARGO_PKG_VERSION"))
+        mgr.install_from_url_state_for_mode(&url, mode.as_deref(), env!("CARGO_PKG_VERSION"))
     })
     .join()
     .map_err(|_| "Failed to join extension URL install worker".to_string())??;
@@ -1028,9 +1084,10 @@ async fn extensions_uninstall(
     window: WebviewWindow,
     doc_mgr: State<'_, DocumentManager>,
     id: String,
+    mode: Option<String>,
 ) -> Result<crate::extensions::ExtensionsManagerState, String> {
     let mgr = doc_mgr.extensions();
-    let state = mgr.uninstall_extension(&id, env!("CARGO_PKG_VERSION"))?;
+    let state = mgr.uninstall_extension_for_mode(&id, mode.as_deref(), env!("CARGO_PKG_VERSION"))?;
     reload_extensions_everywhere(&window, mgr);
     Ok(state)
 }
@@ -1041,9 +1098,15 @@ async fn extensions_set_enabled(
     doc_mgr: State<'_, DocumentManager>,
     id: String,
     enabled: bool,
+    mode: Option<String>,
 ) -> Result<crate::extensions::ExtensionsManagerState, String> {
     let mgr = doc_mgr.extensions();
-    let state = mgr.set_extension_enabled(&id, enabled, env!("CARGO_PKG_VERSION"))?;
+    let state = mgr.set_extension_enabled_for_mode(
+        &id,
+        enabled,
+        mode.as_deref(),
+        env!("CARGO_PKG_VERSION"),
+    )?;
     reload_extensions_everywhere(&window, mgr);
     Ok(state)
 }
@@ -1053,10 +1116,11 @@ async fn extensions_update(
     window: WebviewWindow,
     doc_mgr: State<'_, DocumentManager>,
     id: Option<String>,
+    mode: Option<String>,
 ) -> Result<crate::extensions::ExtensionsManagerState, String> {
     let mgr = doc_mgr.extensions().clone();
     let state = std::thread::spawn(move || {
-        mgr.update_extensions(id.as_deref(), env!("CARGO_PKG_VERSION"))
+        mgr.update_extensions_for_mode(id.as_deref(), mode.as_deref(), env!("CARGO_PKG_VERSION"))
     })
     .join()
     .map_err(|_| "Failed to join extension update worker".to_string())??;
@@ -1069,9 +1133,10 @@ async fn extensions_update(
 async fn extensions_set_update_behavior(
     doc_mgr: State<'_, DocumentManager>,
     behavior: crate::extensions::UpdateBehavior,
+    mode: Option<String>,
 ) -> Result<crate::extensions::ExtensionsManagerState, String> {
     let mgr = doc_mgr.extensions();
-    mgr.set_update_behavior(behavior, env!("CARGO_PKG_VERSION"))
+    mgr.set_update_behavior_for_mode(behavior, mode.as_deref(), env!("CARGO_PKG_VERSION"))
 }
 
 #[tauri::command]
@@ -1595,6 +1660,11 @@ pub fn build_bootstrap_script() -> String {
         serde_json::to_string(&user_settings.to_frontend_value()).unwrap_or_else(|_| "{}".to_string());
     let appearance_json =
         serde_json::to_string(&user_settings.appearance).unwrap_or_else(|_| "\"system\"".to_string());
+    let initial_theme_mode = if windows_theme::is_dark_for_settings(&user_settings) {
+        "dark"
+    } else {
+        "light"
+    };
     let reduce_trans_str = if user_settings.reduce_transparency {
         "true"
     } else {
@@ -1609,7 +1679,7 @@ pub fn build_bootstrap_script() -> String {
     let ui_font_sm = (effective_ui_font * 0.92).round().max(10.0);
     let ui_font_xs = (effective_ui_font * 0.85).round().max(10.0);
     let ui_font_caption = (effective_ui_font * 0.78).round().max(9.0);
-    let system_ui_stack = "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif";
+    let system_ui_stack = "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', system-ui, sans-serif";
     let custom_ui_family = user_settings.ui_font_family.trim();
     let effective_ui_family = if custom_ui_family.is_empty() {
         system_ui_stack.to_string()
@@ -1658,6 +1728,7 @@ pub fn build_bootstrap_script() -> String {
         window.MarkEdit.userSettings = {user_settings_json};
         if (typeof document !== 'undefined' && document.documentElement) {{
             document.documentElement.dataset.appearance = {appearance_json};
+            document.documentElement.dataset.themeMode = "{initial_theme_mode}";
             document.documentElement.dataset.reduceTransparency = "{reduce_trans_str}";
             document.documentElement.style.setProperty('--chrome-ui-font-family', {ui_family_json});
             document.documentElement.style.setProperty('--chrome-ui-font-size', '{effective_ui_font}px');
@@ -1809,7 +1880,10 @@ fn collect_workspace_files(root: &std::path::Path, max_files: usize) -> Vec<Work
                 if !should_skip_workspace_dir(&name) {
                     child_dirs.push(path);
                 }
-            } else if !name.starts_with('.') && crate::document::is_supported_document_path(&path) {
+            } else if !name.starts_with('.')
+                && (crate::document::is_supported_document_path(&path)
+                    || crate::document::is_image_file_path(&path))
+            {
                 child_files.push(path);
             }
         }
@@ -2019,6 +2093,21 @@ async fn git_pull(folder: String, doc_mgr: State<'_, DocumentManager>) -> Result
     tauri::async_runtime::spawn_blocking(move || git::pull_with_token(&folder, token.as_deref()))
         .await
         .map_err(|e| format!("git pull failed: {e}"))?
+}
+
+#[tauri::command]
+async fn git_auto_pull_on_open(
+    folder: String,
+    has_unsaved_edits: Option<bool>,
+    doc_mgr: State<'_, DocumentManager>,
+) -> Result<git::GitAutoPullOutcome, String> {
+    let token = saved_git_token_for_folder(&doc_mgr, &folder);
+    let dirty_flag = has_unsaved_edits.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        git::auto_pull_on_open_with_token(&folder, token.as_deref(), dirty_flag)
+    })
+    .await
+    .map_err(|e| format!("git auto-pull failed: {e}"))
 }
 
 #[tauri::command]
@@ -2334,7 +2423,7 @@ async fn git_is_repo(folder: String) -> Result<bool, String> {
 
 #[tauri::command]
 async fn pick_file(window: WebviewWindow) -> Result<Option<String>, String> {
-    Ok(crate::document::add_document_file_filters_async(
+    Ok(crate::document::add_open_file_filters_async(
         rfd::AsyncFileDialog::new().set_parent(&window),
         true,
     )
@@ -2351,6 +2440,8 @@ struct TabFilePayload {
     encoding: String,
     line_endings: String,
     title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
 }
 
 #[tauri::command]
@@ -2387,6 +2478,7 @@ async fn read_tab_file(
         encoding,
         line_endings: line_endings.to_string(),
         title,
+        kind: None,
     })
 }
 
@@ -2443,15 +2535,31 @@ async fn get_restored_window_tabs(
 #[tauri::command]
 async fn open_document(window: WebviewWindow, app: AppHandle, path: String) -> Result<(), String> {
     let path = std::path::PathBuf::from(path);
+    if crate::document::is_image_file_path(&path) {
+        if !path.is_file() {
+            return Err(format!("Image file not found: {}", path.display()));
+        }
+        menu::open_image_in_webview(&app, &window, &path);
+        return Ok(());
+    }
     if !crate::document::is_supported_document_path(&path) {
         return Err(format!("Unsupported file type: {}", path.display()));
     }
     let label = window.label().to_string();
     let doc_mgr = app.state::<DocumentManager>();
 
-    let mut temp_session = crate::document::DocumentSession::new(&label);
-    let text = match temp_session.load_from_path(&path) {
-        Ok(text) => text,
+    let load_label = label.clone();
+    let load_path = path.clone();
+    let load_result = tauri::async_runtime::spawn_blocking(move || {
+        let mut temp_session = crate::document::DocumentSession::new(&load_label);
+        let text = temp_session.load_from_path(&load_path)?;
+        Ok::<_, String>((text, temp_session))
+    })
+    .await
+    .map_err(|error| format!("Failed to join document load task: {error}"))?;
+
+    let (text, temp_session) = match load_result {
+        Ok(loaded) => loaded,
         Err(error) => {
             let _ = rfd::AsyncMessageDialog::new()
                 .set_parent(&window)
@@ -2461,7 +2569,7 @@ async fn open_document(window: WebviewWindow, app: AppHandle, path: String) -> R
                 .set_buttons(rfd::MessageButtons::Ok)
                 .show()
                 .await;
-            return Ok(());
+            return Err(format!("Failed to open file: {error}"));
         }
     };
 
@@ -2471,6 +2579,7 @@ async fn open_document(window: WebviewWindow, app: AppHandle, path: String) -> R
         encoding: temp_session.display_encoding(),
         line_endings: temp_session.line_ending_label().to_string(),
         title: temp_session.display_title(),
+        kind: None,
     };
 
     doc_mgr.push_recent(path.clone());
@@ -2979,7 +3088,7 @@ pub fn create_editor_window<R: Runtime>(
     let (title, load_error) = doc_mgr.with_session(&label, |session| {
         let error = initial_path
             .as_ref()
-            .and_then(|p| session.load_from_path(p).err().map(|e| (p.clone(), e)));
+            .and_then(|p| session.load_initial_path(p).err().map(|e| (p.clone(), e)));
         (session.display_title(), error)
     });
     if let Some((path, error)) = load_error {
@@ -2993,14 +3102,15 @@ pub fn create_editor_window<R: Runtime>(
         }
     }
 
+    let is_dark = windows_theme::is_dark_for_settings(&SettingsManager::new().load_user_settings());
     let window = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
         .title(&title)
         .inner_size(960.0, 680.0)
         .min_inner_size(420.0, 300.0)
+        .background_color(windows_theme::window_background_color(is_dark))
         .initialization_script(&init_script)
         .visible(false)
         .build()?;
-    let is_dark = windows_theme::is_dark_for_settings(&SettingsManager::new().load_user_settings());
     windows_theme::apply_window_theme(&window, is_dark);
     fit_window_to_screen(&window, false);
     let _ = window.show();
@@ -3037,8 +3147,17 @@ fn fit_window_to_screen<R: Runtime>(window: &WebviewWindow<R>, center: bool) {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn set_macos_process_name() {
+    use objc2_foundation::{NSProcessInfo, NSString};
+    let info = NSProcessInfo::processInfo();
+    info.setProcessName(&NSString::from_str("SuperMark"));
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    set_macos_process_name();
     diagnostics::record_startup_start();
     let init_script = build_bootstrap_script();
 
@@ -3104,17 +3223,18 @@ pub fn run() {
                 .find(|window| window.label == "main")
                 .cloned()
                 .ok_or("tauri.conf.json has no \"main\" window")?;
+            let initial_settings = SettingsManager::new().load_user_settings();
+            git::set_git_command(&initial_settings.git_command);
+            let initial_is_dark = windows_theme::is_dark_for_settings(&initial_settings);
             let main_window = WebviewWindowBuilder::new(app_handle, "main", WebviewUrl::App("index.html".into()))
                 .title(&main_config.title)
                 .inner_size(main_config.width, main_config.height)
                 .min_inner_size(main_config.min_width.unwrap_or(420.0), main_config.min_height.unwrap_or(300.0))
                 .resizable(main_config.resizable)
+                .background_color(windows_theme::window_background_color(initial_is_dark))
                 .initialization_script(&init_script)
                 .visible(false)
                 .build()?;
-            let initial_settings = SettingsManager::new().load_user_settings();
-            git::set_git_command(&initial_settings.git_command);
-            let initial_is_dark = windows_theme::is_dark_for_settings(&initial_settings);
             windows_theme::apply_app_theme(app_handle, initial_is_dark);
             fit_window_to_screen(&main_window, true);
             let _ = main_window.show();
@@ -3278,7 +3398,7 @@ pub fn run() {
 
             if let Some(first_path) = cli_files.first() {
                 let (title, load_error) = doc_mgr.with_session("main", |s| {
-                    let error = s.load_from_path(first_path).err();
+                    let error = s.load_initial_path(first_path).err();
                     (s.display_title(), error)
                 });
                 match load_error {
@@ -3333,24 +3453,20 @@ pub fn run() {
                     return;
                 }
 
-                let registry = crate::extensions::ExtensionRegistry::new(
-                    mgr.registry_cache_dir(),
-                    config.read().registry_url().to_string(),
-                    env!("CARGO_PKG_VERSION").to_string(),
-                );
-                let _ = registry.refresh(false, false);
-                let updates = registry.pending_updates(&config);
+                let app_version = env!("CARGO_PKG_VERSION");
+                let check = mgr.refresh_and_collect_all_updates(false, false, app_version);
+                let updates = check.updates;
                 if updates.is_empty() {
                     return;
                 }
 
+                let primary_registry = mgr.registry(app_version);
                 match behavior {
                     crate::extensions::UpdateBehavior::Notify => {
-                        if !registry.should_prompt_updates(behavior, updates.len()) {
+                        if !primary_registry.should_prompt_updates(behavior, updates.len()) {
                             return;
                         }
                         let thread_mgr = mgr.clone();
-                        let thread_config = config.clone();
                         let thread_handle = app_handle_ext.clone();
                         let _ = app_handle_ext.run_on_main_thread(move || {
                             let prompt = format!(
@@ -3367,70 +3483,46 @@ pub fn run() {
                             if result == MessageDialogResult::Ok {
                                 // Downloads are network calls: run them off the UI thread.
                                 let thread_mgr = thread_mgr.clone();
-                                let thread_config = thread_config.clone();
                                 let thread_handle = thread_handle.clone();
                                 std::thread::spawn(move || {
-                                for (record, entry) in &updates {
-                                    if let Err(err) = crate::extensions::downloader::download_update(
-                                        &thread_mgr.scripts_dir(),
-                                        record,
-                                        entry,
-                                        &thread_config,
-                                        env!("CARGO_PKG_VERSION"),
-                                    ) {
+                                    let (succeeded, failures) =
+                                        thread_mgr.apply_updates(&updates, app_version);
+                                    for (id, err) in failures {
                                         eprintln!(
                                             "[SuperMark] Failed to install extension update '{}': {}",
-                                            entry.id, err
+                                            id, err
                                         );
                                     }
-                                }
-                                if let Some(webview) = thread_handle.get_webview_window("main") {
-                                    let _ =
-                                        webview.eval(&menu::extensions_reload_script(&thread_mgr));
-                                }
+                                    if succeeded > 0 {
+                                        let script = menu::extensions_reload_script(&thread_mgr);
+                                        for webview in thread_handle.webview_windows().values() {
+                                            let _ = webview.eval(&script);
+                                        }
+                                        menu::refresh_app_menu(&thread_handle);
+                                    }
                                 });
                             }
 
-                            let update_registry = crate::extensions::ExtensionRegistry::new(
-                                thread_mgr.registry_cache_dir(),
-                                thread_config.read().registry_url().to_string(),
-                                env!("CARGO_PKG_VERSION").to_string(),
-                            );
-                            update_registry.mark_prompted();
+                            thread_mgr.mark_all_registries_prompted(app_version);
                         });
                     }
                     crate::extensions::UpdateBehavior::Automatic => {
                         // Already on a background thread: install without blocking the UI.
-                        let thread_mgr = mgr.clone();
-                        let thread_config = config.clone();
-                        let thread_handle = app_handle_ext.clone();
-                        (move || {
-                            for (record, entry) in &updates {
-                                if let Err(err) = crate::extensions::downloader::download_update(
-                                    &thread_mgr.scripts_dir(),
-                                    record,
-                                    entry,
-                                    &thread_config,
-                                    env!("CARGO_PKG_VERSION"),
-                                ) {
-                                    eprintln!(
-                                        "[SuperMark] Failed to install extension update '{}': {}",
-                                        entry.id, err
-                                    );
-                                }
-                            }
-
-                            if let Some(webview) = thread_handle.get_webview_window("main") {
-                                let _ = webview.eval(&menu::extensions_reload_script(&thread_mgr));
-                            }
-
-                            let update_registry = crate::extensions::ExtensionRegistry::new(
-                                thread_mgr.registry_cache_dir(),
-                                thread_config.read().registry_url().to_string(),
-                                env!("CARGO_PKG_VERSION").to_string(),
+                        let (succeeded, failures) = mgr.apply_updates(&updates, app_version);
+                        for (id, err) in failures {
+                            eprintln!(
+                                "[SuperMark] Failed to install extension update '{}': {}",
+                                id, err
                             );
-                            update_registry.mark_prompted();
-                        })();
+                        }
+                        if succeeded > 0 {
+                            let script = menu::extensions_reload_script(&mgr);
+                            for webview in app_handle_ext.webview_windows().values() {
+                                let _ = webview.eval(&script);
+                            }
+                            menu::refresh_app_menu(&app_handle_ext);
+                        }
+                        mgr.mark_all_registries_prompted(app_version);
                     }
                     _ => {}
                 }
@@ -3566,6 +3658,7 @@ pub fn run() {
             git_discard_all,
             git_fetch,
             git_pull,
+            git_auto_pull_on_open,
             git_push,
             git_sync,
             git_get_config,
@@ -3594,6 +3687,8 @@ pub fn run() {
             git_clone_repo,
             git_is_repo,
             extensions_bootstrap,
+            sync_window_exporters,
+            save_exported_file,
             diagram_tools_status,
             inspect_external_tools,
             pick_tool_executable,
@@ -3716,12 +3811,13 @@ mod tests {
         std::fs::write(root.join("docs/guide.md"), "# Guide").unwrap();
         std::fs::write(root.join("main.rs"), "fn main() {}").unwrap();
         std::fs::write(root.join("image.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        std::fs::write(root.join("tool.exe"), b"MZ\x00\x00").unwrap();
         std::fs::write(root.join("node_modules/pkg/index.md"), "# Skip").unwrap();
         std::fs::write(root.join(".git/COMMIT_EDITMSG"), "skip").unwrap();
 
         let entries = super::collect_workspace_files(root, 100);
         let rels: Vec<&str> = entries.iter().map(|e| e.relative_path.as_str()).collect();
-        assert_eq!(rels, vec!["docs/guide.md", "main.rs", "README.md"]);
+        assert_eq!(rels, vec!["docs/guide.md", "image.png", "main.rs", "README.md"]);
     }
 
     #[test]
@@ -3801,5 +3897,19 @@ mod tests {
             assert!(!git_entry.configured_path.is_empty());
             assert_eq!(mgr.load_user_settings().git_command, git_entry.configured_path);
         }
+    }
+
+    #[test]
+    fn bootstrap_script_emits_theme_mode_pretendard_stack_and_window_backgrounds() {
+        let script = super::build_bootstrap_script();
+        assert!(script.contains("document.documentElement.dataset.themeMode ="));
+        assert!(script.contains("'Pretendard Variable'"));
+        assert!(script.contains("--chrome-ui-font-size"));
+        assert!(script.contains("--chrome-ui-font-sm"));
+        assert!(script.contains("--chrome-ui-font-xs"));
+        assert!(script.contains("--chrome-ui-font-caption"));
+
+        let source = include_str!("lib.rs");
+        assert!(source.contains(".background_color(windows_theme::window_background_color("));
     }
 }

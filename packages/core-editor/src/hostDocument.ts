@@ -1,14 +1,22 @@
 import { replaceText, resetEditor, ReplaceGranularity, getEditorText } from './core';
 import { isContentDirty, markContentClean } from './modules/history';
 import { setDocumentPath } from './common/documentPath';
+import { isImageFilePath } from './common/documentKind';
 import { notifyAppReady } from './api/methods';
 import { createExternalChangeModal, ExternalChangeAction } from './chrome/externalChangeModal';
 import { showAlert } from './api/ui';
 import { resetThemeContributions, setThemeExtension, applyThemeSelection, beginExtensionScript, endExtensionScript } from './chrome/themeExtensions';
-import { setMarkdownRendererAvailable, setActiveMarkdownRenderer, listMarkdownRenderers, registerMarkdownFormat, getActiveMarkdownRenderer } from './modules/markdown-renderer';
+import {
+  setMarkdownRendererAvailable,
+  setActiveMarkdownRenderer,
+  listMarkdownRenderers,
+  getActiveMarkdownRenderer,
+  resetExtensionMarkdownRenderers,
+} from './modules/markdown-renderer';
 import { setStatusBarDocumentMeta } from './chrome/statusBar';
-import { restoreSessionTabs } from './chrome/documentTabs';
-import { isMarkdownItAvailable, markdownItEngineId, markdownItFormat } from './modules/markdown-renderer/formats/markdownIt';
+import { openImageInTab, restoreSessionTabs } from './chrome/documentTabs';
+import { resetExtensionExporters } from './modules/exporters';
+import { syncExportersToHost } from './chrome/exporterRunner';
 
 /**
  * Loads the document and installed extensions that the desktop host returns from
@@ -95,29 +103,6 @@ function savedRenderer(): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/**
- * Offers markdown-it (from the MarkEdit Preview extension) as a parser while that extension is
- * enabled. A saved markdown-it choice is applied once the extension has loaded, since saved
- * settings are read before extensions run.
- */
-export function syncExtensionRenderers(scripts: { capability: string }[]): void {
-  const available = isMarkdownItAvailable(scripts);
-  if (available) {
-    if (!listMarkdownRenderers().some(engine => engine.id === markdownItEngineId)) {
-      registerMarkdownFormat(markdownItFormat);
-    }
-    setMarkdownRendererAvailable(markdownItEngineId, true);
-    if (savedRenderer() === markdownItEngineId && getActiveMarkdownRenderer().id !== markdownItEngineId) {
-      switchRenderer(markdownItEngineId);
-    }
-    return;
-  }
-
-  if (setMarkdownRendererAvailable(markdownItEngineId, false)) {
-    switchRenderer('super');
-  }
-}
-
 /** The theme extension chosen in Settings (`editor.themeExtension`); none uses the built-in theme. */
 function configuredThemeExtension(): string {
   const value = (window.config as { themeExtension?: unknown } | undefined)?.themeExtension;
@@ -134,12 +119,22 @@ export function applyExtensions(bootstrap: ExtensionBootstrap): void {
     document.head.appendChild(element);
   }
 
-  // Theme extensions: the theme chosen in Settings decides which one (if any) applies.
+  // Reset extension-registered parsers and themes before running active scripts so disabled or
+  // uninstalled extensions vanish cleanly without requiring an app restart.
+  const previousParserId = getActiveMarkdownRenderer().id;
+  const activeParserWasExtension = resetExtensionMarkdownRenderers();
+  resetExtensionExporters();
   resetThemeContributions();
   setThemeExtension(configuredThemeExtension());
 
   if (bootstrap.scripts.length === 0) {
-    syncExtensionRenderers([]);
+    applyThemeSelection();
+    if (activeParserWasExtension && getActiveMarkdownRenderer().id !== previousParserId) {
+      switchRenderer('super');
+    }
+    syncExportersToHost();
+    window.dispatchEvent(new Event('markedit-renderers-changed'));
+    window.dispatchEvent(new Event('markedit-exporters-changed'));
     return;
   }
 
@@ -164,7 +159,15 @@ export function applyExtensions(bootstrap: ExtensionBootstrap): void {
   }
   applyThemeSelection();
 
-  syncExtensionRenderers(bootstrap.scripts);
+  const desired = savedRenderer();
+  if (desired !== undefined && desired !== getActiveMarkdownRenderer().id && listMarkdownRenderers().some(e => e.id === desired)) {
+    switchRenderer(desired);
+  } else if (activeParserWasExtension && !listMarkdownRenderers().some(e => e.id === previousParserId)) {
+    switchRenderer('super');
+  }
+  syncExportersToHost();
+  window.dispatchEvent(new Event('markedit-renderers-changed'));
+  window.dispatchEvent(new Event('markedit-exporters-changed'));
 }
 
 /** Applies a `notifyWindowDidLoad` reply: extensions first, then the document, then app-ready. */
@@ -201,6 +204,10 @@ export async function loadHostDocument(reply: unknown): Promise<void> {
   }
 
   await restoreSessionTabs();
+
+  if (typeof document.filePath === 'string' && isImageFilePath(document.filePath)) {
+    await openImageInTab({ filePath: document.filePath });
+  }
 
   if (typeof document.folderPath === 'string' && document.folderPath.length > 0) {
     const openFolderHook = (window as unknown as { __markeditOpenFolder?: (path: string) => void }).__markeditOpenFolder;
@@ -388,3 +395,5 @@ export async function reloadExtensionsFromHost(): Promise<void> {
     });
   }
 }
+
+(window as unknown as { __markeditReloadExtensions__?: () => Promise<void> }).__markeditReloadExtensions__ = () => reloadExtensionsFromHost();

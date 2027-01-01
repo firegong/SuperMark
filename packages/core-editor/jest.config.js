@@ -9,9 +9,11 @@ module.exports = {
     '^@codemirror/lang-html$': '<rootDir>/src/@vendor/lang-html',
     '^@codemirror/lang-markdown$': '<rootDir>/src/@vendor/lang-markdown',
     '^(\\./(?:script\\.js|style\\.css))\\?raw$': '$1',
+    '^(\\./compileModal\\.css)\\?inline$': '$1',
   },
   transform: {
     '^.+[\\\\/]src[\\\\/]modules[\\\\/]preview[\\\\/]frame[\\\\/](?:script\\.js|style\\.css)$': '<rootDir>/test/utils/rawTextTransformer.cjs',
+    '^.+[\\\\/]src[\\\\/]chrome[\\\\/]compileModal\\.css$': '<rootDir>/test/utils/rawTextTransformer.cjs',
     '^.+\\.tsx?$': ['ts-jest', {}],
     // ESM-only packages (micromark / mdast for the micromark parser) are compiled to CommonJS.
     '^.+[\\\\/]node_modules[\\\\/].+\\.js$': ['ts-jest', { tsconfig: { allowJs: true } }],

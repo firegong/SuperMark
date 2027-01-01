@@ -1,8 +1,19 @@
 import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
-import { isMarkdownFilePath, isPdfFilePath, isSupportedDocumentPath } from '../common/documentKind';
-import { closeTabsForPath, openPdfInTab, updateTabsForRename } from './documentTabs';
+import { isImageFilePath, isMarkdownFilePath, isPdfFilePath, isSupportedDocumentPath } from '../common/documentKind';
+import { closeTabsForPath, openImageInTab, openPdfInTab, updateTabsForRename } from './documentTabs';
 import { renderSearch } from './searchPanel';
-import { refreshGitStatusBar, renderGit } from './gitPanel';
+import {
+  GIT_STATUS_UPDATED_EVENT,
+  isOpenDocumentDirtyInsideFolder,
+  publishExternalGitStatus,
+  refreshGitStatusBar,
+  reloadOpenDocumentIfInsideRepo,
+  renderGit,
+  type GitAutoPullOutcome,
+  type GitChange,
+  type GitStatus,
+} from './gitPanel';
+import { notifyGitStateChanged } from './gitDiffGutter';
 import { renderLinks } from './linksPanel';
 import { openBookmarkConfigJson, openBookmarkTagPicker, renderBookmarksPanel } from './bookmarksPanel';
 import { loadBookmarks } from './bookmarks';
@@ -64,7 +75,21 @@ const STORAGE_KEY_LAST_FOLDER = 'markedit-sidebar-last-folder';
 const DEFAULT_WIDTH = 260;
 const MIN_WIDTH = 180;
 let gitOpenEventListenerAttached = false;
+let gitStatusListenerAttached = false;
+let documentSavedListenerAttached = false;
+let documentSavedGitTimer: ReturnType<typeof setTimeout> | null = null;
 const MAX_WIDTH = 600;
+
+interface ExplorerGitIndicator {
+  symbol: 'A' | 'M' | 'D' | '!';
+  cssClass: 'A' | 'M' | 'D' | 'C';
+  tooltip: string;
+}
+
+const currentGitFileStatuses = new Map<string, ExplorerGitIndicator>();
+const currentGitModifiedDirs = new Set<string>();
+let openFolderSeq = 0;
+let openFileSeq = 0;
 
 let isSidebarOpen = true;
 let sidebarPinned = false;
@@ -235,6 +260,12 @@ const ICONS = {
       <path d="M9.5 1v4a1 1 0 0 0 1 1H14L9.5 1z" fill="#f3a6a7"/>
       <text x="8" y="11.6" text-anchor="middle" font-size="4.4" font-weight="700" font-family="system-ui, sans-serif" fill="#ffffff">PDF</text>
     </svg>`,
+  fileImage: `
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none">
+      <rect x="1.5" y="2.5" width="13" height="11" rx="1.6" fill="#0284c7"/>
+      <circle cx="5.2" cy="6" r="1.35" fill="#fde68a"/>
+      <path d="M2.8 11.8l3.1-3.3 2.3 2.2 2.1-2.5 2.9 3.6H2.8z" fill="#e0f2fe"/>
+    </svg>`,
   calendar: `
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
       <rect x="2" y="3" width="12" height="11" rx="1.5"/>
@@ -392,6 +423,41 @@ export function initSidebar(): void {
     window.addEventListener('markedit-open-git-panel', () => {
       setSidebarVisible(true);
       setActiveTab('git');
+    });
+  }
+
+  if (!gitStatusListenerAttached) {
+    gitStatusListenerAttached = true;
+    window.addEventListener(GIT_STATUS_UPDATED_EVENT, (event: Event) => {
+      const detail = (event as CustomEvent<{ folder?: string | null; status?: GitStatus | null } | null>).detail;
+      updateGitExplorerIndicators(detail?.folder ?? null, detail?.status ?? null);
+    });
+  }
+
+  if (!documentSavedListenerAttached) {
+    documentSavedListenerAttached = true;
+    window.addEventListener('markedit-document-saved', () => {
+      if (currentFolderPath === null) {
+        return;
+      }
+      if (documentSavedGitTimer !== null) {
+        clearTimeout(documentSavedGitTimer);
+      }
+      documentSavedGitTimer = setTimeout(() => {
+        documentSavedGitTimer = null;
+        if (currentFolderPath === null) {
+          return;
+        }
+        if (activeTabId === 'git') {
+          const gitPane = tabPanes.get('git');
+          const gitRefresh = (gitPane as unknown as { __refreshGit?: () => void } | undefined)?.__refreshGit;
+          if (typeof gitRefresh === 'function') {
+            gitRefresh();
+            return;
+          }
+        }
+        void refreshGitStatusBar();
+      }, 250);
     });
   }
 
@@ -1126,7 +1192,13 @@ async function pickAndOpenFile(): Promise<void> {
   try {
     const result = await inv('pick_file');
     if (typeof result === 'string' && result.length > 0) {
-      await inv('open_document', { path: result });
+      if (isPdfFilePath(result)) {
+        await openPdfInTab({ filePath: result });
+      } else if (isImageFilePath(result)) {
+        await openImageInTab({ filePath: result });
+      } else {
+        await inv('open_document', { path: result });
+      }
     }
   } catch (error) {
     console.error('[MarkEdit] Failed to pick file:', error);
@@ -1146,12 +1218,17 @@ export async function openFolder(
   }
 
   // Reset cached state so reopening (or switching) a folder always re-renders.
+  const openSeq = ++openFolderSeq;
   currentFolderPath = null;
   currentFolderTree = null;
   expandedPaths.clear();
+  clearGitExplorerIndicators();
 
   try {
     const tree = (await inv('list_folder_tree', { folder: path })) as FolderNode;
+    if (openSeq !== openFolderSeq) {
+      return;
+    }
     currentFolderPath = path;
     (window as unknown as { __markeditCurrentFolderPath?: string | null }).__markeditCurrentFolderPath = path;
     currentFolderTree = tree;
@@ -1168,13 +1245,7 @@ export async function openFolder(
     if (options?.revealSidebar !== false) {
       setSidebarVisible(true);
     }
-    const gitPane = tabPanes.get('git');
-    const gitRefresh = (gitPane as unknown as { __refreshGit?: () => void } | undefined)?.__refreshGit;
-    if (typeof gitRefresh === 'function') {
-      gitRefresh();
-    } else {
-      void refreshGitStatusBar();
-    }
+    void syncGitWorkspaceOnOpen(path, openSeq);
   } catch (error) {
     console.error('[MarkEdit] Failed to list folder tree:', error);
     if (safeGetStorage(STORAGE_KEY_LAST_FOLDER, '') === path) {
@@ -1194,12 +1265,14 @@ export function closeFolder(): void {
     clearTimeout(workspaceRefreshTimer);
     workspaceRefreshTimer = null;
   }
+  openFolderSeq += 1;
   pendingRefreshAfterRename = false;
   lastTreeSignature = null;
   currentFolderPath = null;
   (window as unknown as { __markeditCurrentFolderPath?: string | null }).__markeditCurrentFolderPath = null;
   currentFolderTree = null;
   expandedPaths.clear();
+  clearGitExplorerIndicators();
   void loadBookmarks(null);
   window.dispatchEvent(new CustomEvent('markedit-folder-changed', { detail: { folderPath: null } }));
   try {
@@ -1262,7 +1335,8 @@ function normalizeWatcherPath(rawPath: string): string {
 }
 
 function computeFolderTreeSignature(node: FolderNode): string {
-  const sorted = [...node.children].sort((a, b) => {
+  const children = Array.isArray(node.children) ? node.children : [];
+  const sorted = [...children].sort((a, b) => {
     if (a.is_dir !== b.is_dir) {
       return a.is_dir ? -1 : 1;
     }
@@ -1753,6 +1827,7 @@ export function showFileTreeContextMenu(
   const entries: MenuEntry[] = [];
   if (target.kind === 'file') {
     const isPdf = isPdfFilePath(target.path);
+    const isImage = isImageFilePath(target.path);
     entries.push(
       {
         label: 'Open',
@@ -1760,6 +1835,8 @@ export function showFileTreeContextMenu(
         run: async () => {
           if (isPdf) {
             await openPdfInTab({ filePath: target.path });
+          } else if (isImage) {
+            await openImageInTab({ filePath: target.path });
           } else {
             await inv?.('open_document', { path: target.path });
           }
@@ -1844,6 +1921,15 @@ export function showFileTreeContextMenu(
       },
     );
     if (target.kind === 'dir') {
+      if (__ENABLE_MANUSCRIPT_COMPILE__) {
+        entries.push(
+          { separator: true },
+          {
+            label: 'Compile Folder as Book…',
+            run: () => window.chromeUI?.openCompileModal?.({ folderPath: target.path }),
+          },
+        );
+      }
       entries.push(
         { separator: true },
         {
@@ -1866,6 +1952,15 @@ export function showFileTreeContextMenu(
         );
       }
     } else {
+      if (__ENABLE_MANUSCRIPT_COMPILE__) {
+        entries.push(
+          { separator: true },
+          {
+            label: 'Compile Folder as Book…',
+            run: () => window.chromeUI?.openCompileModal?.({ folderPath: target.path }),
+          },
+        );
+      }
       entries.push(
         { separator: true },
         {
@@ -1938,6 +2033,218 @@ export function showFileTreeContextMenu(
     menu.style.left = `${Math.max(pad, Math.min(x, window.innerWidth - rect.width - pad))}px`;
     menu.style.top = `${Math.max(pad, Math.min(y, window.innerHeight - rect.height - pad))}px`;
   }
+}
+
+function normalizeGitMatchPath(targetPath: string): string {
+  return targetPath
+    .replace(/\\/g, '/')
+    .replace(/\/+$/, '')
+    .normalize('NFC')
+    .toLowerCase();
+}
+
+function joinNormalizedGitPath(folder: string, relPath: string): string {
+  const cleanFolder = folder.replace(/\\/g, '/').replace(/\/+$/, '').normalize('NFC');
+  const cleanRel = relPath.replace(/\\/g, '/').replace(/^\/+/, '').normalize('NFC');
+  return `${cleanFolder}/${cleanRel}`.toLowerCase();
+}
+
+function clearGitExplorerIndicators(): void {
+  currentGitFileStatuses.clear();
+  currentGitModifiedDirs.clear();
+  applyGitIndicatorsToFileTree();
+}
+
+function classifyExplorerGitChange(change: GitChange, isUnpushed: boolean, alsoAhead: boolean): ExplorerGitIndicator {
+  if (change.conflicted === true) {
+    return { symbol: '!', cssClass: 'C', tooltip: 'Merge conflict' };
+  }
+  if (change.untracked) {
+    return { symbol: 'A', cssClass: 'A', tooltip: 'New local file (untracked)' };
+  }
+  const wt = change.worktree_status.toUpperCase();
+  const idx = change.index_status.toUpperCase();
+  const raw = wt !== '.' ? wt : idx;
+  if (raw === 'A' || raw === '?' || raw === 'U' || raw === 'C') {
+    return {
+      symbol: 'A',
+      cssClass: 'A',
+      tooltip: isUnpushed
+        ? 'Added locally (not pushed to remote)'
+        : alsoAhead
+          ? 'Added locally (uncommitted & ahead of remote)'
+          : 'Added locally (uncommitted)',
+    };
+  }
+  if (raw === 'D') {
+    return {
+      symbol: 'D',
+      cssClass: 'D',
+      tooltip: isUnpushed ? 'Deleted locally (not pushed to remote)' : 'Deleted locally (uncommitted)',
+    };
+  }
+  return {
+    symbol: 'M',
+    cssClass: 'M',
+    tooltip: isUnpushed
+      ? 'Modified locally (not pushed to remote)'
+      : alsoAhead
+        ? 'Modified locally (uncommitted & ahead of remote)'
+        : 'Modified locally (uncommitted)',
+  };
+}
+
+function updateGitExplorerIndicators(folder: string | null, status: GitStatus | null): void {
+  currentGitFileStatuses.clear();
+  currentGitModifiedDirs.clear();
+
+  if (
+    folder === null
+    || currentFolderPath === null
+    || normalizeGitMatchPath(folder) !== normalizeGitMatchPath(currentFolderPath)
+    || status?.is_repo !== true
+  ) {
+    applyGitIndicatorsToFileTree();
+    return;
+  }
+
+  const markParentDirs = (relPath: string): void => {
+    const parts = relPath.replace(/\\/g, '/').replace(/^\/+/, '').split('/').filter(Boolean);
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      currentGitModifiedDirs.add(joinNormalizedGitPath(folder, parts.slice(0, i + 1).join('/')));
+    }
+  };
+
+  for (const unpushed of status.unpushed_changes ?? []) {
+    if (unpushed.path.trim().length === 0) continue;
+    const key = joinNormalizedGitPath(folder, unpushed.path);
+    currentGitFileStatuses.set(key, classifyExplorerGitChange(unpushed, true, false));
+    markParentDirs(unpushed.path);
+  }
+
+  for (const change of status.changes) {
+    if (change.path.trim().length === 0) continue;
+    const key = joinNormalizedGitPath(folder, change.path);
+    const alsoAhead = currentGitFileStatuses.has(key);
+    currentGitFileStatuses.set(key, classifyExplorerGitChange(change, false, alsoAhead));
+    markParentDirs(change.path);
+  }
+
+  applyGitIndicatorsToFileTree();
+}
+
+function applyGitIndicatorToDirElement(el: HTMLElement, dirPath: string): void {
+  const existingDot = el.querySelector<HTMLElement>('.markedit-filetree-git-dot');
+  const hasModifiedChild = currentGitModifiedDirs.has(normalizeGitMatchPath(dirPath));
+  el.classList.toggle('has-git-changes', hasModifiedChild);
+  if (!hasModifiedChild) {
+    existingDot?.remove();
+    return;
+  }
+  if (existingDot === null) {
+    const dot = document.createElement('span');
+    dot.className = 'markedit-filetree-git-dot';
+    dot.title = 'Contains local Git modifications';
+    dot.setAttribute('aria-hidden', 'true');
+    el.appendChild(dot);
+  }
+}
+
+function applyGitIndicatorToFileElement(el: HTMLElement, filePath: string, supported: boolean): void {
+  const existingBadge = el.querySelector<HTMLElement>('.markedit-filetree-git-badge');
+  existingBadge?.remove();
+  el.classList.remove('is-git-A', 'is-git-M', 'is-git-D', 'is-git-C');
+  delete el.dataset.gitStatus;
+
+  const info = currentGitFileStatuses.get(normalizeGitMatchPath(filePath));
+  const baseTitle = supported ? filePath : `${filePath} (Unsupported file type)`;
+  if (info === undefined) {
+    el.title = baseTitle;
+    return;
+  }
+
+  el.classList.add(`is-git-${info.cssClass}`);
+  el.dataset.gitStatus = info.symbol;
+  el.title = `${baseTitle} — ${info.tooltip}`;
+
+  const badge = document.createElement('span');
+  badge.className = `markedit-filetree-git-badge is-git-${info.cssClass}`;
+  badge.textContent = info.symbol;
+  badge.setAttribute('aria-label', info.tooltip);
+  el.appendChild(badge);
+}
+
+function applyGitIndicatorsToFileTree(): void {
+  const tree = document.querySelector('.markedit-filetree');
+  if (tree === null) {
+    return;
+  }
+  tree.querySelectorAll<HTMLElement>('.markedit-filetree-file').forEach(el => {
+    const filePath = el.dataset.path;
+    if (typeof filePath === 'string' && filePath.length > 0) {
+      applyGitIndicatorToFileElement(el, filePath, !el.classList.contains('is-unsupported'));
+    }
+  });
+  tree.querySelectorAll<HTMLElement>('.markedit-filetree-dir').forEach(el => {
+    const dirPath = el.dataset.path;
+    if (typeof dirPath === 'string' && dirPath.length > 0) {
+      applyGitIndicatorToDirElement(el, dirPath);
+    }
+  });
+}
+
+async function syncGitWorkspaceOnOpen(folder: string, openSeq: number): Promise<void> {
+  const inv = invoke();
+  if (inv === undefined) {
+    return;
+  }
+
+  const refreshMountedOrStatusBar = (externalStatus?: GitStatus | null) => {
+    if (currentFolderPath !== folder || openSeq !== openFolderSeq) {
+      return;
+    }
+    const gitPane = tabPanes.get('git');
+    const gitRefresh = (gitPane as unknown as { __refreshGit?: () => void } | undefined)?.__refreshGit;
+    if (typeof gitRefresh === 'function') {
+      gitRefresh();
+    } else if (externalStatus !== undefined) {
+      publishExternalGitStatus(folder, externalStatus);
+    } else {
+      void refreshGitStatusBar();
+    }
+  };
+
+  try {
+    const hasUnsavedEdits = isOpenDocumentDirtyInsideFolder(folder);
+    const raw = await inv('git_auto_pull_on_open', { folder, hasUnsavedEdits });
+    if (currentFolderPath !== folder || openSeq !== openFolderSeq) {
+      return;
+    }
+    if (typeof raw === 'object' && raw !== null && 'isRepo' in raw) {
+      const outcome = raw as GitAutoPullOutcome;
+      if (!outcome.isRepo) {
+        publishExternalGitStatus(folder, null);
+        return;
+      }
+      if (outcome.pulled) {
+        await reloadOpenDocumentIfInsideRepo(inv, folder);
+        if (currentFolderPath !== folder || openSeq !== openFolderSeq) {
+          return;
+        }
+        await refreshFolder({ onlyIfChanged: true });
+        if (currentFolderPath !== folder || openSeq !== openFolderSeq) {
+          return;
+        }
+        notifyGitStateChanged();
+      }
+      refreshMountedOrStatusBar(outcome.status ?? undefined);
+      return;
+    }
+  } catch {
+    // Fall back to local status check if host does not implement auto-pull.
+  }
+
+  refreshMountedOrStatusBar();
 }
 
 function renderFolderTree(rootNode: FolderNode, container: HTMLElement): void {
@@ -2057,6 +2364,7 @@ function renderDirectoryNode(node: FolderNode, parentEl: HTMLElement, depth: num
   label.textContent = node.name;
 
   dirItem.append(arrow, icon, label);
+  applyGitIndicatorToDirElement(dirItem, node.path);
   parentEl.appendChild(dirItem);
 
   const childrenContainer = document.createElement('div');
@@ -2118,7 +2426,8 @@ let pathChangeSubscribed = false;
 
 function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number): void {
   const isPdf = isPdfFilePath(node.path);
-  const supported = isSupportedDocumentPath(node.path) || isPdf;
+  const isImage = isImageFilePath(node.path);
+  const supported = isSupportedDocumentPath(node.path) || isPdf || isImage;
   const currentPath = getDocumentPath();
   const isActive = supported && currentPath !== null && (currentPath.toLowerCase() === node.path.toLowerCase() || currentPath.toLowerCase().endsWith(node.path.toLowerCase()));
 
@@ -2140,6 +2449,7 @@ function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number):
   label.textContent = node.name;
 
   fileItem.append(icon, label);
+  applyGitIndicatorToFileElement(fileItem, node.path, supported);
   parentEl.appendChild(fileItem);
 
   fileItem.addEventListener('contextmenu', event => {
@@ -2158,17 +2468,43 @@ function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number):
   }
 
   fileItem.addEventListener('click', () => {
+    const reqSeq = ++openFileSeq;
     if (isPdf) {
       void (async () => {
         try {
           await openPdfInTab({ filePath: node.path });
+          if (reqSeq !== openFileSeq) {
+            return;
+          }
           syncActiveFileInTree(getDocumentPath());
           if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true) {
             setSidebarVisible(false);
           }
         } catch (err) {
           console.error('[MarkEdit] Failed to open PDF:', err);
+          if (reqSeq === openFileSeq) {
+            syncActiveFileInTree(getDocumentPath());
+          }
+        }
+      })();
+      return;
+    }
+    if (isImage) {
+      void (async () => {
+        try {
+          await openImageInTab({ filePath: node.path });
+          if (reqSeq !== openFileSeq) {
+            return;
+          }
           syncActiveFileInTree(getDocumentPath());
+          if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true) {
+            setSidebarVisible(false);
+          }
+        } catch (err) {
+          console.error('[MarkEdit] Failed to open image:', err);
+          if (reqSeq === openFileSeq) {
+            syncActiveFileInTree(getDocumentPath());
+          }
         }
       })();
       return;
@@ -2178,13 +2514,18 @@ function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number):
       void (async () => {
         try {
           await inv('open_document', { path: node.path });
+          if (reqSeq !== openFileSeq) {
+            return;
+          }
           syncActiveFileInTree(getDocumentPath());
           if ((window as unknown as { __SUPERMARK_IPHONE__?: boolean }).__SUPERMARK_IPHONE__ === true) {
             setSidebarVisible(false);
           }
         } catch (err) {
           console.error('[MarkEdit] Failed to open document:', err);
-          syncActiveFileInTree(getDocumentPath());
+          if (reqSeq === openFileSeq) {
+            syncActiveFileInTree(getDocumentPath());
+          }
         }
       })();
     }
@@ -2195,6 +2536,9 @@ function getFileIconSvg(filename: string): string {
   const lower = filename.toLowerCase();
   if (isPdfFilePath(filename)) {
     return ICONS.filePdf;
+  }
+  if (isImageFilePath(filename)) {
+    return ICONS.fileImage;
   }
   if (lower.endsWith('.md') || lower.endsWith('.markdown') || lower.endsWith('.mdown') || lower.endsWith('.mkd')) {
     return ICONS.fileMarkdown;

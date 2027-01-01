@@ -59,6 +59,11 @@ pub const ALL_SUPPORTED_TEXT_EXTENSIONS: &[&str] = &[
     "f90", "f95", "pas", "tcl",
 ];
 
+/// Image file extensions supported by SuperMark's read-only Image Viewer tab.
+pub const IMAGE_FILE_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif", "tif", "tiff",
+];
+
 /// Extensionless or dotfile basenames accepted as editable text documents.
 pub const SUPPORTED_BASENAMES: &[&str] = &[
     "dockerfile", "containerfile", "makefile", "cmakelists.txt",
@@ -91,6 +96,14 @@ pub fn is_supported_document_path(path: &Path) -> bool {
     false
 }
 
+/// True when `path` is a viewable raster or SVG image file handled by SuperMark's Image Viewer.
+pub fn is_image_file_path(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    IMAGE_FILE_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
+}
+
 fn is_likely_binary_bytes(bytes: &[u8]) -> bool {
     !bytes.starts_with(&[0xFF, 0xFE]) && !bytes.starts_with(&[0xFE, 0xFF]) && bytes.contains(&0)
 }
@@ -115,6 +128,37 @@ pub fn add_document_file_filters(dialog: rfd::FileDialog, include_textbundle: bo
     let (all_exts, md_exts) = document_file_filters(include_textbundle);
     let dialog = dialog
         .add_filter("Markdown, Text & Code", &all_exts)
+        .add_filter("Markdown & TextPack", &md_exts)
+        .add_filter("Text & Source Code", SOURCE_AND_TEXT_EXTENSIONS);
+    #[cfg(target_os = "windows")]
+    let dialog = dialog.add_filter("All Files", &["*"]);
+    dialog
+}
+
+/// Attaches Open dialog filters including Markdown, Text & Source Code, and Images.
+pub fn add_open_file_filters(dialog: rfd::FileDialog, include_textbundle: bool) -> rfd::FileDialog {
+    let (mut combined_exts, md_exts) = document_file_filters(include_textbundle);
+    combined_exts.extend_from_slice(IMAGE_FILE_EXTENSIONS);
+    let dialog = dialog
+        .add_filter("Documents & Images", &combined_exts)
+        .add_filter("Images", IMAGE_FILE_EXTENSIONS)
+        .add_filter("Markdown & TextPack", &md_exts)
+        .add_filter("Text & Source Code", SOURCE_AND_TEXT_EXTENSIONS);
+    #[cfg(target_os = "windows")]
+    let dialog = dialog.add_filter("All Files", &["*"]);
+    dialog
+}
+
+/// Attaches Open dialog filters to an async `rfd::AsyncFileDialog`, including Images.
+pub fn add_open_file_filters_async(
+    dialog: rfd::AsyncFileDialog,
+    include_textbundle: bool,
+) -> rfd::AsyncFileDialog {
+    let (mut combined_exts, md_exts) = document_file_filters(include_textbundle);
+    combined_exts.extend_from_slice(IMAGE_FILE_EXTENSIONS);
+    let dialog = dialog
+        .add_filter("Documents & Images", &combined_exts)
+        .add_filter("Images", IMAGE_FILE_EXTENSIONS)
         .add_filter("Markdown & TextPack", &md_exts)
         .add_filter("Text & Source Code", SOURCE_AND_TEXT_EXTENSIONS);
     #[cfg(target_os = "windows")]
@@ -269,6 +313,25 @@ impl DocumentSession {
         } else {
             format!("{file_name} — SuperMark")
         }
+    }
+
+    /// Loads an initial file into the session, accepting either editable text documents or
+    /// read-only image files (images populate metadata cleanly without reading binary bytes).
+    pub fn load_initial_path(&mut self, path: impl AsRef<Path>) -> Result<(), String> {
+        let path_ref = path.as_ref();
+        if is_image_file_path(path_ref) {
+            if !path_ref.is_file() {
+                return Err(format!("Image file not found: {}", path_ref.display()));
+            }
+            self.file_path = Some(path_ref.to_path_buf());
+            self.bom = BomKind::None;
+            self.encoding_name = "IMG".to_string();
+            self.is_dirty = false;
+            self.content_cache.clear();
+            self.last_modified_secs = file_mtime_secs(path_ref);
+            return Ok(());
+        }
+        self.load_from_path(path_ref).map(|_| ())
     }
 
     pub fn load_from_path(&mut self, path: impl AsRef<Path>) -> Result<String, String> {
@@ -524,6 +587,16 @@ fn file_mtime_secs(path: &Path) -> Option<u64> {
         .map(|d| d.as_secs())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExporterMenuSpec {
+    pub id: String,
+    pub name: String,
+    pub extension: String,
+    #[serde(default)]
+    pub filter_name: Option<String>,
+}
+
 pub struct DocumentManager {
     sessions: Mutex<HashMap<String, DocumentSession>>,
     window_tabs: Mutex<HashMap<String, (Vec<SavedTabEntry>, Option<String>)>>,
@@ -534,6 +607,7 @@ pub struct DocumentManager {
     pending_open_folders: Mutex<Vec<PathBuf>>,
     loaded_windows: Mutex<HashSet<String>>,
     user_menu_items: Mutex<Vec<crate::bridge::generated::MenuItem>>,
+    exporter_menu_items: Mutex<Vec<ExporterMenuSpec>>,
     app_data_dir: PathBuf,
     versions: VersionManager,
     extensions: ExtensionManager,
@@ -574,6 +648,7 @@ impl DocumentManager {
             window_tabs: Mutex::new(HashMap::new()),
             recent_files: Mutex::new(recent_loaded),
             user_menu_items: Mutex::new(Vec::new()),
+            exporter_menu_items: Mutex::new(Vec::new()),
             app_data_dir,
             versions,
             extensions,
@@ -592,6 +667,24 @@ impl DocumentManager {
 
     pub fn user_menu_items(&self) -> Vec<crate::bridge::generated::MenuItem> {
         self.user_menu_items
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn set_exporter_menu_items(&self, items: Vec<ExporterMenuSpec>) -> bool {
+        if let Ok(mut guard) = self.exporter_menu_items.lock() {
+            if *guard == items {
+                return false;
+            }
+            *guard = items;
+            return true;
+        }
+        false
+    }
+
+    pub fn exporter_menu_items(&self) -> Vec<ExporterMenuSpec> {
+        self.exporter_menu_items
             .lock()
             .map(|g| g.clone())
             .unwrap_or_default()
@@ -882,10 +975,11 @@ impl DocumentManager {
                     _ => LineEndings::CRLF,
                 };
             }
+            if path_changed {
+                s.last_modified_secs = s.file_path.as_deref().and_then(file_mtime_secs);
+            }
             if let Some(content) = content_cache {
                 s.content_cache = content;
-            } else if path_changed {
-                s.last_modified_secs = s.file_path.as_deref().and_then(file_mtime_secs);
             }
             (s.display_title(), s.display_encoding(), s.line_ending_label())
         })
@@ -1363,5 +1457,93 @@ mod tests {
         mgr.push_pending_open_folder(regular_dir.clone());
         assert_eq!(mgr.take_one_pending_open_folder(), Some(regular_dir));
         assert_eq!(mgr.take_one_pending_open_folder(), None);
+    }
+
+    #[test]
+    fn identifies_and_loads_initial_image_files_safely() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let png_path = tmp.path().join("photo.PNG");
+        let webp_path = tmp.path().join("hero.webp");
+        let svg_path = tmp.path().join("diagram.svg");
+        let missing_png = tmp.path().join("missing.png");
+        let md_path = tmp.path().join("note.md");
+
+        fs::write(&png_path, [0x89, 0x50, 0x4E, 0x47]).unwrap();
+        fs::write(&webp_path, b"RIFF").unwrap();
+        fs::write(&svg_path, b"<svg/>").unwrap();
+        fs::write(&md_path, "# Hi").unwrap();
+
+        assert!(is_image_file_path(&png_path));
+        assert!(is_image_file_path(&webp_path));
+        assert!(is_image_file_path(&svg_path));
+        assert!(!is_image_file_path(&md_path));
+        assert!(!is_image_file_path(&tmp.path().join("manual.pdf")));
+        assert!(!is_supported_document_path(&png_path));
+        assert!(!is_supported_document_path(&webp_path));
+
+        let mut session = DocumentSession::new("main");
+        session.content_cache = "stale".to_string();
+        session.is_dirty = true;
+        session
+            .load_initial_path(&png_path)
+            .expect("load_initial_path should accept existing image");
+        assert_eq!(session.file_path.as_deref(), Some(png_path.as_path()));
+        assert_eq!(session.encoding_name, "IMG");
+        assert!(!session.is_dirty);
+        assert!(session.content_cache.is_empty());
+
+        // Plain load_from_path must continue rejecting binary PNGs.
+        assert!(session.load_from_path(&png_path).is_err());
+        // Missing image file is rejected.
+        assert!(session.load_initial_path(&missing_png).is_err());
+    }
+
+    #[test]
+    fn repeated_multi_file_loads_and_tab_sync_preserve_exact_contents_and_mtimes() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = DocumentManager::with_data_dir(tmp.path().to_path_buf());
+
+        let mut paths = Vec::new();
+        for i in 1..=25 {
+            let p = tmp.path().join(format!("note-{i:02}.md"));
+            let body = if i % 3 == 0 {
+                format!("# Note {i}\r\n한글 본문 라인 {i}\r\n")
+            } else {
+                format!("# Note {i}\nBody line {i}\n")
+            };
+            fs::write(&p, body.as_bytes()).unwrap();
+            paths.push(p);
+        }
+
+        for (idx, path) in paths.iter().enumerate() {
+            let mut session = DocumentSession::new("main");
+            let text = session.load_from_path(path).expect("load path");
+            let (title, enc, le) = mgr.sync_tab_into_session(
+                "main",
+                Some(path.clone()),
+                false,
+                Some(session.display_encoding()),
+                Some(session.line_ending_label()),
+                Some(text.clone()),
+            );
+            assert!(title.contains(&format!("note-{:02}.md", idx + 1)));
+            assert_eq!(enc, "UTF-8");
+            let expected_le = if (idx + 1) % 3 == 0 { "CRLF" } else { "LF" };
+            assert_eq!(le, expected_le);
+
+            let recorded_mtime = mgr.with_session("main", |s| {
+                assert_eq!(s.file_path.as_deref(), Some(path.as_path()));
+                assert_eq!(s.content_cache, text);
+                s.last_modified_secs
+            });
+            assert!(recorded_mtime.is_some(), "mtime must update on tab switch");
+        }
+
+        // Loading a missing file into a temp session must leave the active DocumentManager session intact.
+        let missing = tmp.path().join("deleted.md");
+        let mut temp = DocumentSession::new("main");
+        assert!(temp.load_from_path(&missing).is_err());
+        let active_after_err = mgr.with_session("main", |s| s.file_path.clone());
+        assert_eq!(active_after_err.as_deref(), Some(paths[24].as_path()));
     }
 }

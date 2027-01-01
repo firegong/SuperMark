@@ -1,3 +1,4 @@
+import { getDocumentPath } from '../common/documentPath';
 import { createElement } from './utils';
 
 interface InvokeFn {
@@ -35,8 +36,17 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function normalizeSearchPath(p: string | null): string | null {
+  if (p === null || p.trim().length === 0) {
+    return null;
+  }
+  return p.replace(/\\/g, '/').toLowerCase();
+}
+
 export function renderSearch(container: HTMLElement): void {
   container.innerHTML = '';
+  let openRequestSeq = 0;
+  let pendingGotoTimer: ReturnType<typeof setTimeout> | undefined;
 
   const root = createElement('div', 'markedit-search-panel', container);
 
@@ -178,19 +188,33 @@ export function renderSearch(container: HTMLElement): void {
   async function openFileAt(path: string, line: number): Promise<void> {
     const inv = invoke();
     if (inv === undefined) return;
+    const reqSeq = ++openRequestSeq;
+    if (pendingGotoTimer !== undefined) {
+      clearTimeout(pendingGotoTimer);
+      pendingGotoTimer = undefined;
+    }
+    const targetKey = normalizeSearchPath(path);
     try {
       await inv('open_document', { path });
+      if (reqSeq !== openRequestSeq) {
+        return;
+      }
       let attempts = 0;
       const tryGoto = () => {
+        pendingGotoTimer = undefined;
+        if (reqSeq !== openRequestSeq) {
+          return;
+        }
+        const activeKey = normalizeSearchPath(getDocumentPath());
         const sel = (window as unknown as { webModules?: { selection?: { gotoLine: (a: { lineNumber: number }) => void } } }).webModules?.selection;
-        if (sel !== undefined) {
+        if (sel !== undefined && activeKey === targetKey) {
           sel.gotoLine({ lineNumber: line });
-        } else if (attempts < 10) {
+        } else if (attempts < 25) {
           attempts += 1;
-          setTimeout(tryGoto, 100);
+          pendingGotoTimer = setTimeout(tryGoto, 40);
         }
       };
-      setTimeout(tryGoto, 200);
+      pendingGotoTimer = setTimeout(tryGoto, 40);
     } catch (err) {
       console.error('[MarkEdit] open failed:', err);
     }

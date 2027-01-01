@@ -32,6 +32,7 @@ if (typeof globalThis.DragEvent === 'undefined') {
 }
 
 // Globals the editor reads at module load. Tests can overwrite these as needed.
+(globalThis as Record<string, unknown>).__ENABLE_MANUSCRIPT_COMPILE__ = false;
 (globalThis as Record<string, unknown>).MarkEdit = {
   editorView: null,
   editorAPI: { setView() { /* noop */ } },

@@ -131,7 +131,12 @@ function chromeAssets(): Plugin {
   };
 }
 
+const enableManuscriptCompile = process.env.SUPERMARK_TARGET === 'ipad';
+
 export default defineConfig({
+  define: {
+    __ENABLE_MANUSCRIPT_COMPILE__: JSON.stringify(enableManuscriptCompile),
+  },
   resolve: {
     alias: {
       '@codemirror/lang-html': fileURLToPath(new URL('./src/@vendor/lang-html', import.meta.url)),

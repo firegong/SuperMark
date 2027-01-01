@@ -2,7 +2,7 @@ use crate::bridge::generated::MenuItem as UserMenuItemSpec;
 use crate::bridge::WebBridge;
 use crate::create_editor_window;
 use crate::document::{DocumentManager, LineEndings};
-use crate::extensions::{downloader, ExtensionManager, ExtensionRegistry};
+use crate::extensions::ExtensionManager;
 use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -30,11 +30,21 @@ static VIEW_STATE: Mutex<Option<ViewState>> = Mutex::new(None);
 /// Markdown parsers offered in View → Markdown Parser (id, label).
 pub const MARKDOWN_PARSERS: &[(&str, &str)] = &[
     ("super", "SuperMark Format"),
-    ("markdown-it", "markdown-it (MarkEdit Preview)"),
+    ("extended", "Extended Markdown"),
+    ("gfm", "GitHub Flavored Markdown"),
+    ("commonmark", "CommonMark"),
+    ("micromark", "micromark"),
+    ("gmarkdown", "gMarkdown"),
 ];
 
 /// Parsers provided by an installed extension: (parser id, extension id).
-const EXTENSION_PARSERS: &[(&str, &str)] = &[("markdown-it", "markedit-preview")];
+const EXTENSION_PARSERS: &[(&str, &str)] = &[
+    ("extended", "supermark-parser-extended"),
+    ("gfm", "supermark-parser-gfm"),
+    ("commonmark", "supermark-parser-commonmark"),
+    ("micromark", "supermark-parser-micromark"),
+    ("gmarkdown", "supermark-parser-gmarkdown"),
+];
 
 /// Whether View → Markdown Parser offers `parser_id` right now.
 fn parser_available(parser_id: &str, extensions: Option<&ExtensionManager>) -> bool {
@@ -267,7 +277,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("app.quit", "Quit MarkEdit")
+            &MenuItemBuilder::with_id("app.quit", "Quit SuperMark")
                 .accelerator("CmdOrCtrl+Q")
                 .build(app)?,
         )
@@ -339,17 +349,26 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         // (MarkEdit wiki link removed)
         .build()?;
 
-    let export_submenu = SubmenuBuilder::new(app, "Export")
+    let mut export_builder = SubmenuBuilder::new(app, "Export")
         .item(&MenuItemBuilder::with_id("file.exportPdf", "PDF...").build(app)?)
         .item(&MenuItemBuilder::with_id("file.exportPng", "PNG...").build(app)?)
         .item(&MenuItemBuilder::with_id("file.exportJpg", "JPG...").build(app)?)
-        .item(&MenuItemBuilder::with_id("file.exportHtml", "HTML...").build(app)?)
-        .separator()
-        .item(&MenuItemBuilder::with_id("file.exportDocx", "Word (.docx)...").build(app)?)
-        .item(&MenuItemBuilder::with_id("file.exportEpub", "EPUB (.epub)...").build(app)?)
-        .item(&MenuItemBuilder::with_id("file.exportHwpx", "HWPX (.hwpx)...").build(app)?)
-        .item(&MenuItemBuilder::with_id("file.exportPandocHtml", "Standalone HTML (Pandoc)...").build(app)?)
-        .build()?;
+        .item(&MenuItemBuilder::with_id("file.exportHtml", "HTML...").build(app)?);
+
+    let exporter_items = app
+        .try_state::<DocumentManager>()
+        .map(|mgr| mgr.exporter_menu_items())
+        .unwrap_or_default();
+    if !exporter_items.is_empty() {
+        export_builder = export_builder.separator();
+        for exp in &exporter_items {
+            let label = format!("{}...", exp.name.trim_end_matches("..."));
+            export_builder = export_builder.item(
+                &MenuItemBuilder::with_id(format!("file.export_ext.{}", exp.id), label).build(app)?,
+            );
+        }
+    }
+    let export_submenu = export_builder.build()?;
 
     let file_menu = SubmenuBuilder::new(app, "File")
         .item(
@@ -858,6 +877,12 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(
             &MenuItemBuilder::with_id("extensions.manage", "Manage Theme...").build(app)?,
         )
+        .item(
+            &MenuItemBuilder::with_id("extensions.manage_parsers", "Manage Parsers...").build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id("extensions.manage_exporters", "Manage Exporters...").build(app)?,
+        )
         .item(&MenuItemBuilder::with_id("extensions.check_updates", "Check for Updates...").build(app)?)
         .item(
             &MenuItemBuilder::with_id("extensions.install_url", "Install Extension from URL...")
@@ -944,6 +969,13 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         ));
     }
 
+    if let Some(exporter_id) = menu_id.strip_prefix("file.export_ext.") {
+        return Some(WebBridge::format_chrome_call(
+            "runExporterExtension",
+            Some(json!(exporter_id)),
+        ));
+    }
+
     match menu_id {
         "app.about" => Some(WebBridge::format_chrome_call(
             "openAbout",
@@ -981,6 +1013,7 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
         "file.exportDocx" => Some("window.chromeUI?.exportWithPandoc?.('docx');".to_string()),
         "file.exportEpub" => Some("window.chromeUI?.exportWithPandoc?.('epub');".to_string()),
         "file.exportHwpx" => Some("window.chromeUI?.exportWithPandoc?.('hwpx');".to_string()),
+        "file.exportPages" => Some("window.chromeUI?.exportWithPandoc?.('pages');".to_string()),
         "file.exportPandocHtml" => Some("window.chromeUI?.exportWithPandoc?.('html');".to_string()),
         "edit.undo" => Some(WebBridge::format_call("history", "undo", None)),
         "edit.redo" => Some(WebBridge::format_call("history", "redo", None)),
@@ -1316,11 +1349,15 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         // Capture the window that had focus before the modal dialog steals it,
         // so the chosen file opens in the window the user is actually working in.
         let target = focused_webview(app);
-        if let Some(path) = crate::document::add_document_file_filters(rfd::FileDialog::new(), true)
+        if let Some(path) = crate::document::add_open_file_filters(rfd::FileDialog::new(), true)
             .pick_file()
         {
             // Open directly into the captured window instead of creating a new one.
             if let Some(w) = target {
+                if crate::document::is_image_file_path(&path) {
+                    open_image_in_webview(app, &w, &path);
+                    return;
+                }
                 let label = w.label().to_string();
                 let doc_mgr = app.state::<DocumentManager>();
                 let is_dirty = doc_mgr.with_session(&label, |s| s.is_dirty);
@@ -2029,6 +2066,16 @@ pub fn open_document_path_from<R: Runtime>(
         return;
     }
 
+    // Open image files directly as an Image Viewer tab in the target window.
+    if crate::document::is_image_file_path(&path) {
+        if let Some(webview) = target {
+            open_image_in_webview(app, &webview, &path);
+        } else {
+            doc_mgr.push_pending_open(path);
+        }
+        return;
+    }
+
     // Reuse the focused window only while it is still an empty, untouched document;
     // otherwise open the file in a new window.
     if is_busy {
@@ -2060,6 +2107,39 @@ pub fn open_document_path_from<R: Runtime>(
     }
 }
 
+/// Opens an image file directly as an Image Viewer tab in the target webview window.
+pub fn open_image_in_webview<R: Runtime>(
+    app: &AppHandle<R>,
+    webview: &tauri::WebviewWindow<R>,
+    path: &std::path::Path,
+) {
+    let doc_mgr = app.state::<DocumentManager>();
+    doc_mgr.push_recent(path.to_path_buf());
+    if let Some(watcher) = app.try_state::<crate::document::watcher::ExternalFileWatcher>() {
+        let _ = watcher.watch(path);
+    }
+    refresh_app_menu(app);
+
+    let title = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Image")
+        .to_string();
+    let payload_json = serde_json::json!({
+        "text": "",
+        "filePath": path.to_string_lossy().into_owned(),
+        "encoding": "IMG",
+        "lineEndings": "",
+        "title": title,
+        "kind": "image",
+    })
+    .to_string();
+    let _ = webview.set_title(&title);
+    let _ = webview.set_focus();
+    let _ = webview.eval(&format!("window.__markeditOpenDocumentTab__?.({payload_json});"));
+    crate::persist_last_session(app, None);
+}
+
 fn revert_to_saved<R: Runtime>(app: &AppHandle<R>, label: &str) {
     let doc_mgr = app.state::<DocumentManager>();
     let existing = doc_mgr.with_session(label, |s| s.file_path.clone());
@@ -2083,6 +2163,42 @@ pub fn extensions_reload_script(_mgr: &ExtensionManager) -> String {
     "window.__markeditReloadExtensions__?.();".to_string()
 }
 
+/// Evaluates the Extensions -> Install Extension from URL prompt with error & success feedback.
+pub fn extensions_install_url_script() -> &'static str {
+    r#"(function() {
+  var ui = window.chromeUI;
+  if (!ui || typeof ui.showTextBox !== 'function') { return; }
+  ui.showTextBox({
+    title: 'Install Extension from URL',
+    placeholder: 'https://example.com/supermark-extension.js'
+  }).then(function(rawUrl) {
+    var trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!trimmed) { return; }
+    var invoker = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
+    if (typeof invoker !== 'function') { return; }
+    return invoker('install_extension_from_url', { url: trimmed }).then(function(installed) {
+      var label = installed && (installed.id || installed.file) ? (installed.id || installed.file) : trimmed;
+      if (typeof ui.showAlert === 'function') {
+        ui.showAlert({
+          title: 'SuperMark',
+          message: 'Installed extension "' + label + '".',
+          buttons: ['OK']
+        });
+      }
+    }, function(err) {
+      var msg = err && err.message ? err.message : String(err);
+      if (typeof ui.showAlert === 'function') {
+        ui.showAlert({
+          title: 'SuperMark',
+          message: 'Failed to install extension from URL:\n\n' + msg,
+          buttons: ['OK']
+        });
+      }
+    });
+  });
+})();"#
+}
+
 fn handle_extension_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) -> bool {
     if !menu_id.starts_with("extensions.") {
         return false;
@@ -2095,7 +2211,19 @@ fn handle_extension_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) ->
     match menu_id {
         "extensions.manage" => {
             if let Some(w) = webview {
-                let _ = w.eval("window.chromeUI?.openExtensionsManager?.('discover');");
+                let _ = w.eval("window.chromeUI?.openExtensionsManager?.('discover', 'theme');");
+            }
+            true
+        }
+        "extensions.manage_parsers" => {
+            if let Some(w) = webview {
+                let _ = w.eval("window.chromeUI?.openExtensionsManager?.('discover', 'parser');");
+            }
+            true
+        }
+        "extensions.manage_exporters" => {
+            if let Some(w) = webview {
+                let _ = w.eval("window.chromeUI?.openExtensionsManager?.('discover', 'exporter');");
             }
             true
         }
@@ -2107,15 +2235,7 @@ fn handle_extension_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) ->
         }
         "extensions.install_url" => {
             if let Some(w) = webview {
-                let script = r#"window.chromeUI?.showTextBox?.({
-                    title: 'Install Extension from URL',
-                    placeholder: 'https://example.com/extension.js'
-                }).then((url) => {
-                    if (url) {
-                        window.__TAURI_INTERNALS__?.invoke('install_extension_from_url', { url });
-                    }
-                });"#;
-                let _ = w.eval(script);
+                let _ = w.eval(extensions_install_url_script());
             }
             true
         }
@@ -2137,32 +2257,46 @@ fn handle_extension_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) ->
 }
 
 fn check_extension_updates<R: Runtime>(
-    _app: &AppHandle<R>,
+    app: &AppHandle<R>,
     mgr: ExtensionManager,
-    webview: Option<tauri::WebviewWindow<R>>,
+    _webview: Option<tauri::WebviewWindow<R>>,
 ) {
-    let config = mgr.config();
-    let registry_url = config.read().registry_url().to_string();
-    let registry = ExtensionRegistry::new(
-        mgr.registry_cache_dir(),
-        registry_url,
-        env!("CARGO_PKG_VERSION").to_string(),
-    );
+    let app_version = env!("CARGO_PKG_VERSION");
+    let check = mgr.refresh_and_collect_all_updates(true, false, app_version);
 
-    let _ = registry.refresh(true, false);
-    let updates = registry.pending_updates(&config);
+    if check.updates.is_empty() {
+        if !check.any_succeeded && !check.errors.is_empty() {
+            let _ = MessageDialog::new()
+                .set_title("SuperMark")
+                .set_description(format!(
+                    "Could not check for extension updates:\n\n{}",
+                    check.errors.join("\n")
+                ))
+                .set_level(MessageLevel::Error)
+                .set_buttons(MessageButtons::Ok)
+                .show();
+            return;
+        }
 
-    if updates.is_empty() {
+        let description = if check.errors.is_empty() {
+            "All installed extensions are up to date.".to_string()
+        } else {
+            format!(
+                "No updates found from reachable registries.\n\nSome registries failed to refresh:\n{}",
+                check.errors.join("\n")
+            )
+        };
         let _ = MessageDialog::new()
             .set_title("SuperMark")
-            .set_description("All installed extensions are up to date.")
+            .set_description(description)
             .set_level(MessageLevel::Info)
             .set_buttons(MessageButtons::Ok)
             .show();
         return;
     }
 
-    let names: Vec<String> = updates
+    let names: Vec<String> = check
+        .updates
         .iter()
         .map(|(rec, entry)| {
             let from = rec.version.as_deref().unwrap_or("unversioned");
@@ -2174,35 +2308,59 @@ fn check_extension_updates<R: Runtime>(
         .set_title("SuperMark")
         .set_description(format!(
             "{} extension update(s) available:\n\n{}\n\nInstall updates now?",
-            updates.len(),
+            check.updates.len(),
             names.join("\n")
         ))
         .set_level(MessageLevel::Info)
         .set_buttons(MessageButtons::OkCancel)
         .show();
 
-    registry.mark_prompted();
+    mgr.mark_all_registries_prompted(app_version);
 
     if !matches!(confirm, MessageDialogResult::Ok | MessageDialogResult::Yes) {
         return;
     }
 
-    let scripts_dir = mgr.scripts_dir();
-    let app_version = env!("CARGO_PKG_VERSION");
-    for (record, entry) in &updates {
-        if let Err(err) =
-            downloader::download_update(&scripts_dir, record, entry, &config, app_version)
-        {
-            eprintln!(
-                "[SuperMark] Failed to install extension update '{}': {}",
-                entry.id, err
-            );
+    let (succeeded, failures) = mgr.apply_updates(&check.updates, app_version);
+
+    if succeeded > 0 {
+        let reload = extensions_reload_script(&mgr);
+        for w in app.webview_windows().values() {
+            let _ = w.eval(&reload);
         }
+        refresh_app_menu(app);
     }
 
-    if let Some(w) = webview {
-        let reload = extensions_reload_script(&mgr);
-        let _ = w.eval(&reload);
+    if !failures.is_empty() {
+        let err_lines: Vec<String> = failures
+            .iter()
+            .map(|(id, err)| format!("• {id}: {err}"))
+            .collect();
+        let summary = if succeeded > 0 {
+            format!(
+                "Updated {succeeded} extension(s), but {} update(s) failed:\n\n{}",
+                failures.len(),
+                err_lines.join("\n")
+            )
+        } else {
+            format!(
+                "Failed to install extension updates:\n\n{}",
+                err_lines.join("\n")
+            )
+        };
+        let _ = MessageDialog::new()
+            .set_title("SuperMark")
+            .set_description(summary)
+            .set_level(MessageLevel::Error)
+            .set_buttons(MessageButtons::Ok)
+            .show();
+    } else if succeeded > 0 {
+        let _ = MessageDialog::new()
+            .set_title("SuperMark")
+            .set_description(format!("Successfully updated {succeeded} extension(s)."))
+            .set_level(MessageLevel::Info)
+            .set_buttons(MessageButtons::Ok)
+            .show();
     }
 }
 
@@ -2341,16 +2499,25 @@ mod tests {
         mgr.ensure_directories().expect("dirs");
 
         assert!(parser_available("super", Some(&mgr)));
-        assert!(!parser_available("markdown-it", Some(&mgr)), "extension not installed");
+        assert!(!MARKDOWN_PARSERS.iter().any(|(id, _)| *id == "markdown-it"));
+        assert!(!EXTENSION_PARSERS.iter().any(|(id, _)| *id == "markdown-it"));
 
-        std::fs::write(mgr.scripts_dir().join("markedit-preview.js"), "// preview").expect("write");
-        mgr.config().reconcile_installed(&mgr.scripts_dir()).expect("reconcile");
-        assert!(parser_available("markdown-it", Some(&mgr)));
-
-        mgr.set_extension_enabled("markedit-preview", false, "1.0.0").expect("disable");
-        assert!(!parser_available("markdown-it", Some(&mgr)));
-
-        assert!(parser_menu_script("view.parser.markdown-it").is_some());
+        // GitHub-hosted optional SuperMark parsers stay hidden until installed.
+        for (parser_id, ext_id) in [
+            ("commonmark", "supermark-parser-commonmark"),
+            ("gfm", "supermark-parser-gfm"),
+            ("extended", "supermark-parser-extended"),
+            ("micromark", "supermark-parser-micromark"),
+            ("gmarkdown", "supermark-parser-gmarkdown"),
+        ] {
+            assert!(!parser_available(parser_id, Some(&mgr)), "{parser_id} should not be offered before install");
+            std::fs::write(mgr.scripts_dir().join(format!("{ext_id}.js")), "// parser").expect("write");
+            mgr.config().reconcile_installed(&mgr.scripts_dir()).expect("reconcile");
+            assert!(parser_available(parser_id, Some(&mgr)), "{parser_id} should be offered after install");
+            mgr.set_extension_enabled(ext_id, false, "1.0.0").expect("disable parser");
+            assert!(!parser_available(parser_id, Some(&mgr)), "{parser_id} should hide when disabled");
+            assert!(parser_menu_script(&format!("view.parser.{parser_id}")).is_some());
+        }
     }
 
     #[test]
@@ -2398,18 +2565,24 @@ mod tests {
         assert!(menu_id_to_web_script("file.exportHtml")
             .expect("export html")
             .contains("exportHtml"));
-        assert!(menu_id_to_web_script("file.exportDocx")
-            .expect("export docx")
-            .contains("exportWithPandoc?.('docx')"));
-        assert!(menu_id_to_web_script("file.exportEpub")
-            .expect("export epub")
-            .contains("exportWithPandoc?.('epub')"));
-        assert!(menu_id_to_web_script("file.exportHwpx")
-            .expect("export hwpx")
-            .contains("exportWithPandoc?.('hwpx')"));
-        assert!(menu_id_to_web_script("file.exportPandocHtml")
-            .expect("export pandoc html")
-            .contains("exportWithPandoc?.('html')"));
+        assert_eq!(
+            menu_id_to_web_script("file.export_ext.hwpx").as_deref(),
+            Some("window.chromeUI?.runExporterExtension?.(\"hwpx\");"),
+        );
+        assert_eq!(
+            menu_id_to_web_script("file.export_ext.obsidian-markdown").as_deref(),
+            Some("window.chromeUI?.runExporterExtension?.(\"obsidian-markdown\");"),
+        );
+        let mgr = DocumentManager::default();
+        let spec = crate::document::ExporterMenuSpec {
+            id: "slides".to_string(),
+            name: "Interactive Slides (.html)".to_string(),
+            extension: "html".to_string(),
+            filter_name: Some("Slides HTML".to_string()),
+        };
+        assert!(mgr.set_exporter_menu_items(vec![spec.clone()]));
+        assert!(!mgr.set_exporter_menu_items(vec![spec.clone()]));
+        assert_eq!(mgr.exporter_menu_items().len(), 1);
         assert!(menu_id_to_web_script("file.new_from_template")
             .expect("new from template")
             .contains("openTemplatesModal"));
@@ -2482,6 +2655,8 @@ mod tests {
             "view.fullscreen",
             "view.toggle_sidebar",
             "extensions.manage",
+            "extensions.manage_parsers",
+            "extensions.manage_exporters",
             "extensions.check_updates",
             "extensions.install_url",
             "extensions.open_folder",
@@ -2597,5 +2772,19 @@ mod tests {
                 "menu `{id}` script `{script}` did not contain `{expected_substr}`"
             );
         }
+    }
+
+    #[test]
+    fn extension_menu_scripts_wire_reload_and_url_install_feedback() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = ExtensionManager::new(tmp.path());
+        let reload = extensions_reload_script(&mgr);
+        assert_eq!(reload, "window.__markeditReloadExtensions__?.();");
+
+        let install_url = extensions_install_url_script();
+        assert!(install_url.contains("showTextBox"));
+        assert!(install_url.contains("install_extension_from_url"));
+        assert!(install_url.contains(".trim()"));
+        assert!(install_url.contains("showAlert"));
     }
 }

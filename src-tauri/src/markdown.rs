@@ -1575,4 +1575,52 @@ plain code <tag>
         assert!(res_u.html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(!res_u.html.contains("<script>"));
     }
+
+    #[test]
+    fn handles_all_malformed_markdown_sample_files_safely() {
+        let samples_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../test/samples/malformed");
+        if !samples_dir.is_dir() {
+            return;
+        }
+
+        let mut count = 0usize;
+        for entry in std::fs::read_dir(&samples_dir).expect("read malformed samples") {
+            let path = entry.expect("dir entry").path();
+            if path.extension().and_then(|e| e.to_str()) != Some("md")
+                || path.file_name().and_then(|n| n.to_str()) == Some("README.md")
+            {
+                continue;
+            }
+            count += 1;
+            let md = std::fs::read_to_string(&path).expect("read sample markdown");
+            let res = render_markdown_native(&md);
+            assert!(
+                res.elapsed_ms < 2000.0,
+                "slow render for {}: {}ms",
+                path.display(),
+                res.elapsed_ms
+            );
+            if res.handled {
+                let lower = res.html.to_ascii_lowercase();
+                assert!(
+                    !lower.contains("<script"),
+                    "raw <script leaked in {}:\n{}",
+                    path.display(),
+                    res.html
+                );
+                assert!(
+                    !lower.contains("onerror=") && !lower.contains("onload=") && !lower.contains("ontoggle="),
+                    "event handler leaked in {}",
+                    path.display()
+                );
+                assert!(
+                    !lower.contains("href=\"javascript:"),
+                    "javascript: href leaked in {}",
+                    path.display()
+                );
+            }
+        }
+        assert!(count >= 14, "expected at least 14 malformed sample files, found {count}");
+    }
 }

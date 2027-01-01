@@ -15,7 +15,7 @@ import { createAlertModal } from './alertModal';
 import { createPromptModal } from './promptModal';
 import { showContextMenu } from './contextMenu';
 import { setupEditorContextMenu } from './editorContextMenu';
-import { createExtensionsModal, ExtensionsManagerTab } from './extensionsModal';
+import { createExtensionsModal, ExtensionsManagerMode, ExtensionsManagerTab } from './extensionsModal';
 import {
   applySidebarFontFamily,
   applySidebarFontSize,
@@ -35,6 +35,8 @@ import { buildActiveDocumentPrintHtml } from './printableHtml';
 import { openReferencePane, toggleReferencePane } from './referencePane';
 import { selectedLinesDecoration } from '../styling/nodes/selection';
 import { exportDocumentWithPandoc, type PandocExportFormat } from './pandocExport';
+import { isNativeExporterInstalled, runExporterExtension } from './exporterRunner';
+import { registerExporter, type ExporterExtension } from '../modules/exporters';
 import { resolveKeybinding } from './keybindings';
 import {
   openFolder,
@@ -352,13 +354,13 @@ export function initChromeUI(): void {
       activeCloseHandler = () => menu.remove();
       root.appendChild(menu);
     },
-    openExtensionsManager(initialTab = 'discover') {
+    openExtensionsManager(initialTab = 'discover', mode: ExtensionsManagerMode = 'theme') {
       closeActive();
 
       const modal = createExtensionsModal(initialTab as ExtensionsManagerTab, () => {
         activePanel = null;
         activeCloseHandler = null;
-      });
+      }, mode);
 
       activePanel = modal.element;
       activeCloseHandler = () => modal.element.remove();
@@ -481,6 +483,31 @@ export function initChromeUI(): void {
       root.appendChild(activePanel);
       modal.focus();
     },
+    ...(__ENABLE_MANUSCRIPT_COMPILE__ ? {
+      openCompileModal(options?: { folderPath?: string | null }) {
+        closeActive();
+        void (async () => {
+          const { createCompileModal } = await import('./compileModal');
+          const modal = createCompileModal({
+            onClose: () => {
+              activePanel = null;
+              activeCloseHandler = null;
+            },
+            initialFolderPath: options?.folderPath,
+          });
+          activePanel = modal.element;
+          activeCloseHandler = modal.close;
+          root.appendChild(activePanel);
+          modal.focus();
+        })();
+      },
+      quickCompile() {
+        void (async () => {
+          const { quickCompileActiveProfile } = await import('./compileModal');
+          await quickCompileActiveProfile();
+        })();
+      },
+    } : {}),
     openReferencePane(filePath) {
       return openReferencePane(filePath);
     },
@@ -585,6 +612,7 @@ export function initChromeUI(): void {
       if (savedRenderer === engine.id && getActiveMarkdownRenderer().id !== engine.id) {
         setMarkdownRenderer(engine.id);
       }
+      window.dispatchEvent(new Event('markedit-renderers-changed'));
     },
     setMarkdownRenderer(id) {
       setMarkdownRenderer(id);
@@ -659,7 +687,21 @@ export function initChromeUI(): void {
       void exportMarkdownHtml();
     },
     exportWithPandoc(format: PandocExportFormat) {
+      if (!isNativeExporterInstalled(format)) {
+        void chromeUI.showAlert({
+          title: 'Export Extension Required',
+          message: `The "${format.toUpperCase()}" exporter is not installed. Install it from Extensions → Manage Exporters...`,
+        });
+        return;
+      }
       void exportDocumentWithPandoc(format);
+    },
+    registerExporter(exporter: ExporterExtension) {
+      registerExporter(exporter);
+      window.dispatchEvent(new Event('markedit-exporters-changed'));
+    },
+    runExporterExtension(id: string) {
+      return runExporterExtension(id);
     },
     openDocumentProperties() {
       closeActive();
@@ -778,6 +820,7 @@ export function initChromeUI(): void {
   markEdit.markDiagramRendered = markDiagramRendered;
   markEdit.markDiagramFailed = markDiagramFailed;
   markEdit.setMarkdownRenderer = (id: string) => chromeUI.setMarkdownRenderer(id);
+  markEdit.registerExporter = (exporter: ExporterExtension) => chromeUI.registerExporter(exporter);
   markEdit.registerTheme = registerTheme;
 
   const attachEditorScrollIndicator = () => {
@@ -809,6 +852,9 @@ export function initChromeUI(): void {
     toggleSidebar: () => toggleSidebar(),
     openGraph: () => chromeUI.openGraphModal(),
     toggleReferencePane: () => toggleReferencePane(),
+    ...(__ENABLE_MANUSCRIPT_COMPILE__
+      ? { openCompileModal: () => chromeUI.openCompileModal?.() }
+      : {}),
     newTab: () => createNewTab(),
     closeTab: () => {
       const active = getActiveTab();

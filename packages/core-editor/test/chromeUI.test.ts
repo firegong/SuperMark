@@ -323,14 +323,14 @@ describe('Extensions Manager', () => {
   const sampleState: ExtensionsManagerState = {
     catalog: [
       {
-        id: 'markedit-preview',
-        name: 'MarkEdit Preview',
-        description: 'Live preview panel for Markdown.',
-        author: 'MarkEdit-app',
-        homepage: 'https://github.com/MarkEdit-app/markedit-preview',
+        id: 'supermark-parser-gfm',
+        name: 'GitHub Flavored Markdown',
+        description: 'Standalone GFM parser extension.',
+        author: 'firegong',
+        homepage: 'https://github.com/firegong/SuperMark-extensions',
         category: 'extension',
         featured: true,
-        latest: { version: '1.2.0', url: 'https://example.com/preview.zip', sha256: 'abc', notes: 'Bug fixes' },
+        latest: { version: '1.2.0', url: 'https://example.com/supermark-parser-gfm.js', sha256: 'abc', notes: 'Bug fixes' },
       },
       {
         id: 'markedit-theme-catppuccin',
@@ -411,7 +411,7 @@ describe('Extensions Manager', () => {
     const cards = document.querySelectorAll('.markedit-chrome-extensions-card');
     expect(cards.length).toBe(1);
     expect(cards[0].textContent).toContain('Catppuccin Theme');
-    expect(cards[0].textContent).not.toContain('MarkEdit Preview');
+    expect(cards[0].textContent).not.toContain('GitHub Flavored Markdown');
 
     const icons = document.querySelectorAll('.markedit-ext-icon');
     expect(icons.length).toBe(1);
@@ -432,7 +432,7 @@ describe('Extensions Manager', () => {
       }],
       installed: [
         ...sampleState.installed,
-        { id: 'markedit-preview', version: '1.2.0', file: 'markedit-preview.js', enabled: true },
+        { id: 'supermark-parser-gfm', version: '1.0.0', file: 'supermark-parser-gfm.js', enabled: true },
       ],
     }));
     await openAndRender('installed');
@@ -441,7 +441,7 @@ describe('Extensions Manager', () => {
     expect(rows.length).toBe(1);
     expect(rows[0].textContent).toContain('markedit-theme-sample');
     expect(rows[0].textContent).not.toContain('SuperMarkdown');
-    expect(rows[0].textContent).not.toContain('markedit-preview');
+    expect(rows[0].textContent).not.toContain('supermark-parser-gfm');
   });
 
   test('search filters Discover cards', async () => {

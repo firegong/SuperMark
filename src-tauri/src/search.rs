@@ -74,6 +74,20 @@ fn build_regex(query: &str, opts: SearchOptions) -> Result<regex::Regex, String>
         .map_err(|e| e.to_string())
 }
 
+fn is_ignored_dir(entry: &walkdir::DirEntry) -> bool {
+    if !entry.file_type().is_dir() || entry.depth() == 0 {
+        return false;
+    }
+    let name = entry.file_name().to_string_lossy();
+    name.starts_with('.') || name == "node_modules" || name == "target"
+}
+
+fn byte_to_utf16_col(line: &str, byte_offset: usize) -> usize {
+    line.get(..byte_offset)
+        .map(|prefix| prefix.encode_utf16().count())
+        .unwrap_or_else(|| line.encode_utf16().count())
+}
+
 pub fn search_in_folder(
     folder: &str,
     query: &str,
@@ -97,7 +111,11 @@ pub fn search_in_folder(
     let mut total = 0usize;
     let mut searched = 0usize;
 
-    for entry in WalkDir::new(&root).into_iter().filter_map(|e| e.ok()) {
+    for entry in WalkDir::new(&root)
+        .into_iter()
+        .filter_entry(|e| !is_ignored_dir(e))
+        .filter_map(|e| e.ok())
+    {
         if !entry.file_type().is_file() {
             continue;
         }
@@ -124,8 +142,8 @@ pub fn search_in_folder(
                 matches.push(SearchMatch {
                     line_number: i + 1,
                     line_text: line.to_string(),
-                    start: m.start(),
-                    end: m.end(),
+                    start: byte_to_utf16_col(line, m.start()),
+                    end: byte_to_utf16_col(line, m.end()),
                 });
                 total += 1;
                 if total >= max_results {
@@ -168,11 +186,12 @@ pub fn replace_in_files(
     let root = PathBuf::from(folder);
     let mut total = 0usize;
 
-    let walk: Vec<PathBuf> = if let Some(tf) = target_file {
+        let walk: Vec<PathBuf> = if let Some(tf) = target_file {
         vec![PathBuf::from(tf)]
     } else {
         WalkDir::new(&root)
             .into_iter()
+            .filter_entry(|e| !is_ignored_dir(e))
             .filter_map(|e| e.ok())
             .filter(|e| e.file_type().is_file())
             .map(|e| e.into_path())
@@ -232,5 +251,48 @@ mod tests {
         assert_eq!(n, 2);
         let content = fs::read_to_string(dir.path().join("a.md")).unwrap();
         assert_eq!(content, "baz bar baz\n");
+    }
+
+    #[test]
+    fn computes_utf16_offsets_for_korean_and_skips_ignored_dirs_across_many_files() {
+        let dir = tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(".git/objects")).unwrap();
+        fs::create_dir_all(dir.path().join("node_modules/pkg")).unwrap();
+        fs::create_dir_all(dir.path().join("chapters")).unwrap();
+
+        fs::write(dir.path().join(".git/objects/ignored.md"), "한글 검색어 테스트\n").unwrap();
+        fs::write(dir.path().join("node_modules/pkg/ignored.md"), "한글 검색어 테스트\n").unwrap();
+        fs::write(dir.path().join("binary.bin"), b"\x00\x01\x02\x03").unwrap();
+
+        for i in 1..=25 {
+            fs::write(
+                dir.path().join(format!("chapters/doc-{i:02}.md")),
+                format!("# Chapter {i}\n안녕 검색어 테스트 #{i}\n"),
+            )
+            .unwrap();
+        }
+
+        let res = search_in_folder(
+            dir.path().to_str().unwrap(),
+            "검색어",
+            SearchOptions {
+                case_sensitive: false,
+                whole_word: false,
+                use_regex: false,
+            },
+            500,
+        )
+        .unwrap();
+
+        assert_eq!(res.files_searched, 25);
+        assert_eq!(res.total_matches, 25);
+        assert_eq!(res.files.len(), 25);
+
+        let first_match = &res.files[0].matches[0];
+        assert_eq!(first_match.line_number, 2);
+        // UTF-16 slice in JS (`"안녕 "` = 3 UTF-16 units, `"검색어"` = 3 UTF-16 units)
+        let utf16: Vec<u16> = first_match.line_text.encode_utf16().collect();
+        let extracted = String::from_utf16(&utf16[first_match.start..first_match.end]).unwrap();
+        assert_eq!(extracted, "검색어");
     }
 }

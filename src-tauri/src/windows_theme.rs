@@ -10,7 +10,17 @@
 //!   and dropdown popup menus synchronized with SuperMark's active theme.
 
 use crate::settings::UserSettings;
-use tauri::{AppHandle, Runtime, WebviewWindow};
+use tauri::{window::Color, AppHandle, Manager, Runtime, WebviewWindow};
+
+/// Returns the solid chrome background color matching `--chrome-bg-solid` (`#F3F3F3` / `#202020`)
+/// so new WebViews/HWNDs paint with the exact theme polarity from frame 0 without flashing white.
+pub const fn window_background_color(is_dark: bool) -> Color {
+    if is_dark {
+        Color(0x20, 0x20, 0x20, 0xFF)
+    } else {
+        Color(0xF3, 0xF3, 0xF3, 0xFF)
+    }
+}
 
 /// Converts 8-bit RGB channels to a Win32 `COLORREF` (`0x00BBGGRR`).
 pub const fn rgb_to_colorref(r: u8, g: u8, b: u8) -> u32 {
@@ -594,6 +604,7 @@ mod windows_impl {
     pub fn apply_window_theme<R: Runtime>(window: &WebviewWindow<R>, is_dark: bool) {
         let theme = if is_dark { Theme::Dark } else { Theme::Light };
         let _ = window.set_theme(Some(theme));
+        let _ = window.set_background_color(Some(super::window_background_color(is_dark)));
         let win = window.clone();
         let _ = window.run_on_main_thread(move || {
             if let Ok(hwnd) = win.hwnd() {
@@ -612,7 +623,9 @@ mod windows_impl {
         let app_clone = app.clone();
         let _ = app.run_on_main_thread(move || {
             apply_app_uxtheme(is_dark);
+            let bg = super::window_background_color(is_dark);
             for window in app_clone.webview_windows().values() {
+                let _ = window.set_background_color(Some(bg));
                 if let Ok(hwnd) = window.hwnd() {
                     apply_dwm_titlebar(hwnd, is_dark);
                     install_or_bump_subclass(hwnd);
@@ -641,10 +654,17 @@ mod windows_impl {
 pub use windows_impl::{apply_app_theme, apply_window_theme, reattach_after_menu_refresh};
 
 #[cfg(not(windows))]
-pub fn apply_window_theme<R: Runtime>(_window: &WebviewWindow<R>, _is_dark: bool) {}
+pub fn apply_window_theme<R: Runtime>(window: &WebviewWindow<R>, is_dark: bool) {
+    let _ = window.set_background_color(Some(window_background_color(is_dark)));
+}
 
 #[cfg(not(windows))]
-pub fn apply_app_theme<R: Runtime>(_app: &AppHandle<R>, _is_dark: bool) {}
+pub fn apply_app_theme<R: Runtime>(app: &AppHandle<R>, is_dark: bool) {
+    let bg = window_background_color(is_dark);
+    for window in app.webview_windows().values() {
+        let _ = window.set_background_color(Some(bg));
+    }
+}
 
 #[cfg(not(windows))]
 pub fn reattach_after_menu_refresh<R: Runtime>(_app: &AppHandle<R>) {}
@@ -707,5 +727,11 @@ mod tests {
 
         settings.light_theme = "supermark-dark".to_string();
         assert!(is_dark_for_settings(&settings));
+    }
+
+    #[test]
+    fn window_background_color_matches_chrome_bg_solid() {
+        assert_eq!(window_background_color(false), Color(0xF3, 0xF3, 0xF3, 0xFF));
+        assert_eq!(window_background_color(true), Color(0x20, 0x20, 0x20, 0xFF));
     }
 }

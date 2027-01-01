@@ -200,15 +200,18 @@ describe('Non-Markdown text & source files and diagram source copy', () => {
 
     expect(readmeItem?.classList.contains('is-active')).toBe(true);
     expect(rustItem?.classList.contains('is-unsupported')).toBe(false);
-    expect(pngItem?.classList.contains('is-unsupported')).toBe(true);
-    expect(pngItem?.getAttribute('aria-disabled')).toBe('true');
+    expect(pngItem?.classList.contains('is-unsupported')).toBe(false);
     expect(exeItem?.classList.contains('is-unsupported')).toBe(true);
+    expect(exeItem?.getAttribute('aria-disabled')).toBe('true');
 
-    pngItem?.click();
     exeItem?.click();
     expect(invokeMock).not.toHaveBeenCalledWith('open_document', expect.anything());
-    expect(pngItem?.classList.contains('is-active')).toBe(false);
+    expect(exeItem?.classList.contains('is-active')).toBe(false);
     expect(readmeItem?.classList.contains('is-active')).toBe(true);
+
+    pngItem?.click();
+    await Promise.resolve();
+    expect(document.body.classList.contains('markedit-viewing-image')).toBe(true);
 
     rustItem?.click();
     await Promise.resolve();

@@ -9,10 +9,10 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-struct StagingDir(PathBuf);
+pub(crate) struct StagingDir(PathBuf);
 
 impl StagingDir {
-    fn new() -> Result<Self, String> {
+    pub(crate) fn new() -> Result<Self, String> {
         static COUNTER: AtomicU64 = AtomicU64::new(1);
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!("supermark_pandoc_{}_{}", std::process::id(), id));
@@ -20,7 +20,7 @@ impl StagingDir {
         Ok(Self(path))
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -187,6 +187,7 @@ pub fn build_pandoc_export_args(
         "docx" => "docx",
         "epub" => "epub",
         "hwpx" => "hwpx",
+        "pages" => "docx",
         other => other,
     };
     args.push("--to".to_string());
@@ -243,6 +244,15 @@ pub fn run_pandoc_export_with_configured(
 ) -> Result<PandocExportResult, String> {
     if format.eq_ignore_ascii_case("hwpx") {
         return crate::hwpx::export_markdown_to_hwpx(source_path, staged_markdown, output_path, assets);
+    }
+    if format.eq_ignore_ascii_case("pages") {
+        return crate::pages::export_markdown_to_pages(
+            configured_command,
+            source_path,
+            staged_markdown,
+            output_path,
+            assets,
+        );
     }
 
     let exe = find_pandoc_executable_with_configured(configured_command).ok_or_else(|| {

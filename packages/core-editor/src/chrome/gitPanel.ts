@@ -39,8 +39,24 @@ export interface GitStatus {
   ahead: number;
   behind: number;
   changes: GitChange[];
+  unpushed_changes?: GitChange[];
   is_repo: boolean;
 }
+
+export interface GitAutoPullOutcome {
+  isRepo: boolean;
+  hasUpstream: boolean;
+  fetched: boolean;
+  pulled: boolean;
+  behindBefore: number;
+  ahead: number;
+  dirty: boolean;
+  skippedReason?: string | null;
+  error?: string | null;
+  status?: GitStatus | null;
+}
+
+export const GIT_STATUS_UPDATED_EVENT = 'markedit-git-status-updated';
 
 export interface GitStashEntry {
   index: number;
@@ -230,9 +246,17 @@ function formatBranchBadge(st: GitStatus): string {
   return `⎇ ${branchName}${aheadText}${behindText}`;
 }
 
-function updateStatusBarFromGit(st: GitStatus | null): void {
+function publishGitStatusUpdated(folder: string | null, status: GitStatus | null): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(GIT_STATUS_UPDATED_EVENT, { detail: { folder, status } }));
+  }
+}
+
+function updateStatusBarFromGit(st: GitStatus | null, folderOverride?: string | null): void {
+  const folder = folderOverride !== undefined ? folderOverride : currentFolderPath();
   if (st?.is_repo !== true) {
     setStatusBarGitBranch(null);
+    publishGitStatusUpdated(folder, null);
     return;
   }
   const branchText = formatBranchBadge(st);
@@ -240,10 +264,20 @@ function updateStatusBarFromGit(st: GitStatus | null): void {
     ? ` (${st.upstream})`
     : '';
   const changeCount = st.changes.length;
+  const unpushedCount = st.unpushed_changes?.length ?? 0;
+  const summarySuffix = unpushedCount > 0 && changeCount === 0
+    ? `${unpushedCount} unpushed file(s)`
+    : `${changeCount} change(s)`;
   setStatusBarGitBranch(
     branchText,
-    `Git Branch: ${st.branch}${upstreamInfo} — ${changeCount} change(s). Click to open Source Control.`,
+    `Git Branch: ${st.branch}${upstreamInfo} — ${summarySuffix}. Click to open Source Control.`,
   );
+  publishGitStatusUpdated(folder, st);
+}
+
+/** Publishes Git status obtained outside gitPanel (e.g. auto-pull on open) to Status Bar and Explorer. */
+export function publishExternalGitStatus(folder: string, st: GitStatus | null): void {
+  updateStatusBarFromGit(st, folder);
 }
 
 async function confirmDialog(title: string, message: string, okLabel: string): Promise<boolean> {
@@ -898,13 +932,22 @@ async function flushDirtyDocumentForGit(inv: InvokeFn, folder: string): Promise<
   }
 }
 
+/** Checks whether the currently open document belongs to `folder` and has unsaved edits in the editor buffer. */
+export function isOpenDocumentDirtyInsideFolder(folder: string): boolean {
+  const docPath = getDocumentPath();
+  if (docPath === null || docPath.length === 0 || !isPathInsideFolder(docPath, folder)) {
+    return false;
+  }
+  return isContentDirty();
+}
+
 /**
  * Reloads the currently open document from disk if it belongs to `folder` and its on-disk content
  * differs from the editor buffer. Called after Git operations that modify the working tree
  * (discard, pull, sync, checkout, merge, stash, conflict resolution) so the editor never shows
  * stale text or accidentally overwrites updated files on the next auto-save.
  */
-async function reloadOpenDocumentIfInsideRepo(inv: InvokeFn, folder: string): Promise<boolean> {
+export async function reloadOpenDocumentIfInsideRepo(inv: InvokeFn, folder: string): Promise<boolean> {
   const docPath = getDocumentPath();
   if (docPath === null || docPath.length === 0 || !isPathInsideFolder(docPath, folder)) {
     return false;

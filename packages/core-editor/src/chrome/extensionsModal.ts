@@ -1,6 +1,7 @@
 import { createButton, createElement, setupModalTitleBar } from './utils';
 
 export type ExtensionsManagerTab = 'discover' | 'installed' | 'updates';
+export type ExtensionsManagerMode = 'theme' | 'parser' | 'exporter';
 export type ExtensionUpdateBehavior = 'never' | 'quiet' | 'notify' | 'automatic';
 
 export interface ExtensionCatalogEntry {
@@ -80,6 +81,48 @@ const behaviorLabels: Record<ExtensionUpdateBehavior, string> = {
 
 const PAIRED_THEME_NOTICE =
   'SuperMark supports themes with both Light and Dark modes only. Only paired Light & Dark themes are listed below.';
+const PARSER_EXTENSION_NOTICE =
+  'Install optional Markdown parsers from GitHub on demand. Only the built-in SuperMark Format ships by default.';
+const EXPORTER_EXTENSION_NOTICE =
+  'Install optional pure-JS Export formats from GitHub on demand. Installed exporters appear automatically under File → Export.';
+
+const MODE_META: Record<ExtensionsManagerMode, {
+  title: string;
+  notice: string;
+  searchPlaceholder: string;
+  urlPlaceholder: string;
+  emptyDiscover: string;
+  emptyInstalled: string;
+  emptyUpdates: string;
+}> = {
+  theme: {
+    title: 'Manage Theme',
+    notice: PAIRED_THEME_NOTICE,
+    searchPlaceholder: 'Search themes by name, description, or author...',
+    urlPlaceholder: 'https://example.com/theme.js',
+    emptyDiscover: 'No themes found.',
+    emptyInstalled: 'No installed themes.',
+    emptyUpdates: 'All themes are up to date.',
+  },
+  parser: {
+    title: 'Manage Parsers',
+    notice: PARSER_EXTENSION_NOTICE,
+    searchPlaceholder: 'Search parsers by name, description, or author...',
+    urlPlaceholder: 'https://example.com/supermark-parser.js',
+    emptyDiscover: 'No parsers found.',
+    emptyInstalled: 'No installed parsers.',
+    emptyUpdates: 'All parsers are up to date.',
+  },
+  exporter: {
+    title: 'Manage Exporters',
+    notice: EXPORTER_EXTENSION_NOTICE,
+    searchPlaceholder: 'Search exporters by name, description, or author...',
+    urlPlaceholder: 'https://example.com/supermark-export.js',
+    emptyDiscover: 'No exporters found.',
+    emptyInstalled: 'No installed exporters.',
+    emptyUpdates: 'All exporters are up to date.',
+  },
+};
 
 const svgNS = 'http://www.w3.org/2000/svg';
 
@@ -249,13 +292,16 @@ function matchesSearch(entry: ExtensionCatalogEntry, query: string): boolean {
 export function createExtensionsModal(
   initialTab: ExtensionsManagerTab = 'discover',
   onClose: () => void,
+  mode: ExtensionsManagerMode = 'theme',
 ): ExtensionsModalController {
   let state = emptyState;
   let activeTab: ExtensionsManagerTab = initialTab;
   let searchQuery = '';
   let errorMessage = '';
   let inFlight = false;
+  let showUrlBar = false;
   let urlInputValue = '';
+  const meta = MODE_META[mode];
 
   const core = window.webModules.core as unknown as { restoreFocus: () => void } | undefined;
 
@@ -270,7 +316,7 @@ export function createExtensionsModal(
 
   const header = createElement('div', 'markedit-chrome-extensions-header', dialog);
   const titleRow = createElement('div', 'markedit-chrome-extensions-title-row', header);
-  const titleEl = createElement('div', 'markedit-chrome-extensions-title', titleRow, 'Manage Theme');
+  const titleEl = createElement('div', 'markedit-chrome-extensions-title', titleRow, meta.title);
   const headerActions = createElement('div', 'markedit-chrome-extensions-header-actions');
 
   const refreshButton = createButton('↻', () => { void refreshState(true); }, 'markedit-chrome-button markedit-chrome-icon-button');
@@ -278,19 +324,24 @@ export function createExtensionsModal(
   headerActions.appendChild(refreshButton);
 
   const installUrlButton = createButton('Install from URL...', () => {
-    urlInputValue = urlInputValue.length === 0 ? ' ' : '';
+    showUrlBar = !showUrlBar;
+    if (!showUrlBar) {
+      urlInputValue = '';
+    }
     render();
-    if (urlInputValue === ' ') {
+    if (showUrlBar) {
       (dialog.querySelector('.markedit-chrome-extensions-url-input') as HTMLInputElement | null)?.focus();
     }
   }, 'markedit-chrome-button');
   headerActions.appendChild(installUrlButton);
 
-  const sampleThemeButton = createButton('Sample Theme', () => {
-    void createSampleTheme();
-  }, 'markedit-chrome-button');
-  sampleThemeButton.title = 'Create or restore a Light & Dark sample theme extension';
-  headerActions.appendChild(sampleThemeButton);
+  if (mode === 'theme') {
+    const sampleThemeButton = createButton('Sample Theme', () => {
+      void createSampleTheme();
+    }, 'markedit-chrome-button');
+    sampleThemeButton.title = 'Create or restore a Light & Dark sample theme extension';
+    headerActions.appendChild(sampleThemeButton);
+  }
 
   const openFolderButton = createButton('Open Folder', () => {
     void invokeTauri<void>('extensions_open_folder', {});
@@ -302,8 +353,8 @@ export function createExtensionsModal(
   const tabsRow = createElement('div', 'markedit-chrome-extensions-tabs', header);
   const tabs: Record<ExtensionsManagerTab, { label: string; icon: () => SVGSVGElement; count: () => number }> = {
     discover: { label: 'Discover', icon: () => createSparklesIcon(), count: () => getFilteredCatalog().length },
-    installed: { label: 'Installed', icon: () => createBoxIcon(), count: () => getInstalledThemes().length },
-    updates: { label: 'Updates', icon: () => createUpdateIcon(), count: () => getThemeUpdates().length },
+    installed: { label: 'Installed', icon: () => createBoxIcon(), count: () => getInstalledRecords().length },
+    updates: { label: 'Updates', icon: () => createUpdateIcon(), count: () => getFilteredUpdates().length },
   };
 
   const tabButtons = new Map<ExtensionsManagerTab, HTMLButtonElement>();
@@ -321,14 +372,15 @@ export function createExtensionsModal(
   const urlBar = createElement('div', 'markedit-chrome-extensions-url-bar markedit-chrome-hidden', header);
   const urlInput = createElement('input', 'markedit-chrome-input markedit-chrome-extensions-url-input');
   urlInput.type = 'url';
-  urlInput.placeholder = 'https://example.com/theme.js';
+  urlInput.placeholder = meta.urlPlaceholder;
   urlInput.addEventListener('input', event => {
     urlInputValue = (event.target as HTMLInputElement).value;
   });
   urlInput.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && urlInputValue.length > 0) {
+    if (event.key === 'Enter' && urlInputValue.trim().length > 0) {
       void installFromUrl(urlInputValue);
     } else if (event.key === 'Escape') {
+      showUrlBar = false;
       urlInputValue = '';
       render();
     }
@@ -336,7 +388,7 @@ export function createExtensionsModal(
   urlBar.appendChild(urlInput);
 
   const urlInstallButton = createButton('Install', () => {
-    if (urlInputValue.length > 0) {
+    if (urlInputValue.trim().length > 0) {
       void installFromUrl(urlInputValue);
     }
   }, 'markedit-chrome-button markedit-chrome-action-button');
@@ -345,7 +397,7 @@ export function createExtensionsModal(
   const subToolbar = createElement('div', 'markedit-chrome-extensions-subtoolbar', dialog);
   const searchInput = createElement('input', 'markedit-chrome-input markedit-chrome-extensions-search');
   searchInput.type = 'text';
-  searchInput.placeholder = 'Search themes by name, description, or author...';
+  searchInput.placeholder = meta.searchPlaceholder;
   searchInput.addEventListener('input', event => {
     searchQuery = (event.target as HTMLInputElement).value;
     render();
@@ -356,7 +408,7 @@ export function createExtensionsModal(
     'div',
     'markedit-chrome-extensions-notice',
     dialog,
-    PAIRED_THEME_NOTICE,
+    meta.notice,
   );
 
   const updateAllButton = createButton('', () => { void updateAll(); }, 'markedit-chrome-button markedit-chrome-action-button');
@@ -387,44 +439,60 @@ export function createExtensionsModal(
   });
   footer.appendChild(behaviorSelect);
 
-  async function withStateUpdate(promise: Promise<ExtensionsManagerState>): Promise<void> {
+  async function withStateUpdate(promise: Promise<ExtensionsManagerState>): Promise<boolean> {
     inFlight = true;
     errorMessage = '';
     render();
 
     try {
       state = await promise;
+      return true;
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : String(error);
+      return false;
     } finally {
       inFlight = false;
       render();
     }
   }
 
+  function withModeArgs(args: Record<string, unknown>): Record<string, unknown> {
+    return mode === 'exporter' ? { ...args, mode: 'exporter' } : args;
+  }
+
   async function refreshState(forceRefresh = false): Promise<void> {
-    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_get_state', { forceRefresh }));
+    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_get_state', withModeArgs({ forceRefresh })));
   }
 
   async function installExtension(id: string): Promise<void> {
-    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_install', { id }));
+    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_install', withModeArgs({ id })));
   }
 
   async function installFromUrl(url: string): Promise<void> {
-    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_install_url', { url }));
-    urlInputValue = '';
+    const trimmed = url.trim();
+    if (trimmed.length === 0) {
+      errorMessage = 'Please enter an https:// extension URL.';
+      render();
+      return;
+    }
+    const ok = await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_install_url', withModeArgs({ url: trimmed })));
+    if (ok) {
+      urlInputValue = '';
+      showUrlBar = false;
+      render();
+    }
   }
 
   async function uninstallExtension(id: string): Promise<void> {
-    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_uninstall', { id }));
+    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_uninstall', withModeArgs({ id })));
   }
 
   async function setEnabled(id: string, enabled: boolean): Promise<void> {
-    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_set_enabled', { id, enabled }));
+    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_set_enabled', withModeArgs({ id, enabled })));
   }
 
   async function updateExtension(id?: string): Promise<void> {
-    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_update', id === undefined ? {} : { id }));
+    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_update', withModeArgs(id === undefined ? {} : { id })));
   }
 
   async function updateAll(): Promise<void> {
@@ -432,7 +500,7 @@ export function createExtensionsModal(
   }
 
   async function setUpdateBehavior(behavior: ExtensionUpdateBehavior): Promise<void> {
-    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_set_update_behavior', { behavior }));
+    await withStateUpdate(invokeTauri<ExtensionsManagerState>('extensions_set_update_behavior', withModeArgs({ behavior })));
   }
 
   async function createSampleTheme(): Promise<void> {
@@ -475,30 +543,68 @@ export function createExtensionsModal(
     return entry.category === 'theme' && entry.colorScheme === 'both';
   }
 
-  function isThemeUpdate(update: ExtensionUpdateInfo): boolean {
-    const catalog = getCatalogEntry(update.id);
-    if (catalog !== undefined) {
-      return isPairedThemeCatalogEntry(catalog);
-    }
-    return update.id.toLowerCase().includes('theme');
+  function isParserCatalogEntry(entry: ExtensionCatalogEntry): boolean {
+    return entry.category === 'extension'
+      && (entry.id.startsWith('supermark-parser-') || entry.id === 'supermark-plain-parser');
   }
 
-  function getInstalledThemes(): InstalledExtensionRecord[] {
+  function isExporterCatalogEntry(entry: ExtensionCatalogEntry): boolean {
+    return entry.category === 'extension' && entry.id.startsWith('supermark-export-');
+  }
+
+  function matchesCatalogEntryForMode(entry: ExtensionCatalogEntry): boolean {
+    if (mode === 'parser') {
+      return isParserCatalogEntry(entry);
+    }
+    if (mode === 'exporter') {
+      return isExporterCatalogEntry(entry);
+    }
+    return isPairedThemeCatalogEntry(entry);
+  }
+
+  function isExtensionUpdate(update: ExtensionUpdateInfo): boolean {
+    const catalog = getCatalogEntry(update.id);
+    if (catalog !== undefined) {
+      return matchesCatalogEntryForMode(catalog);
+    }
+    const lower = update.id.toLowerCase();
+    if (mode === 'parser') {
+      return !lower.includes('theme')
+        && !lower.startsWith('markedit-')
+        && !lower.startsWith('supermark-export-');
+    }
+    if (mode === 'exporter') {
+      return lower.startsWith('supermark-export-');
+    }
+    return lower.includes('theme');
+  }
+
+  function getInstalledRecords(): InstalledExtensionRecord[] {
+    if (mode === 'parser') {
+      return state.installed.filter(record => {
+        const lower = record.id.toLowerCase();
+        return !isThemeRecord(record) && !lower.startsWith('markedit-') && !lower.startsWith('supermark-export-');
+      });
+    }
+    if (mode === 'exporter') {
+      return state.installed.filter(record => {
+        const catalog = getCatalogEntry(record.id);
+        if (catalog !== undefined) {
+          return isExporterCatalogEntry(catalog);
+        }
+        return record.id.toLowerCase().startsWith('supermark-export-');
+      });
+    }
     return state.installed.filter(isThemeRecord);
   }
 
-  function getThemeUpdates(): ExtensionUpdateInfo[] {
-    return state.updates.filter(isThemeUpdate);
+  function getFilteredUpdates(): ExtensionUpdateInfo[] {
+    return state.updates.filter(isExtensionUpdate);
   }
 
   function getFilteredCatalog(): ExtensionCatalogEntry[] {
     return state.catalog
-      .filter(entry => {
-        if (!isPairedThemeCatalogEntry(entry)) {
-          return false;
-        }
-        return matchesSearch(entry, searchQuery);
-      })
+      .filter(entry => matchesCatalogEntryForMode(entry) && matchesSearch(entry, searchQuery))
       .sort((a, b) => {
         if (a.featured === b.featured) {
           return a.name.localeCompare(b.name);
@@ -542,7 +648,7 @@ export function createExtensionsModal(
     filterNotice.classList.toggle('markedit-chrome-hidden', activeTab !== 'discover');
 
     if (activeTab === 'updates') {
-      const updates = getThemeUpdates();
+      const updates = getFilteredUpdates();
       if (updates.length > 0) {
         updateAllButton.textContent = `Update All (${updates.length})`;
         updateAllButton.classList.remove('markedit-chrome-hidden');
@@ -740,7 +846,7 @@ export function createExtensionsModal(
     if (activeTab === 'discover') {
       const items = getFilteredCatalog();
       if (items.length === 0) {
-        createElement('div', 'markedit-chrome-extensions-empty', body, 'No themes found.');
+        createElement('div', 'markedit-chrome-extensions-empty', body, meta.emptyDiscover);
         return;
       }
 
@@ -748,19 +854,19 @@ export function createExtensionsModal(
         body.appendChild(renderDiscoverCard(entry));
       }
     } else if (activeTab === 'installed') {
-      const installedThemes = getInstalledThemes();
-      if (installedThemes.length === 0) {
-        createElement('div', 'markedit-chrome-extensions-empty', body, 'No installed themes.');
+      const installedRecords = getInstalledRecords();
+      if (installedRecords.length === 0) {
+        createElement('div', 'markedit-chrome-extensions-empty', body, meta.emptyInstalled);
         return;
       }
 
-      for (const record of installedThemes) {
+      for (const record of installedRecords) {
         body.appendChild(renderInstalledRow(record));
       }
     } else {
-      const updates = getThemeUpdates();
+      const updates = getFilteredUpdates();
       if (updates.length === 0) {
-        createElement('div', 'markedit-chrome-extensions-empty', body, 'All themes are up to date.');
+        createElement('div', 'markedit-chrome-extensions-empty', body, meta.emptyUpdates);
         return;
       }
 
@@ -776,7 +882,7 @@ export function createExtensionsModal(
     renderError();
     renderBody();
 
-    urlBar.classList.toggle('markedit-chrome-hidden', urlInputValue.length === 0);
+    urlBar.classList.toggle('markedit-chrome-hidden', !showUrlBar);
     urlInput.value = urlInputValue;
     behaviorSelect.value = state.updateBehavior;
 

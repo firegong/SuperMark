@@ -1,17 +1,20 @@
 :root,
 .markedit-chrome-root {
-  /* System display font family & scale for UI chrome (independent of editor font settings). */
-  --chrome-ui-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
-  --chrome-ui-font-size: 1rem;
-  --chrome-ui-font-sm: 0.875rem;
-  --chrome-ui-font-xs: 0.8125rem;
-  --chrome-ui-font-caption: 0.75rem;
+  /* System display font family & scale for UI chrome (13px baseline matching macOS across Windows & macOS). */
+  --chrome-ui-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', system-ui, sans-serif;
+  --chrome-ui-font-size: 13px;
+  --chrome-ui-font-sm: 12px;
+  --chrome-ui-font-xs: 11px;
+  --chrome-ui-font-caption: 10px;
   --chrome-scrollbar-thumb: rgba(0, 0, 0, 0.28);
   --chrome-scrollbar-thumb-active: rgba(0, 0, 0, 0.48);
 
-  /* Windows 11 acrylic/mica palette */
+  /* Unified desktop chrome palette (Light Mode) */
   --chrome-bg: rgba(250, 250, 250, 0.82);
   --chrome-bg-solid: #f3f3f3;
+  --chrome-surface: #eaeaea;
+  --chrome-bg-secondary: rgba(0, 0, 0, 0.03);
+  --chrome-tab-strip-bg: #e7e7e7;
   --chrome-border: rgba(0, 0, 0, 0.08);
   --chrome-text: #1a1a1a;
   --chrome-text-secondary: #5f5f5f;
@@ -44,13 +47,22 @@
   --git-code-bg: var(--supermark-theme-bg, var(--chrome-bg-solid));
 }
 
+:root[data-appearance="light"],
+:root[data-theme-mode="light"] {
+  color-scheme: light;
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-appearance="light"]):not([data-theme-mode="light"]),
   :root:not([data-appearance="light"]):not([data-theme-mode="light"]) .markedit-chrome-root {
+    color-scheme: dark;
     --chrome-scrollbar-thumb: rgba(255, 255, 255, 0.3);
     --chrome-scrollbar-thumb-active: rgba(255, 255, 255, 0.52);
     --chrome-bg: rgba(40, 40, 40, 0.88);
     --chrome-bg-solid: #202020;
+    --chrome-surface: #272727;
+    --chrome-bg-secondary: rgba(255, 255, 255, 0.05);
+    --chrome-tab-strip-bg: #1a1a1a;
     --chrome-border: rgba(255, 255, 255, 0.12);
     --chrome-text: #f3f3f3;
     --chrome-text-secondary: #b6b6b6;
@@ -88,10 +100,14 @@
 :root[data-appearance="dark"] .markedit-chrome-root,
 :root[data-theme-mode="dark"],
 :root[data-theme-mode="dark"] .markedit-chrome-root {
+  color-scheme: dark;
   --chrome-scrollbar-thumb: rgba(255, 255, 255, 0.3);
   --chrome-scrollbar-thumb-active: rgba(255, 255, 255, 0.52);
   --chrome-bg: rgba(40, 40, 40, 0.92);
   --chrome-bg-solid: #202020;
+  --chrome-surface: #272727;
+  --chrome-bg-secondary: rgba(255, 255, 255, 0.05);
+  --chrome-tab-strip-bg: #1a1a1a;
   --chrome-border: rgba(255, 255, 255, 0.12);
   --chrome-text: #f3f3f3;
   --chrome-text-secondary: #b6b6b6;
@@ -127,7 +143,11 @@
 :root[data-reduce-transparency="true"] .markedit-chrome-panel,
 body.markedit-reduce-transparency .markedit-chrome-panel,
 :root[data-reduce-transparency="true"] .markedit-chrome-modal-dialog,
-body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
+body.markedit-reduce-transparency .markedit-chrome-modal-dialog,
+:root[data-reduce-transparency="true"] .markedit-chrome-popover,
+body.markedit-reduce-transparency .markedit-chrome-popover,
+:root[data-reduce-transparency="true"] .markedit-status-bar,
+body.markedit-reduce-transparency .markedit-status-bar {
   background: var(--chrome-bg-solid);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
@@ -141,6 +161,13 @@ body.markedit-reduce-transparency .markedit-chrome-modal-dialog {
 
   font-family: var(--chrome-ui-font-family);
   font-size: var(--chrome-ui-font-sm);
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
+  color: var(--chrome-text);
+}
+
+.markedit-chrome-select option {
+  background: var(--chrome-bg-solid);
   color: var(--chrome-text);
 }
 
@@ -4365,14 +4392,14 @@ li.markedit-preview-task-item > p {
 }
 
 :root[data-platform="windows"] ::-webkit-scrollbar-thumb {
-  background-color: rgba(128, 128, 128, 0.45);
+  background-color: var(--chrome-scrollbar-thumb, rgba(128, 128, 128, 0.45));
   background-clip: padding-box;
   border: 3px solid transparent;
   border-radius: 6px;
 }
 
 :root[data-platform="windows"] ::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(128, 128, 128, 0.7);
+  background-color: var(--chrome-scrollbar-thumb-active, rgba(128, 128, 128, 0.7));
   border-width: 2px;
 }
 
@@ -4584,10 +4611,10 @@ li.markedit-preview-task-item > p {
   height: 24px;
   padding: 0 10px;
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--chrome-ui-font-xs, 11px);
   line-height: 24px;
-  color: var(--chrome-text-secondary, #6e7781);
-  background: var(--chrome-bg, #f6f8fa);
+  color: var(--chrome-text-secondary, #5f5f5f);
+  background: var(--chrome-bg-solid, #f3f3f3);
   border-top: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.2));
   user-select: none;
   box-sizing: border-box;
@@ -6101,12 +6128,16 @@ li.markedit-preview-task-item > p {
 }
 
 /* -------------------------------------------------------------------------
- * PDF Viewer Tab
+ * PDF & Image Viewer Tabs
  * ------------------------------------------------------------------------- */
 body.markedit-viewing-pdf #markedit-main-area > #editor,
 body.markedit-viewing-pdf #markedit-main-area > .markedit-markdown-preview-pane,
 body.markedit-viewing-pdf #markedit-main-area > .markedit-split-resizer,
-body.markedit-viewing-pdf > .markedit-markdown-preview-pane {
+body.markedit-viewing-pdf > .markedit-markdown-preview-pane,
+body.markedit-viewing-image #markedit-main-area > #editor,
+body.markedit-viewing-image #markedit-main-area > .markedit-markdown-preview-pane,
+body.markedit-viewing-image #markedit-main-area > .markedit-split-resizer,
+body.markedit-viewing-image > .markedit-markdown-preview-pane {
   display: none !important;
 }
 
@@ -6123,6 +6154,155 @@ body.markedit-viewing-pdf > .markedit-markdown-preview-pane {
   flex-shrink: 0;
 }
 
+.markedit-doc-tab-image-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: #0284c7;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.markedit-image-viewer-pane {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--chrome-bg-solid, #f3f3f3);
+  color: var(--chrome-text, #1a1a1a);
+  overflow: hidden;
+}
+
+.markedit-image-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.25));
+  background: var(--chrome-surface, var(--chrome-bg-solid, #eaeaea));
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.markedit-image-viewer-toolbar-left,
+.markedit-image-viewer-toolbar-center,
+.markedit-image-viewer-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.markedit-image-viewer-badge {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.markedit-image-viewer-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+
+.markedit-image-viewer-meta,
+.markedit-image-viewer-zoom-label {
+  font-size: 12px;
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.markedit-image-viewer-btn {
+  appearance: none;
+  border: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.3));
+  background: transparent;
+  color: inherit;
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.markedit-image-viewer-btn:hover {
+  background: rgba(128, 128, 128, 0.16);
+}
+
+.markedit-image-viewer-body {
+  flex: 1 1 auto;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.markedit-image-viewer-stage {
+  margin: auto;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: min-content;
+  min-height: min-content;
+}
+
+.markedit-image-viewer-stage.is-fit {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+.markedit-image-viewer-img {
+  display: block;
+  border-radius: 4px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.24);
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, rgba(128, 128, 128, 0.14) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(128, 128, 128, 0.14) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(128, 128, 128, 0.14) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(128, 128, 128, 0.14) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  user-select: none;
+}
+
+.markedit-image-viewer-stage.is-fit .markedit-image-viewer-img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.markedit-image-viewer-status {
+  padding: 16px 20px;
+  border-radius: 8px;
+  background: var(--chrome-surface, rgba(30, 30, 30, 0.72));
+  color: inherit;
+  font-size: 13px;
+  text-align: center;
+}
+
 .markedit-pdf-viewer-pane {
   flex: 1 1 auto;
   display: flex;
@@ -6131,8 +6311,8 @@ body.markedit-viewing-pdf > .markedit-markdown-preview-pane {
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: var(--chrome-bg-solid, #1e1e1e);
-  color: var(--chrome-text, #1f2328);
+  background: var(--chrome-bg-solid, #f3f3f3);
+  color: var(--chrome-text, #1a1a1a);
   overflow: hidden;
 }
 
@@ -6143,7 +6323,7 @@ body.markedit-viewing-pdf > .markedit-markdown-preview-pane {
   gap: 8px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--chrome-border, rgba(128, 128, 128, 0.25));
-  background: var(--chrome-surface, var(--chrome-bg-solid, #252526));
+  background: var(--chrome-surface, var(--chrome-bg-solid, #eaeaea));
   flex-shrink: 0;
   flex-wrap: wrap;
 }
@@ -6377,7 +6557,7 @@ body.markedit-viewing-pdf > .markedit-markdown-preview-pane {
 
 :root[data-appearance="dark"] .markedit-about-dialog,
 :root[data-theme-mode="dark"] .markedit-about-dialog {
-  background: var(--chrome-bg-solid, #1e1e1e) !important;
+  background: var(--chrome-bg-solid, #202020) !important;
   color: var(--chrome-text);
 }
 

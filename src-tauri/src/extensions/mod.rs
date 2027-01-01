@@ -138,10 +138,22 @@ fn is_self_developed_feature(file_name: &str) -> bool {
 }
 
 /// Whether an installed script is allowed to load:
-/// - themes from MarkEdit (`markedit-theme-*`), and
-/// - self-developed feature extensions (`supermark-*`).
-fn is_allowed_script(file_name: &str) -> bool {
-    is_theme_script(file_name) || is_self_developed_feature(file_name)
+/// - themes from MarkEdit (`markedit-theme-*`),
+/// - self-developed feature extensions (`supermark-*`), and
+/// - non-MarkEdit scripts explicitly installed by URL via Extensions -> Install Extension from URL.
+fn is_allowed_script_record(record: &config::Installed, file_name: &str) -> bool {
+    is_theme_script(file_name)
+        || is_self_developed_feature(file_name)
+        || (record.url.is_some() && !file_name.to_ascii_lowercase().starts_with("markedit-"))
+}
+
+/// Aggregated update check result across all configured extension registries
+/// (default themes/parsers registry and export extensions registry).
+#[derive(Debug, Clone)]
+pub struct AllRegistryUpdatesCheck {
+    pub updates: Vec<(config::Installed, IndexEntry)>,
+    pub errors: Vec<String>,
+    pub any_succeeded: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -164,6 +176,10 @@ impl ExtensionManager {
         self.data_dir.join("cache")
     }
 
+    pub fn export_registry_cache_dir(&self) -> PathBuf {
+        self.data_dir.join("cache").join("export-registry")
+    }
+
     pub fn scripts_dir(&self) -> PathBuf {
         self.data_dir.join("scripts")
     }
@@ -175,7 +191,28 @@ impl ExtensionManager {
     pub fn ensure_directories(&self) -> Result<(), String> {
         fs::create_dir_all(self.scripts_dir()).map_err(|e| e.to_string())?;
         fs::create_dir_all(self.styles_dir()).map_err(|e| e.to_string())?;
+        self.migrate_legacy_registry_if_needed();
         Ok(())
+    }
+
+    /// Rewrites older `MarkEdit-app/extensions` registry URLs in `extensions.json` to
+    /// `DEFAULT_REGISTRY_URL` (`firegong/SuperMark-extensions`) and clears any cached MarkEdit index.
+    pub fn migrate_legacy_registry_if_needed(&self) {
+        let cfg = self.config();
+        let current = cfg.read();
+        let is_legacy = current
+            .registry_url
+            .as_deref()
+            .is_some_and(config::is_legacy_markedit_registry_url);
+        if !is_legacy {
+            return;
+        }
+        let _ = cfg.update(|c| {
+            c.registry_url = Some(config::DEFAULT_REGISTRY_URL.to_string());
+        });
+        let cache_dir = self.registry_cache_dir();
+        let _ = fs::remove_file(cache_dir.join("index.json"));
+        let _ = fs::remove_file(cache_dir.join("metadata.json"));
     }
 
     pub fn list_sorted_files(dir: &Path, extension: &str) -> Vec<PathBuf> {
@@ -236,7 +273,7 @@ impl ExtensionManager {
                 continue;
             };
             // Policy: themes from MarkEdit + self-developed feature extensions (supermark-*).
-            if !is_allowed_script(file_name) {
+            if !is_allowed_script_record(record, file_name) {
                 continue;
             }
             let Ok(source) = fs::read_to_string(&script_path) else {
@@ -310,7 +347,7 @@ impl ExtensionManager {
                 continue;
             };
             // Policy: themes from MarkEdit + self-developed feature extensions (supermark-*).
-            if !is_allowed_script(file_name) {
+            if !is_allowed_script_record(record, file_name) {
                 continue;
             }
             let Ok(js_source) = fs::read_to_string(&script_path) else {
@@ -359,7 +396,19 @@ impl ExtensionManager {
     }
 
     pub fn registry(&self, app_version: &str) -> ExtensionRegistry {
+        self.registry_for_mode(None, app_version)
+    }
+
+    pub fn registry_for_mode(&self, mode: Option<&str>, app_version: &str) -> ExtensionRegistry {
+        self.migrate_legacy_registry_if_needed();
         let cfg = self.config().read();
+        if mode == Some("exporter") {
+            return ExtensionRegistry::new(
+                self.export_registry_cache_dir(),
+                cfg.export_registry_url().to_string(),
+                app_version.to_string(),
+            );
+        }
         ExtensionRegistry::new(
             self.registry_cache_dir(),
             cfg.registry_url().to_string(),
@@ -368,11 +417,20 @@ impl ExtensionManager {
     }
 
     pub fn get_manager_state(&self, force_refresh: bool, app_version: &str) -> ExtensionsManagerState {
+        self.get_manager_state_for_mode(force_refresh, None, app_version)
+    }
+
+    pub fn get_manager_state_for_mode(
+        &self,
+        force_refresh: bool,
+        mode: Option<&str>,
+        app_version: &str,
+    ) -> ExtensionsManagerState {
         let _ = self.ensure_directories();
         let config = self.config();
         let _ = config.reconcile_installed(&self.scripts_dir());
 
-        let registry = self.registry(app_version);
+        let registry = self.registry_for_mode(mode, app_version);
         let index = if force_refresh || registry.cached_index().is_none() {
             registry
                 .refresh(force_refresh, false)
@@ -410,9 +468,18 @@ impl ExtensionManager {
         id: &str,
         app_version: &str,
     ) -> Result<ExtensionsManagerState, String> {
+        self.install_catalog_entry_for_mode(id, None, app_version)
+    }
+
+    pub fn install_catalog_entry_for_mode(
+        &self,
+        id: &str,
+        mode: Option<&str>,
+        app_version: &str,
+    ) -> Result<ExtensionsManagerState, String> {
         let _ = self.ensure_directories();
         let config = self.config();
-        let registry = self.registry(app_version);
+        let registry = self.registry_for_mode(mode, app_version);
         let index = match registry.cached_index() {
             Some(cached) => cached,
             None => registry
@@ -442,7 +509,7 @@ impl ExtensionManager {
             existing.as_ref(),
         )?;
 
-        Ok(self.get_manager_state(false, app_version))
+        Ok(self.get_manager_state_for_mode(false, mode, app_version))
     }
 
     pub fn install_from_url_state(
@@ -450,10 +517,19 @@ impl ExtensionManager {
         url: &str,
         app_version: &str,
     ) -> Result<ExtensionsManagerState, String> {
+        self.install_from_url_state_for_mode(url, None, app_version)
+    }
+
+    pub fn install_from_url_state_for_mode(
+        &self,
+        url: &str,
+        mode: Option<&str>,
+        app_version: &str,
+    ) -> Result<ExtensionsManagerState, String> {
         let _ = self.ensure_directories();
         let config = self.config();
         install_url(url.trim(), &config, &self.scripts_dir(), app_version)?;
-        Ok(self.get_manager_state(false, app_version))
+        Ok(self.get_manager_state_for_mode(false, mode, app_version))
     }
 
     pub fn uninstall_extension(
@@ -461,10 +537,19 @@ impl ExtensionManager {
         id: &str,
         app_version: &str,
     ) -> Result<ExtensionsManagerState, String> {
+        self.uninstall_extension_for_mode(id, None, app_version)
+    }
+
+    pub fn uninstall_extension_for_mode(
+        &self,
+        id: &str,
+        mode: Option<&str>,
+        app_version: &str,
+    ) -> Result<ExtensionsManagerState, String> {
         let _ = self.ensure_directories();
         let config = self.config();
         uninstall(id, &self.scripts_dir(), &config)?;
-        Ok(self.get_manager_state(false, app_version))
+        Ok(self.get_manager_state_for_mode(false, mode, app_version))
     }
 
     pub fn builtin_extensions(&self, app_version: &str) -> Vec<BuiltinExtension> {
@@ -491,6 +576,16 @@ impl ExtensionManager {
         enabled: bool,
         app_version: &str,
     ) -> Result<ExtensionsManagerState, String> {
+        self.set_extension_enabled_for_mode(id, enabled, None, app_version)
+    }
+
+    pub fn set_extension_enabled_for_mode(
+        &self,
+        id: &str,
+        enabled: bool,
+        mode: Option<&str>,
+        app_version: &str,
+    ) -> Result<ExtensionsManagerState, String> {
         let _ = self.ensure_directories();
         let config = self.config();
         if is_builtin_extension(id) {
@@ -500,7 +595,7 @@ impl ExtensionManager {
                     cfg.disabled_builtins.push(id.to_string());
                 }
             })?;
-            return Ok(self.get_manager_state(false, app_version));
+            return Ok(self.get_manager_state_for_mode(false, mode, app_version));
         }
         let _ = config.reconcile_installed(&self.scripts_dir());
         config.update(|cfg| {
@@ -508,7 +603,106 @@ impl ExtensionManager {
                 record.enabled = if enabled { None } else { Some(false) };
             }
         })?;
-        Ok(self.get_manager_state(false, app_version))
+        Ok(self.get_manager_state_for_mode(false, mode, app_version))
+    }
+
+    pub fn all_registries(&self, app_version: &str) -> Vec<ExtensionRegistry> {
+        self.migrate_legacy_registry_if_needed();
+        let cfg = self.config().read();
+        let default_url = cfg.registry_url().to_string();
+        let export_url = cfg.export_registry_url().to_string();
+        let mut registries = vec![ExtensionRegistry::new(
+            self.registry_cache_dir(),
+            default_url.clone(),
+            app_version.to_string(),
+        )];
+        if export_url != default_url {
+            registries.push(ExtensionRegistry::new(
+                self.export_registry_cache_dir(),
+                export_url,
+                app_version.to_string(),
+            ));
+        }
+        registries
+    }
+
+    /// Collects pending updates across all configured registries without network calls.
+    pub fn collect_cached_updates(&self, app_version: &str) -> Vec<(config::Installed, IndexEntry)> {
+        let config = self.config();
+        let _ = config.reconcile_installed(&self.scripts_dir());
+        let mut seen = std::collections::HashSet::new();
+        let mut updates = Vec::new();
+        for registry in self.all_registries(app_version) {
+            for (record, entry) in registry.pending_updates(&config) {
+                if seen.insert(entry.id.clone()) {
+                    updates.push((record, entry));
+                }
+            }
+        }
+        updates
+    }
+
+    /// Refreshes all configured registries (`SuperMark-extensions` and
+    /// `SuperMark-export-extensions`) and collects deduplicated pending updates.
+    pub fn refresh_and_collect_all_updates(
+        &self,
+        force: bool,
+        blocking_behavior: bool,
+        app_version: &str,
+    ) -> AllRegistryUpdatesCheck {
+        let _ = self.ensure_directories();
+        let config = self.config();
+        let _ = config.reconcile_installed(&self.scripts_dir());
+
+        let registries = self.all_registries(app_version);
+        let mut errors = Vec::new();
+        let mut any_succeeded = false;
+
+        for registry in &registries {
+            let res = if force {
+                registry.refresh_checked(true, blocking_behavior)
+            } else {
+                registry.refresh(false, blocking_behavior)
+            };
+            match res {
+                Ok(_) => any_succeeded = true,
+                Err(err) => errors.push(err),
+            }
+        }
+
+        let updates = self.collect_cached_updates(app_version);
+        AllRegistryUpdatesCheck {
+            updates,
+            errors,
+            any_succeeded,
+        }
+    }
+
+    pub fn mark_all_registries_prompted(&self, app_version: &str) {
+        for registry in self.all_registries(app_version) {
+            registry.mark_prompted();
+        }
+    }
+
+    /// Downloads and installs a list of pending updates, returning
+    /// `(succeeded_count, vec![(extension_id, error_message)])`.
+    pub fn apply_updates(
+        &self,
+        updates: &[(config::Installed, IndexEntry)],
+        app_version: &str,
+    ) -> (usize, Vec<(String, String)>) {
+        let _ = self.ensure_directories();
+        let config = self.config();
+        let scripts_dir = self.scripts_dir();
+        let mut succeeded = 0usize;
+        let mut failures = Vec::new();
+        for (record, entry) in updates {
+            match downloader::download_update(&scripts_dir, record, entry, &config, app_version) {
+                Ok(_) => succeeded += 1,
+                Err(err) => failures.push((entry.id.clone(), err)),
+            }
+        }
+        (succeeded, failures)
     }
 
     pub fn update_extensions(
@@ -516,9 +710,18 @@ impl ExtensionManager {
         target_id: Option<&str>,
         app_version: &str,
     ) -> Result<ExtensionsManagerState, String> {
+        self.update_extensions_for_mode(target_id, None, app_version)
+    }
+
+    pub fn update_extensions_for_mode(
+        &self,
+        target_id: Option<&str>,
+        mode: Option<&str>,
+        app_version: &str,
+    ) -> Result<ExtensionsManagerState, String> {
         let _ = self.ensure_directories();
         let config = self.config();
-        let registry = self.registry(app_version);
+        let registry = self.registry_for_mode(mode, app_version);
         if registry.cached_index().is_none() {
             let _ = registry.refresh(true, false);
         }
@@ -539,7 +742,7 @@ impl ExtensionManager {
             )?;
         }
 
-        Ok(self.get_manager_state(false, app_version))
+        Ok(self.get_manager_state_for_mode(false, mode, app_version))
     }
 
     pub fn set_update_behavior(
@@ -547,11 +750,20 @@ impl ExtensionManager {
         behavior: UpdateBehavior,
         app_version: &str,
     ) -> Result<ExtensionsManagerState, String> {
+        self.set_update_behavior_for_mode(behavior, None, app_version)
+    }
+
+    pub fn set_update_behavior_for_mode(
+        &self,
+        behavior: UpdateBehavior,
+        mode: Option<&str>,
+        app_version: &str,
+    ) -> Result<ExtensionsManagerState, String> {
         let config = self.config();
         config.update(|cfg| {
             cfg.update_behavior = Some(behavior);
         })?;
-        Ok(self.get_manager_state(false, app_version))
+        Ok(self.get_manager_state_for_mode(false, mode, app_version))
     }
 
     /// Seeds the Light/Dark sample theme extension into `scripts/` once on initial startup.
@@ -781,14 +993,15 @@ mod tests {
               "schemaVersion": 1,
               "extensions": [
                 {
-                  "id": "markedit-preview",
-                  "name": "MarkEdit-preview",
-                  "description": "Preview extension",
-                  "category": "extension",
+                  "id": "markedit-theme-vscode",
+                  "name": "VS Code Theme",
+                  "description": "Paired Light & Dark theme",
+                  "category": "theme",
+                  "colorScheme": "both",
                   "featured": true,
                   "latest": {
                     "version": "1.2.0",
-                    "url": "https://example.com/markedit-preview.js",
+                    "url": "https://example.com/markedit-theme-vscode.js",
                     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
                   }
                 }
@@ -797,7 +1010,7 @@ mod tests {
         )
         .expect("write cached index");
 
-        fs::write(mgr.scripts_dir().join("markedit-preview.js"), "// v1").expect("write script");
+        fs::write(mgr.scripts_dir().join("markedit-theme-vscode.js"), "// v1").expect("write script");
 
         let state = mgr.get_manager_state(false, "0.1.0");
         assert_eq!(state.catalog.len(), 1);
@@ -805,7 +1018,7 @@ mod tests {
         assert_eq!(state.updates.len(), 1); // version-less markedit-* migrates to 1.2.0
 
         let disabled_state = mgr
-            .set_extension_enabled("markedit-preview", false, "0.1.0")
+            .set_extension_enabled("markedit-theme-vscode", false, "0.1.0")
             .expect("disable");
         assert_eq!(disabled_state.installed[0].enabled, Some(false));
 
@@ -815,8 +1028,346 @@ mod tests {
         assert_eq!(behavior_state.update_behavior, UpdateBehavior::Notify);
 
         let uninstalled_state = mgr
-            .uninstall_extension("markedit-preview", "0.1.0")
+            .uninstall_extension("markedit-theme-vscode", "0.1.0")
             .expect("uninstall");
         assert!(uninstalled_state.installed.is_empty());
+    }
+
+    #[test]
+    fn migrates_legacy_markedit_registry_url_and_clears_stale_cache() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = ExtensionManager::new(tmp.path());
+        fs::create_dir_all(mgr.registry_cache_dir()).expect("cache dir");
+        fs::write(
+            mgr.config().path(),
+            r#"{
+              "registry.url": "https://raw.githubusercontent.com/MarkEdit-app/extensions/main/index.json",
+              "installed": []
+            }"#,
+        )
+        .expect("write legacy config");
+        fs::write(mgr.registry_cache_dir().join("index.json"), r#"{"schemaVersion":1,"extensions":[]}"#)
+            .expect("write stale index");
+        fs::write(mgr.registry_cache_dir().join("metadata.json"), r#"{"etag":"old"}"#)
+            .expect("write stale metadata");
+
+        mgr.ensure_directories().expect("ensure dirs and migrate");
+
+        assert_eq!(mgr.config().read().registry_url(), config::DEFAULT_REGISTRY_URL);
+        assert_eq!(mgr.config().read().export_registry_url(), config::DEFAULT_EXPORT_REGISTRY_URL);
+        assert!(!mgr.registry_cache_dir().join("index.json").exists());
+        assert!(!mgr.registry_cache_dir().join("metadata.json").exists());
+    }
+
+    #[test]
+    fn exporter_mode_uses_dedicated_export_registry_cache_and_url() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = ExtensionManager::new(tmp.path());
+        fs::create_dir_all(mgr.export_registry_cache_dir()).expect("export cache dir");
+        fs::write(
+            mgr.export_registry_cache_dir().join("index.json"),
+            r#"{
+              "schemaVersion": 1,
+              "extensions": [
+                {
+                  "id": "supermark-export-hwpx",
+                  "name": "HWPX (.hwpx)",
+                  "description": "Native HWPX exporter",
+                  "category": "extension",
+                  "latest": {
+                    "version": "1.0.0",
+                    "url": "https://raw.githubusercontent.com/firegong/SuperMark-export-extensions/main/exporters/supermark-export-hwpx.js",
+                    "sha256": "7db9f36d980f042bc29a84c872d5c981878234bca3c10ce2e6adb2acd6d37515"
+                  }
+                }
+              ]
+            }"#,
+        )
+        .expect("write export cache index");
+
+        let default_state = mgr.get_manager_state_for_mode(false, None, "1.0.0");
+        assert!(default_state.catalog.is_empty(), "default theme/parser registry has separate cache");
+
+        let exporter_state = mgr.get_manager_state_for_mode(false, Some("exporter"), "1.0.0");
+        assert_eq!(exporter_state.catalog.len(), 1);
+        assert_eq!(exporter_state.catalog[0].id, "supermark-export-hwpx");
+    }
+
+    #[test]
+    fn dual_registry_refresh_collects_and_applies_theme_parser_and_exporter_updates() {
+        let parser_v2 = b"MarkEdit.registerMarkdownRenderer({ id: 'gfm', version: '2.0.0' });";
+        let exporter_v2 = b"MarkEdit.registerExporter({ id: 'obsidian', version: '2.1.0' });";
+        let parser_sha = config::sha256_hex(parser_v2);
+        let exporter_sha = config::sha256_hex(exporter_v2);
+
+        let main_index = format!(
+            r#"{{
+              "schemaVersion": 1,
+              "extensions": [{{
+                "id": "supermark-parser-gfm",
+                "name": "GFM Parser",
+                "description": "GFM",
+                "category": "extension",
+                "latest": {{
+                  "version": "2.0.0",
+                  "url": "https://invalid.example.test/supermark-parser-gfm.js",
+                  "sha256": "{parser_sha}"
+                }}
+              }}]
+            }}"#
+        );
+        let export_index = format!(
+            r#"{{
+              "schemaVersion": 1,
+              "extensions": [{{
+                "id": "supermark-export-obsidian",
+                "name": "Obsidian Exporter",
+                "description": "Obsidian",
+                "category": "extension",
+                "latest": {{
+                  "version": "2.1.0",
+                  "url": "https://invalid.example.test/supermark-export-obsidian.js",
+                  "sha256": "{exporter_sha}"
+                }}
+              }}]
+            }}"#
+        );
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = ExtensionManager::new(tmp.path());
+        mgr.ensure_directories().expect("dirs");
+        fs::create_dir_all(mgr.registry_cache_dir()).unwrap();
+        fs::create_dir_all(mgr.export_registry_cache_dir()).unwrap();
+        fs::write(mgr.registry_cache_dir().join("index.json"), &main_index).unwrap();
+        fs::write(mgr.export_registry_cache_dir().join("index.json"), &export_index).unwrap();
+
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let fresh_meta = format!(r#"{{"lastChecked":{now}}}"#);
+        fs::write(mgr.registry_cache_dir().join("metadata.json"), &fresh_meta).unwrap();
+        fs::write(mgr.export_registry_cache_dir().join("metadata.json"), &fresh_meta).unwrap();
+
+        fs::write(mgr.scripts_dir().join("supermark-parser-gfm.js"), b"// parser v1").unwrap();
+        fs::write(mgr.scripts_dir().join("supermark-export-obsidian.js"), b"// exporter v1").unwrap();
+        mgr.config()
+            .update(|cfg| {
+                cfg.registry_url = Some("https://invalid.example.test/main.json".to_string());
+                cfg.export_registry_url = Some("https://invalid.example.test/export.json".to_string());
+                cfg.installed = vec![
+                    config::Installed {
+                        id: "supermark-parser-gfm".to_string(),
+                        version: Some("1.0.0".to_string()),
+                        url: None,
+                        sha256: None,
+                        file: "supermark-parser-gfm.js".to_string(),
+                        enabled: Some(true),
+                        install_date: Some("2025-01-01T00:00:00Z".to_string()),
+                    },
+                    config::Installed {
+                        id: "supermark-export-obsidian".to_string(),
+                        version: Some("1.0.0".to_string()),
+                        url: None,
+                        sha256: None,
+                        file: "supermark-export-obsidian.js".to_string(),
+                        enabled: Some(false),
+                        install_date: Some("2025-02-01T00:00:00Z".to_string()),
+                    },
+                ];
+            })
+            .expect("seed config");
+
+        // Fresh TTL uses cached indices from both registries without failing
+        let check = mgr.refresh_and_collect_all_updates(false, false, "1.0.0");
+        assert!(check.any_succeeded);
+        assert!(check.errors.is_empty(), "unexpected errors: {:?}", check.errors);
+        assert_eq!(check.updates.len(), 2, "must include updates from both registries");
+        let update_ids: Vec<&str> = check.updates.iter().map(|(_, e)| e.id.as_str()).collect();
+        assert!(update_ids.contains(&"supermark-parser-gfm"));
+        assert!(update_ids.contains(&"supermark-export-obsidian"));
+
+        // Manual forced refresh against unreachable hosts surfaces errors cleanly
+        let forced = mgr.refresh_and_collect_all_updates(true, false, "1.0.0");
+        assert!(!forced.any_succeeded);
+        assert_eq!(forced.errors.len(), 2);
+
+        // Apply fetched bytes using PendingInstall preserves enabled + installDate across registries
+        for ((previous, entry), bytes) in check.updates.iter().zip([parser_v2.as_slice(), exporter_v2.as_slice()]) {
+            let pending = PendingInstall::from_release(entry, &entry.latest);
+            install_bytes(
+                &mgr.scripts_dir(),
+                &pending,
+                bytes,
+                &mgr.config(),
+                "1.0.0",
+                Some(previous),
+            )
+            .expect("install update bytes");
+        }
+
+        let updated_cfg = mgr.config().read();
+        let parser_rec = updated_cfg.find("supermark-parser-gfm").unwrap();
+        assert_eq!(parser_rec.version.as_deref(), Some("2.0.0"));
+        assert_eq!(parser_rec.enabled, Some(true));
+
+        let exporter_rec = updated_cfg.find("supermark-export-obsidian").unwrap();
+        assert_eq!(exporter_rec.version.as_deref(), Some("2.1.0"));
+        assert_eq!(exporter_rec.enabled, Some(false));
+        assert_eq!(exporter_rec.install_date.as_deref(), Some("2025-02-01T00:00:00Z"));
+
+        assert_eq!(fs::read(mgr.scripts_dir().join("supermark-parser-gfm.js")).unwrap(), parser_v2);
+        assert_eq!(fs::read(mgr.scripts_dir().join("supermark-export-obsidian.js")).unwrap(), exporter_v2);
+
+        // Offline/unreachable apply_updates surfaces failure details per extension
+        let (succeeded, failures) = mgr.apply_updates(&check.updates, "1.0.0");
+        assert_eq!(succeeded, 0);
+        assert_eq!(failures.len(), 2);
+    }
+
+    #[test]
+    fn url_installed_custom_scripts_run_while_legacy_markedit_non_themes_stay_blocked() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = ExtensionManager::new(tmp.path());
+        mgr.ensure_directories().expect("dirs");
+
+        fs::write(mgr.scripts_dir().join("custom-url-plugin.js"), b"// custom url").unwrap();
+        fs::write(mgr.scripts_dir().join("markedit-preview.js"), b"// blocked markedit").unwrap();
+        mgr.config()
+            .update(|cfg| {
+                cfg.installed = vec![
+                    config::Installed {
+                        id: "custom-url-plugin".to_string(),
+                        version: None,
+                        url: Some("https://example.com/custom-url-plugin.js".to_string()),
+                        sha256: None,
+                        file: "custom-url-plugin.js".to_string(),
+                        enabled: Some(true),
+                        install_date: None,
+                    },
+                    config::Installed {
+                        id: "markedit-preview".to_string(),
+                        version: None,
+                        url: Some("https://example.com/markedit-preview.js".to_string()),
+                        sha256: None,
+                        file: "markedit-preview.js".to_string(),
+                        enabled: Some(true),
+                        install_date: None,
+                    },
+                ];
+            })
+            .expect("config");
+
+        let bootstrap = mgr.extension_bootstrap();
+        assert_eq!(bootstrap.scripts.len(), 1);
+        assert_eq!(bootstrap.scripts[0].capability, "custom-url-plugin.js");
+    }
+
+    #[test]
+    fn verifies_all_real_registry_catalogs_and_extension_scripts() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../test/fixtures/extensions");
+        if !fixtures.is_dir() {
+            return;
+        }
+
+        let main_raw = fs::read_to_string(fixtures.join("main-index.json")).expect("main-index.json");
+        let export_raw =
+            fs::read_to_string(fixtures.join("export-index.json")).expect("export-index.json");
+        let main_index: RegistryIndex = serde_json::from_str(&main_raw).expect("parse main index");
+        let export_index: RegistryIndex =
+            serde_json::from_str(&export_raw).expect("parse export index");
+        assert!(main_index.is_supported());
+        assert!(export_index.is_supported());
+        assert_eq!(main_index.extensions.len(), 19);
+        assert_eq!(export_index.extensions.len(), 9);
+
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = ExtensionManager::new(tmp.path());
+        mgr.ensure_directories().expect("dirs");
+        let config = mgr.config();
+
+        // Install every single catalog entry with strict SHA-256 verification and minAppVersion gate.
+        for entry in main_index
+            .extensions
+            .iter()
+            .chain(export_index.extensions.iter())
+        {
+            let script_path = fixtures.join(format!("{}.js", entry.id));
+            let bytes = fs::read(&script_path).unwrap_or_else(|e| {
+                panic!("missing fixture {}: {e}", script_path.display())
+            });
+            let pending = PendingInstall::from_release(entry, &entry.latest);
+            if entry.id == "markedit-theme-red-graphite" {
+                // Verify minAppVersion gate blocks 1.37.0 theme under 1.0.0, and succeeds under 1.37.0
+                let gated = install_bytes(
+                    &mgr.scripts_dir(),
+                    &pending,
+                    &bytes,
+                    &config,
+                    env!("CARGO_PKG_VERSION"),
+                    None,
+                )
+                .expect_err("1.37.0 minAppVersion must be rejected on 1.0.0");
+                assert!(gated.contains("1.37.0"));
+
+                let installed = install_bytes(
+                    &mgr.scripts_dir(),
+                    &pending,
+                    &bytes,
+                    &config,
+                    "1.37.0",
+                    None,
+                )
+                .expect("install under 1.37.0 with SHA-256 verification");
+                assert_eq!(installed.id, entry.id);
+            } else {
+                let installed = install_bytes(
+                    &mgr.scripts_dir(),
+                    &pending,
+                    &bytes,
+                    &config,
+                    env!("CARGO_PKG_VERSION"),
+                    None,
+                )
+                .unwrap_or_else(|e| panic!("failed SHA-256 / install for {}: {e}", entry.id));
+                assert_eq!(installed.id, entry.id);
+            }
+        }
+
+        let bootstrap = mgr.extension_bootstrap();
+        // Policy: 8+5=13 themes + 6 parsers (5 supermark-parser-* + 1 supermark-plain-parser) + 9 exporters = 28 scripts!
+        assert_eq!(bootstrap.scripts.len(), 28);
+        let capabilities: std::collections::HashSet<&str> = bootstrap
+            .scripts
+            .iter()
+            .map(|s| s.capability.as_str())
+            .collect();
+        for entry in main_index
+            .extensions
+            .iter()
+            .chain(export_index.extensions.iter())
+        {
+            let cap = format!("{}.js", entry.id);
+            assert!(
+                capabilities.contains(cap.as_str()),
+                "extension {cap} was blocked from bootstrap"
+            );
+        }
+
+        // Theme scripts that had the circular-reference pattern must be patched safely
+        for theme in bootstrap
+            .scripts
+            .iter()
+            .filter(|s| s.capability.starts_with("markedit-theme-"))
+        {
+            assert!(
+                !theme.source.contains("):\"extension\"in ")
+                    || theme.source.contains("circularReferencePatched")
+                    || theme.source.contains(".extension!=="),
+                "unpatched circular reference in {}",
+                theme.capability
+            );
+        }
     }
 }

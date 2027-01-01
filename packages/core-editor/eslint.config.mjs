@@ -11,6 +11,7 @@ export default [
     ignores: [
       '.yarn',
       'dist/*',
+      'dist-ipad/*',
       'src/@vendor/*',
     ],
   },

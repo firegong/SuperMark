@@ -138,7 +138,7 @@ fn handle_core_module(
             // returned to the frontend instead of an empty document.
             if let Some(path) = doc_mgr.take_one_pending_open() {
                 let _ = doc_mgr.with_session(window_label, |s| {
-                    let _ = s.load_from_path(&path);
+                    let _ = s.load_initial_path(&path);
                     Ok::<(), String>(())
                 });
             }

@@ -10,7 +10,8 @@
  * Apple hosts inject an equivalent UI natively, so this is a no-op there.
  */
 
-import { openToolsMenu } from './documentTabs';
+import { isImageFilePath, isPdfFilePath } from '../common/documentKind';
+import { openImageInTab, openPdfInTab, openToolsMenu } from './documentTabs';
 import { hasActiveDocumentFrontmatter } from './frontmatterCard';
 import { openGitCloneModal } from './gitCloneModal';
 import { isEditorLivePreview } from './liveEditorPreview';
@@ -414,6 +415,7 @@ body.supermark-desktop-shell > #markedit-app-layout {
 #markedit-sidebar .markedit-git-section-title,
 #markedit-sidebar .markedit-git-collapse-btn,
 #markedit-sidebar .markedit-links-section-title { font-family: var(--sidebar-font-family) !important; font-size: var(--sidebar-size-meta) !important; font-weight: 600 !important; letter-spacing: 0.03em !important; }
+#markedit-sidebar .markedit-filetree-git-badge,
 #markedit-sidebar .markedit-sidebar-empty-hint,
 #markedit-sidebar .markedit-sidebar-divider,
 #markedit-sidebar .markedit-outline-badge,
@@ -723,7 +725,13 @@ function mountTopToolbar(): void {
       try {
         const path = await inv('pick_file');
         if (typeof path === 'string' && path.length > 0) {
-          await inv('open_document', { path });
+          if (isPdfFilePath(path)) {
+            await openPdfInTab({ filePath: path });
+          } else if (isImageFilePath(path)) {
+            await openImageInTab({ filePath: path });
+          } else {
+            await inv('open_document', { path });
+          }
         }
       } catch (error) {
         console.error('[SuperMark] Failed to open file:', error);

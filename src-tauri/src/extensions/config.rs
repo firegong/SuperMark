@@ -24,8 +24,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_REGISTRY_URL: &str =
     "https://raw.githubusercontent.com/firegong/SuperMark-extensions/main/index.json";
+pub const DEFAULT_EXPORT_REGISTRY_URL: &str =
+    "https://raw.githubusercontent.com/firegong/SuperMark-export-extensions/main/index.json";
 pub const SCHEMA_URL: &str =
     "https://raw.githubusercontent.com/MarkEdit-app/schemas/main/extensions.json";
+
+/// True when `url` still points to upstream MarkEdit's extensions registry instead of SuperMark's.
+pub fn is_legacy_markedit_registry_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("markedit-app/extensions")
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
@@ -67,6 +75,8 @@ pub struct Config {
     pub schema_url: Option<String>,
     #[serde(rename = "registry.url", skip_serializing_if = "Option::is_none")]
     pub registry_url: Option<String>,
+    #[serde(rename = "export.registry.url", default, skip_serializing_if = "Option::is_none")]
+    pub export_registry_url: Option<String>,
     #[serde(rename = "registry.updateBehavior", skip_serializing_if = "Option::is_none")]
     pub update_behavior: Option<UpdateBehavior>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -88,6 +98,7 @@ impl Default for Config {
         Self {
             schema_url: Some(SCHEMA_URL.to_string()),
             registry_url: Some(DEFAULT_REGISTRY_URL.to_string()),
+            export_registry_url: None,
             update_behavior: Some(UpdateBehavior::Quiet),
             installed: Vec::new(),
             disabled_builtins: Vec::new(),
@@ -99,6 +110,10 @@ impl Default for Config {
 impl Config {
     pub fn registry_url(&self) -> &str {
         self.registry_url.as_deref().unwrap_or(DEFAULT_REGISTRY_URL)
+    }
+
+    pub fn export_registry_url(&self) -> &str {
+        self.export_registry_url.as_deref().unwrap_or(DEFAULT_EXPORT_REGISTRY_URL)
     }
 
     pub fn update_behavior(&self) -> UpdateBehavior {

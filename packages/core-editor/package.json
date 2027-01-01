@@ -10,7 +10,8 @@
     "codegen:rust": "node ./src/@codegen/rust-codegen.mjs",
     "test": "jest",
     "test:features": "node -e \"const fs=require('fs'),cp=require('child_process'); if(fs.existsSync('../../test/run-tests.mjs')){cp.execFileSync(process.execPath,['../../test/run-tests.mjs'],{stdio:'inherit'});} cp.execFileSync('npx',['jest','--maxWorkers=2','test/bookmarks.test.ts','test/themePairsAndTreeMenu.test.ts','test/phase9Features.test.ts','test/phase10Features.test.ts','test/documentTabs.test.ts','test/chromeUI.test.ts'],{stdio:'inherit'});\"",
-    "build": "yarn lint && yarn typecheck && vite build"
+    "build": "yarn lint && yarn typecheck && vite build",
+    "build:ipad": "yarn lint && yarn typecheck && SUPERMARK_TARGET=ipad vite build --outDir dist-ipad"
   },
   "keywords": [],
   "author": "",

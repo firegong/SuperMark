@@ -14,9 +14,11 @@ import type { EditorView } from '@codemirror/view';
 import type { Extension } from '@codemirror/state';
 import type { TagStyle } from '@codemirror/language';
 import type { MarkdownRendererEngine } from '../modules/markdown-renderer/types';
+import type { ExporterExtension } from '../modules/exporters';
 import type { MarkEdit } from 'markedit-api';
 
 declare global {
+  const __ENABLE_MANUSCRIPT_COMPILE__: boolean;
   type CodeGen_Int = number & { _brand: never };
   type CodeGen_UInt64 = number & { _brand: never };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -77,7 +79,7 @@ declare global {
     showAlert(options?: { title?: string; message?: string; buttons?: string[] }): Promise<number>;
     showTextBox(options?: { title?: string; defaultValue?: string; placeholder?: string }): Promise<string | undefined>;
     showContextMenu(options: { items: WebMenuItem[]; location?: WebPoint }): void;
-    openExtensionsManager(initialTab?: 'discover' | 'installed' | 'updates'): void;
+    openExtensionsManager(initialTab?: 'discover' | 'installed' | 'updates', mode?: 'theme' | 'parser' | 'exporter'): void;
     openSettings(initialTab?: 'editor' | 'preview' | 'assistant' | 'general' | 'window'): void;
     openAbout(options?: { version?: string; author?: string }): void;
     openLicenses(options?: { version?: string; licensesText?: string }): void;
@@ -86,6 +88,8 @@ declare global {
     openGraphModal(initialMode?: 'workspace' | 'local'): void;
     openDiagnosticsModal(): void;
     openGitCloneModal(): void;
+    openCompileModal?(options?: { folderPath?: string | null }): void;
+    quickCompile?(): void;
     openReferencePane(filePath?: string): Promise<void>;
     toggleReferencePane(): void;
     toggleSidebar(forceState?: boolean): void;
@@ -157,7 +161,9 @@ declare global {
     exportPng(): void;
     exportJpg(): void;
     exportHtml(): void;
-    exportWithPandoc(format: 'docx' | 'epub' | 'hwpx' | 'html'): void;
+    exportWithPandoc(format: 'docx' | 'epub' | 'hwpx' | 'pages' | 'html'): void;
+    registerExporter(exporter: ExporterExtension): void;
+    runExporterExtension(id: string): Promise<boolean>;
     openDocumentProperties(): void;
     getPrintableDocumentHtml(options?: { pageSize?: string; orientation?: string; language?: string }): Promise<{ html: string; title: string; suggestedFileName: string }>;
     closeAll(): void;

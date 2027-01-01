@@ -106,6 +106,98 @@ pub fn install_bytes(
     Ok(record)
 }
 
+/// Extracts and validates the extension identifier from an `https://` URL, stripping any
+/// `?query` or `#fragment` before reading the `.js` filename segment.
+pub fn derive_identifier_from_url(url: &str) -> Result<String, String> {
+    let url = url.trim();
+    let Some(after_scheme) = url.strip_prefix("https://") else {
+        return Err("Only https:// URLs are allowed for extension installs".to_string());
+    };
+
+    let without_fragment = after_scheme.split('#').next().unwrap_or(after_scheme);
+    let without_query = without_fragment.split('?').next().unwrap_or(without_fragment);
+    let clean_path = without_query.trim_end_matches(['/', '\\']);
+
+    if !clean_path.contains(['/', '\\']) {
+        return Err("Could not determine a filename from the URL".to_string());
+    }
+
+    let file_name = clean_path
+        .rsplit(['/', '\\'])
+        .map(|segment| segment.trim())
+        .find(|segment| !segment.is_empty())
+        .ok_or_else(|| "Could not determine a filename from the URL".to_string())?;
+
+    let lower_name = file_name.to_ascii_lowercase();
+    if !lower_name.ends_with(".js") {
+        return Err(format!(
+            "Extension URL must point to a .js script file (got '{file_name}')"
+        ));
+    }
+
+    let stem = &file_name[..file_name.len() - 3];
+    let stem = if stem.to_ascii_lowercase().ends_with(".min") {
+        &stem[..stem.len() - 4]
+    } else {
+        stem
+    };
+
+    let identifier = kebab_case_identifier(stem);
+    if !is_safe_identifier(&identifier) {
+        return Err(format!(
+            "Could not derive a valid extension identifier from '{file_name}'"
+        ));
+    }
+    Ok(identifier)
+}
+
+pub fn validate_downloaded_script_bytes(url: &str, bytes: &[u8]) -> Result<(), String> {
+    if bytes.is_empty() {
+        return Err(format!("No content downloaded from {url}"));
+    }
+
+    let prefix = String::from_utf8_lossy(&bytes[..bytes.len().min(256)])
+        .trim_start()
+        .to_ascii_lowercase();
+    if prefix.starts_with("<!doctype html") || prefix.starts_with("<html") {
+        return Err(format!(
+            "Downloaded content from {url} appears to be an HTML page rather than a JavaScript extension"
+        ));
+    }
+    Ok(())
+}
+
+/// Installs raw downloaded bytes from an explicit `https://` URL using its derived identifier.
+pub fn install_url_bytes(
+    url: &str,
+    bytes: &[u8],
+    config: &ExtensionConfig,
+    scripts_dir: &Path,
+    app_version: &str,
+) -> Result<Installed, String> {
+    let trimmed = url.trim();
+    let identifier = derive_identifier_from_url(trimmed)?;
+    validate_downloaded_script_bytes(trimmed, bytes)?;
+
+    let existing = config.read().find(&identifier).cloned();
+    let pending = PendingInstall {
+        id: identifier,
+        version: None,
+        url: Some(trimmed.to_string()),
+        sha256: None,
+        min_app_version: None,
+    };
+
+    install_bytes(
+        scripts_dir,
+        &pending,
+        bytes,
+        config,
+        app_version,
+        existing.as_ref(),
+    )
+}
+
 /// Installs an extension from an arbitrary URL (upstream `install(url)`),
 /// assigning a kebab-case identifier derived from the URL filename and
 /// pinning the sha256 of the downloaded bytes.
@@ -116,33 +208,13 @@ pub fn install_url(
     app_version: &str,
 ) -> Result<Installed, String> {
     let url = url.trim();
-    if !url.starts_with("https://") {
-        return Err("Only https:// URLs are allowed for extension installs".to_string());
-    }
-
-    let file_name = url
-        .rsplit(['/', '\\', '?'])
-        .map(|segment| segment.trim())
-        .find(|segment| !segment.is_empty())
-        .ok_or_else(|| "Could not determine a filename from the URL".to_string())?;
-    let identifier = kebab_case_identifier(file_name.trim_end_matches(".js").trim_end_matches(".min"));
-    let pending = PendingInstall {
-        id: identifier,
-        version: None,
-        url: Some(url.to_string()),
-        sha256: None,
-        min_app_version: None,
-    };
+    let _identifier = derive_identifier_from_url(url)?;
 
     let response = ureq::get(url).call().map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     std::io::Read::read_to_end(&mut response.into_reader(), &mut bytes).map_err(|e| e.to_string())?;
 
-    if bytes.is_empty() {
-        return Err(format!("No content downloaded from {url}"));
-    }
-
-    install_bytes(scripts_dir, &pending, &bytes, config, app_version, None)
+    install_url_bytes(url, &bytes, config, scripts_dir, app_version)
 }
 
 /// Downloads the latest release bytes for an entry and installs them,
@@ -434,5 +506,68 @@ mod tests {
     #[test]
     fn update_behavior_defaults_to_quiet() {
         assert_eq!(UpdateBehavior::default(), UpdateBehavior::Quiet);
+    }
+
+    #[test]
+    fn derive_identifier_handles_queries_fragments_and_rejects_invalid_urls() {
+        assert_eq!(
+            derive_identifier_from_url("https://example.com/path/supermark-parser-demo.js").unwrap(),
+            "supermark-parser-demo"
+        );
+        assert_eq!(
+            derive_identifier_from_url("https://github.com/user/repo/raw/main/supermark-theme-nord.min.js?raw=true#top").unwrap(),
+            "supermark-theme-nord"
+        );
+        assert_eq!(
+            derive_identifier_from_url("  https://cdn.example.com/My_Custom.JS?v=2  ").unwrap(),
+            "my-custom"
+        );
+
+        assert!(derive_identifier_from_url("http://example.com/ext.js").is_err());
+        assert!(derive_identifier_from_url("https://example.com").is_err());
+        assert!(derive_identifier_from_url("https://example.com/").is_err());
+        assert!(derive_identifier_from_url("https://example.com/readme.md").is_err());
+        assert!(derive_identifier_from_url("https://example.com/page.html?download=1").is_err());
+    }
+
+    #[test]
+    fn install_url_bytes_validates_payload_and_preserves_record_metadata() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let scripts_dir = tmp.path().join("scripts");
+        let config = test_config(tmp.path());
+        config.reconcile_installed(&scripts_dir).expect("reconcile");
+
+        let url = "https://example.com/extensions/supermark-custom-helper.js?raw=true";
+        assert!(install_url_bytes(url, b"", &config, &scripts_dir, "1.0.0").is_err());
+        assert!(install_url_bytes(url, b"<!DOCTYPE html><html>404</html>", &config, &scripts_dir, "1.0.0").is_err());
+
+        let v1 = b"MarkEdit.onAppReady(() => console.log('v1'));";
+        let first = install_url_bytes(url, v1, &config, &scripts_dir, "1.0.0").expect("install v1");
+        assert_eq!(first.id, "supermark-custom-helper");
+        assert_eq!(first.file, "supermark-custom-helper.js");
+        assert_eq!(first.url.as_deref(), Some(url));
+        assert_eq!(first.sha256.as_deref(), Some(sha256_hex(v1).as_str()));
+
+        config
+            .update(|c| {
+                if let Some(rec) = c
+                    .installed
+                    .iter_mut()
+                    .find(|rec| rec.id == "supermark-custom-helper")
+                {
+                    rec.enabled = Some(false);
+                    rec.install_date = Some("2025-01-01T00:00:00Z".to_string());
+                }
+            })
+            .expect("disable record");
+
+        let v2 = b"MarkEdit.onAppReady(() => console.log('v2'));";
+        let updated = install_url_bytes(url, v2, &config, &scripts_dir, "1.0.0").expect("reinstall v2");
+        assert_eq!(updated.enabled, Some(false));
+        assert_eq!(updated.install_date.as_deref(), Some("2025-01-01T00:00:00Z"));
+        assert_eq!(
+            fs::read(scripts_dir.join("supermark-custom-helper.js")).unwrap(),
+            v2
+        );
     }
 }

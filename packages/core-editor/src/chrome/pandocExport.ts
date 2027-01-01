@@ -3,7 +3,7 @@ import { getEditorText } from '../core';
 import { hydrateDiagrams, renderDiagramWithPlugin } from '../modules/markdown-renderer/plugins/registry';
 import { diagramMediaToPngBase64 } from './previewClipboard';
 
-export type PandocExportFormat = 'docx' | 'epub' | 'hwpx' | 'html';
+export type PandocExportFormat = 'docx' | 'epub' | 'hwpx' | 'pages' | 'html';
 
 export interface PandocAssetPayload {
   relativePath: string;
@@ -146,14 +146,27 @@ async function renderDiagramToPngBase64(lang: string, code: string): Promise<str
   host.style.width = '900px';
   host.innerHTML = html;
   document.body.appendChild(host);
+  let timeoutCleanup: (() => void) | undefined;
+  const timeout = new Promise<null>(resolve => {
+    const timer = setTimeout(() => resolve(null), 4000);
+    timeoutCleanup = () => clearTimeout(timer);
+  });
   try {
-    await hydrateDiagrams(host);
-    const media = host.querySelector('img.markedit-diagram-image, svg');
-    if (media === null) {
-      return null;
-    }
-    return await diagramMediaToPngBase64(media, document);
+    const work = (async (): Promise<string | null> => {
+      await hydrateDiagrams(host);
+      const media = host.querySelector('img.markedit-diagram-image, svg');
+      if (media === null) {
+        return null;
+      }
+      return diagramMediaToPngBase64(media, document);
+    })();
+    const result = await Promise.race([work, timeout]);
+    return result;
+  } catch (error) {
+    console.warn(`[MarkEdit] Diagram rasterization skipped for ${lang}:`, error);
+    return null;
   } finally {
+    timeoutCleanup?.();
     host.remove();
   }
 }
@@ -176,6 +189,8 @@ function formatDisplayName(format: PandocExportFormat): { filter: string; ext: s
       return { filter: 'EPUB Book', ext: 'epub', title: 'EPUB' };
     case 'hwpx':
       return { filter: 'Hangul HWPX Document', ext: 'hwpx', title: 'HWPX' };
+    case 'pages':
+      return { filter: 'Apple Pages Document', ext: 'pages', title: 'Apple Pages' };
     case 'html':
       return { filter: 'HTML Document', ext: 'html', title: 'Standalone HTML (Pandoc)' };
   }
@@ -189,7 +204,7 @@ export async function exportDocumentWithPandoc(format: PandocExportFormat): Prom
   }
 
   try {
-    if (format !== 'hwpx') {
+    if (format !== 'hwpx' && format !== 'pages') {
       const status = (await inv('pandoc_status')) as PandocStatusResponse;
       if (!status.available) {
         const fallbackMsg = 'Install Pandoc (https://pandoc.org) or configure its path in Settings → General → External Applications.';
@@ -225,13 +240,23 @@ export async function exportDocumentWithPandoc(format: PandocExportFormat): Prom
       assets,
     });
 
+    const successTitle = format === 'hwpx'
+      ? 'HWPX Export Complete'
+      : format === 'pages'
+        ? 'Apple Pages Export Complete'
+        : 'Pandoc Export Complete';
     showAlert(
-      format === 'hwpx' ? 'HWPX Export Complete' : 'Pandoc Export Complete',
+      successTitle,
       `Exported ${title} to:\n${outputPath}`,
     );
   } catch (error) {
+    const errorTitle = format === 'hwpx'
+      ? 'HWPX Export Failed'
+      : format === 'pages'
+        ? 'Apple Pages Export Failed'
+        : 'Pandoc Export Failed';
     showAlert(
-      format === 'hwpx' ? 'HWPX Export Failed' : 'Pandoc Export Failed',
+      errorTitle,
       error instanceof Error ? error.message : String(error),
     );
   }

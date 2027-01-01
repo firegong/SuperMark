@@ -190,6 +190,58 @@ export function isPdfFilePath(filePath: string | null | undefined): boolean {
   return extensionOf(base) === 'pdf';
 }
 
+export const IMAGE_FILE_EXTENSIONS = new Set<string>([
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'svg',
+  'bmp',
+  'ico',
+  'avif',
+  'tif',
+  'tiff',
+]);
+
+const IMAGE_MIME_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+  avif: 'image/avif',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+};
+
+/**
+ * True when `filePath` points to a viewable raster or SVG image file.
+ * Note: `isSupportedDocumentPath` intentionally remains `false` for images because they are
+ * opened in the read-only Image Viewer tab rather than loaded as UTF-8 text.
+ */
+export function isImageFilePath(filePath: string | null | undefined): boolean {
+  if (filePath === null || filePath === undefined || filePath.trim() === '') {
+    return false;
+  }
+  const base = basenameOf(filePath);
+  return IMAGE_FILE_EXTENSIONS.has(extensionOf(base));
+}
+
+/**
+ * Returns the MIME type for a supported image path, defaulting to `application/octet-stream`.
+ */
+export function imageMimeTypeForPath(filePath: string | null | undefined): string {
+  if (filePath === null || filePath === undefined || filePath.trim() === '') {
+    return 'application/octet-stream';
+  }
+  const ext = extensionOf(basenameOf(filePath));
+  return IMAGE_MIME_TYPES[ext] ?? 'application/octet-stream';
+}
+
 /**
  * True when `filePath` is an editable Markdown, plain-text, or source-code file that SuperMark
  * can open in the editor (and should be selectable in the sidebar file tree).

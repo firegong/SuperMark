@@ -1,6 +1,6 @@
 # SuperMark
 
-**SuperMark**는 macOS용 오픈소스 경량 마크다운 에디터 **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** 를 모티브로, **Tauri v2 (Rust + Microsoft Edge WebView2 / WKWebView)** 를 사용해 macOS와 Windows에서 동작하도록 새로 개발한 크로스플랫폼 마크다운 에디터입니다.
+**SuperMark**는 오픈소스 경량 마크다운 에디터 **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** 를 모티브로, **Tauri v2 (Rust + Microsoft Edge WebView2)** 를 사용해 **Windows 11**에서 동작하도록 개발한 마크다운 에디터입니다.
 
 경량 네이티브 셸 위에 **CoreEditor (CodeMirror 6)**, **SuperMark Format**, Git 소스 제어, 지식 그래프, BibTeX/CSL 인용, 읽기 북마크, Pandoc·PDF/이미지 출판, 내장 PDF 뷰어, 다이어그램 및 코드 청크 실행까지 하나의 데스크톱 앱에서 제공합니다.
 
@@ -10,9 +10,9 @@
 
 ## v1.0.0 주요 기능 요약
 
-- **SuperBook 스타일 상단 툴바 & 자동 숨김/고정 사이드바**: 44px 상단 툴바 좌측 빠른 실행(`사이드바 토글` — **450ms 길게 누르면 고정/해제 전환**, `파일 열기`, `폴더 열기`, `Quick Open`, `환경설정`), 중앙 `Edit / Preview / Split` 세그먼트 전환기, 우측 보조 도구(`줄 번호`, `문서 속성`, `북마크`, `Hybrid`, `Tools`)를 제공합니다. 6개 가로 세그먼트 탭(`Files`, `Outline`, `Search`, `Git`, `Links`, `Bookmarks`) 사이드바는 고정하지 않으면 에디터 입력/외부 클릭 시 자동으로 접힙니다.
-- **내장 PDF 뷰어 & 다중 포맷 내보내기**: `.pdf` 파일은 에디터 탭 안에서 텍스트 선택 및 디스크 변경 시 자동 새로고침되는 내장 PDF 뷰어로 바로 열리며, 멀티 페이지 **PDF / PNG / JPG / HTML** 내보내기와 **Pandoc** 원클릭 내보내기(**Word `.docx`**, **EPUB `.epub`**, **HWPX `.hwpx`**, **Standalone HTML** + `--citeproc`)를 지원합니다.
-- **완전한 Git 관리, Git Graph, 원격 클론 & Diff Gutter**: **File → Open from Git Server...** 로 GitHub/GitLab/Bitbucket/Codeberg 등에서 저장소를 바로 복제하고, 에디터 좌측 **Git Diff Gutter**, 사이드바의 스테이징/언스테이징, 인라인 Diff, 커밋/Amend/마지막 커밋 되돌리기, 브랜치 생성·전환·병합·삭제, Stash, Fetch/Pull/Push/Sync, 3-Way 충돌 해결, 원격/토큰 설정, VS Code 스타일 **Git Graph**까지 통합 지원합니다.
+- **SuperBook 스타일 상단 툴바 & 자동 숨김/고정 사이드바**: 44px 상단 툴바 좌측 빠른 실행(`사이드바 토글` — **450ms 길게 누르면 고정/해제 전환**, `파일 열기`, `폴더 열기`, `Git에서 열기`, `Quick Open`, `환경설정`), 중앙 `Edit / Preview / Split` 세그먼트 전환기, 우측 보조 도구(`줄 번호`, `문서 속성`, `북마크`, `Hybrid`, `Tools`)를 제공합니다. 6개 가로 세그먼트 탭(`Files`, `Outline`, `Search`, `Git`, `Links`, `Bookmarks`) 사이드바는 고정하지 않으면 에디터 입력/외부 클릭 시 자동으로 접힙니다.
+- **내장 PDF·이미지 뷰어 & 확장형 다중 포맷 내보내기**: `.pdf` 문서(텍스트 선택·자동 새로고침)뿐 아니라 그림 파일(`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.ico`, `.avif`, `.tiff`)도 에디터 탭의 전용 뷰어(`Fit`/`100%`/확대·축소/`Reload`/`Open Externally`)로 바로 열 수 있습니다. 기본 내장 **PDF / PNG / JPG / HTML** 내보내기(6슬롯 머리글·바닥글 텍스트·PNG/JPG 포함)에 더해, **Extensions → Manage Exporters...**(`firegong/SuperMark-export-extensions`)에서 **HWPX (`.hwpx`)**, **Word (`.docx`)**, **EPUB (`.epub`)**, **Standalone HTML (Pandoc)**, **Obsidian Markdown**, **Interactive Slides**, **Styled Web Article**, **AsciiDoc** 확장을 필요 시 설치해 사용할 수 있습니다.
+- **완전한 Git 관리, 자동 Pull, 탐색기 Git 배지, Git Graph & Diff Gutter**: 툴바 아이콘이나 **File → Open from Git Server...** 로 저장소를 바로 복제하고, Git 폴더 열기 시 깨끗한 브랜치는 원격 변경 사항을 **자동 Pull(`git_auto_pull_on_open`)** 하며 탐색기에 **`A`/`M`/`D`/`!`** 수정 표시를 띄워 줍니다. 에디터 좌측 **Git Diff Gutter**, 스테이징/커밋/Amend/되돌리기/브랜치/Stash/Sync/충돌 해결/토큰 관리 및 VS Code 스타일 **Git Graph**까지 통합 지원합니다.
 - **작업 폴더 북마크 & JSON 태그 설정 (`.supermark/bookmark.json`)**: 문서당 1개 추적되는 **다음 읽을 곳(`reading`)** 과 다중 위치 태그(`revisit`, `important`, `todo`, 사용자 정의 태그)를 저장하고, 본문 편집 후에도 앵커 텍스트 매칭으로 줄 위치를 자동 보정합니다. 프리뷰 텍스트 선택 서식(`Highlight`, `Bold`, `Italic`)·북마크 추가와 `<폴더>/.supermark/bookmark.json` 태그 커스터마이징을 지원합니다.
 - **목차 구조 편집, PKM & 학술 출판**: **Outline** 패널에서 헤딩·섹션 순서 이동 및 레벨 승격/강등, **Backlinks**, **중첩 태그(`#parent/child`)**, 인터랙티브 **지식 그래프**, 좌우 **Reference Note 패널**, **링크·첨부 리소스 진단기**, `.bib`/CSL-JSON `@citekey` 자동완성, 요소별 세밀 제어가 가능한 **Hybrid View**, 옵트인 코드 실행 청크(`.cache/<label>`), **About SuperMark** / **Help → Licenses...** 를 완비했습니다.
 
@@ -20,13 +20,13 @@
 
 ## 핵심 아키텍처 특징
 
-- **경량 네이티브 셸 (Tauri v2 / Rust)**: Electron 대신 macOS `WKWebView` / Windows `WebView2`와 Rust 호스트를 결합하고, 비동기 네이티브 파일/알림 다이얼로그(`AsyncFileDialog` / `AsyncMessageDialog`), 검색, Git, 지식 그래프, 인용, Pandoc, PDF, 다이어그램 CLI 실행을 처리합니다.
+- **경량 네이티브 셸 (Tauri v2 / Rust)**: Electron 대신 Windows 11 `WebView2`와 Rust 호스트를 결합하고, 비동기 네이티브 파일/알림 다이얼로그(`AsyncFileDialog` / `AsyncMessageDialog`), 검색, Git, 지식 그래프, 인용, Pandoc, PDF, 다이어그램 CLI 실행을 처리합니다.
 - **검증된 에디터 코어 (`CoreEditor`)**: CodeMirror 6 + Lezer 마크다운 엔진, 요소별 토글 가능한 `Hybrid View`, Git Diff Gutter, `MarkEdit` 확장 API 런타임을 단일 HTML 번들(`dist/index.html`) 및 온디맨드 정적 리소스(`dist/vendor/`, `dist/fonts/`, `dist/assets/`)로 구동합니다.
 - **완전한 문서 수명주기 (`DocumentManager`)**:
   - 다중 인코딩(`UTF-8`, `UTF-8 BOM`, `UTF-16LE`, `UTF-16BE`, `EUC-KR/CP949`)과 줄바꿈(`CRLF`/`LF`/`CR`) 자동 감지·보존
   - `.textbundle` / `.textpack` 아카이브(**File → Open TextBundle...**) 및 `.pdf` 내장 뷰어 탭
   - 외부 파일·작업 폴더·`settings.json` 실시간 변경 감시(`notify`), Hot Exit 백업 복구, 로컬 버전 히스토리(`Versions/`), 충돌 시 **3-Way Merge** 대화상자
-- **OS 통합, 확장 프로그램 & 자동 업데이트**: Finder/Windows 탐색기 컨텍스트 메뉴 연동, 기본 **SuperMark** Light/Dark 테마 쌍 + 사용자/GitHub 테마 확장(`scripts/*.js`, `styles/*.css`, 라이트·다크 겸용 샘플 생성기), OS 보안 `MarkEdit.secretStorage`(Keychain / DPAPI), 서명된 인앱 자동 업데이트(`latest.json`)를 지원합니다.
+- **OS 통합, 확장 프로그램 & 자동 업데이트**: Windows 11 탐색기 컨텍스트 메뉴 연동, 기본 **SuperMark** Light/Dark 테마 쌍 + 사용자/GitHub 테마 확장(`scripts/*.js`, `styles/*.css`, 라이트·다크 겸용 샘플 생성기), OS 보안 `MarkEdit.secretStorage`(Windows DPAPI), 서명된 인앱 자동 업데이트(`latest.json`)를 지원합니다.
 
 ---
 
@@ -42,11 +42,11 @@
   - 상단 세그먼트 바에서 **Files**, **Outline**, **Search**, **Git**, **Links**, **Bookmarks** 패널을 전환합니다.
   - 고정(Pin)하지 않은 상태에서는 외부 클릭이나 에디터 타이핑 시 사이드바가 자동으로 접혀 편집 공간을 넓혀 줍니다.
 - **탐색기 & 폴더 관리**:
-  - 마크다운(`.md`), 일반 텍스트(`.txt`), 소스 코드(`.rs`, `.py`, `.ts`, `.js`, `.c`, `.cpp`, `.json`, `.yaml` 등), `.textbundle`/`.textpack`, `.pdf` 파일을 **File → Open...**(`Cmd/Ctrl+O`), **File → Open TextBundle...** 또는 Drag & Drop으로 열 수 있습니다.
-  - **File → Open Folder...** 로 폴더를 열면 `.supermark`·`.github` 등 점(`.`)으로 시작하는 숨김 폴더까지 표시되며 외부 파일 변경이 실시간 반영됩니다. 열린 폴더는 **File → Fold Close** 메뉴로 언제든 닫을 수 있습니다.
+  - 마크다운(`.md`), 일반 텍스트(`.txt`), 소스 코드(`.rs`, `.py`, `.ts`, `.js`, `.c`, `.cpp`, `.json`, `.yaml` 등), `.textbundle`/`.textpack`, `.pdf` 문서 및 그림 파일(`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.ico`, `.avif`, `.tiff`)을 **File → Open...**(`Ctrl+O`), **File → Open TextBundle...**, 탐색기 클릭 또는 Drag & Drop으로 열 수 있습니다.
+  - **File → Open Folder...** 로 폴더를 열면 `.supermark`·`.github` 등 점(`.`)으로 시작하는 숨김 폴더까지 표시되고 Git 자동 Pull 및 **`A`/`M`/`D`/`!`** 수정 배지·폴더 점이 표시되며 외부 파일 변경이 실시간 반영됩니다. 열린 폴더는 **File → Fold Close** 메뉴로 언제든 닫을 수 있습니다.
   - 탐색기 우클릭 메뉴에서 **New File**, **New Folder**, **Rename**, **Delete**, **Open as Reference Note**, **Reveal in File Manager** 를 실행합니다.
 - **둥근 문서 탭 & 세션 복원**:
-  - `Cmd/Ctrl+T`(새 탭), `Ctrl+Alt+W`(닫기), `Cmd/Ctrl+Shift+T`(닫은 탭 다시 열기), `Ctrl+Tab` / `Ctrl+PageDown` / `Ctrl+PageUp`(탭 전환), 탭 우클릭(고정/다른 탭 닫기)을 지원합니다. **Settings → General → Startup Behavior → Last Session** 설정 시 마지막 열린 탭과 작업 폴더를 복원합니다.
+  - `Ctrl+T`(새 탭), `Ctrl+Alt+W`(닫기), `Ctrl+Shift+T`(닫은 탭 다시 열기), `Ctrl+Tab` / `Ctrl+PageDown` / `Ctrl+PageUp`(탭 전환), 탭 우클릭(고정/다른 탭 닫기)을 지원합니다. **Settings → General → Startup Behavior → Last Session** 설정 시 마지막 열린 탭과 작업 폴더를 복원합니다.
 - **하단 상태 표시줄**: 문서 언어, 클릭 가능한 **`Ln X, Col Y`**(줄 이동), **`LF`/`CRLF`/`CR`**(줄바꿈 전환), 인코딩, 예상 읽기 시간(`~N min read`), 단어 수·목표 진행률을 표시합니다.
 
 ---
@@ -56,7 +56,7 @@
 - **4가지 편집/보기 조합**:
   - **Edit**: 순수 CodeMirror 6 소스 에디터(전체 너비 현재 줄 강조 및 오버레이 스크롤바 지원).
   - **Hybrid View**(**Settings → Editor → Hybrid View** 또는 상단 툴바 **Hybrid** 버튼): 비활성 줄의 마크다운 기호를 숨기고 인터랙티브 표(`+ Row`, `+ Col`, `Align`, `Edit`), 그림, 다이어그램, `![[note]]` 임베드, 수식, 콜아웃, 체크박스를 인라인 렌더링합니다. `livePreviewElements` 옵션으로 요소별 인라인 렌더링 여부를 개별 설정할 수 있으며, **Split View**에서는 중복 표시를 막기 위해 인라인 위젯이 일시 중지됩니다.
-  - **Preview** (`Cmd/Ctrl+Shift+V`) & **Split View** (`Cmd/Ctrl+Shift+P`): 양방향 스크롤 동기화(**View → Sync Preview Scroll**) 및 Find 하이라이트 동기화를 지원합니다.
+  - **Preview** (`Ctrl+Shift+V`) & **Split View** (`Ctrl+Shift+P`): 양방향 스크롤 동기화(**View → Sync Preview Scroll**) 및 Find 하이라이트 동기화를 지원합니다.
 - **목차 구조 편집 (Outline Editor)**:
   - **Outline** 탭에서 문서 헤딩으로 점프할 뿐 아니라 섹션 순서를 위/아래로 이동하거나 헤딩 레벨을 한 단계 승격/강등할 수 있습니다.
 - **Quick Open (`Ctrl+Alt+P`), Command Palette (`F1`) & 슬래시 커맨드 (`/`)**:
@@ -92,7 +92,7 @@
 
 ### 4. SuperMark Format: 콜아웃, 캡션, 다이어그램, 코드 실행 & 학술 인용
 
-- **파서 선택**: **View** 메뉴 또는 **Settings**에서 **SuperMark Format**, **Extended**, **GFM**, **CommonMark** 전환.
+- **파서 선택**: **SuperMark Format**(`super`, Rust 네이티브 고속 파서 내장)이 기본으로 포함되며, 추가 파서(**Extended Markdown**, **GFM**, **CommonMark**, **micromark**, **gMarkdown**)는 **Extensions → Manage Parsers...**(`firegong/SuperMark-extensions`)에서 필요 시 설치해 **View → Markdown Parser** 또는 **Settings**에서 전환할 수 있습니다.
 - **복사 가능한 콜아웃 & 인용 블록 색상 통일**:
   - `> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]` 및 접이식(`> [!tip]+` / `-`) 콜아웃에 유니코드 문자 심볼(`ⓘ`, `✦`, `‼︎`, `⚠︎`, `⊘`)을 사용해 Word·Google Docs·Notion 복사를 지원하며, 인용 블록 안의 표·볼드·이탤릭 폰트 색상을 테마에 맞춰 통일합니다.
 - **SuperMark Caption Guidelines (4종 블록 지원)**:
@@ -116,7 +116,7 @@
 
 ### 6. 전체 파일 검색, Git 소스 제어, Git Graph & 파일 무결성
 
-- **찾기/바꾸기 (`Cmd/Ctrl+F`, `Cmd/Ctrl+H`) & 전체 파일 검색 (`Cmd/Ctrl+Shift+F`)**: 대소문자(`Aa`), 단어(`ab`), 정규식(`.*`, `$0`/`$1`), 선택 영역 내 검색, Split/Preview 스크롤 동기화, **Replace All** 일괄 치환을 지원합니다.
+- **찾기/바꾸기 (`Ctrl+F`, `Ctrl+H`) & 전체 파일 검색 (`Ctrl+Shift+F`)**: 대소문자(`Aa`), 단어(`ab`), 정규식(`.*`, `$0`/`$1`), 선택 영역 내 검색, Split/Preview 스크롤 동기화, **Replace All** 일괄 치환을 지원합니다.
 - **내장 Git & Git Graph (`Git` 탭)**:
   - **File → Open from Git Server...** 로 원격 저장소 클론.
   - **Staged / Changes**, 인라인 Diff, **Commit / Amend / Undo Last Commit**, 브랜치 생성/전환/병합/삭제, Stash, Fetch/Pull/Push/Sync, 리모트·Git 설정·액세스 토큰 관리, 3-Way 충돌 해결 도우미, 에디터 **Git Diff Gutter**, VS Code 스타일 **Git Graph** 시각화 지원.
@@ -124,36 +124,43 @@
 
 ---
 
-### 7. 내장 PDF 뷰어, 다중 포맷 내보내기, 슬라이드 & 인쇄
+### 7. 내장 PDF·이미지 뷰어, Export 확장, 슬라이드 & 인쇄
 
-- **내장 PDF 뷰어 탭**: `.pdf` 파일을 열면 선택 가능한 텍스트 레이어가 포함된 뷰어 탭으로 열리며, 파일이 재생성되면 자동으로 최신 내용을 반영합니다.
-- **PDF / PNG / JPG / HTML & Pandoc 내보내기 (`File → Export`)**: 용지 크기(`A4`/`Letter`), 방향, 페이지 범위, 머리글·바닥글·워터마크, 썸네일 미리보기 및 Pandoc(`DOCX`/`EPUB`/`HWPX`/`HTML` + `--citeproc`) 원클릭 내보내기를 제공합니다.
-- **슬라이드 미리보기 (`View → Slide Preview`) & 무잘림 인쇄 (`Cmd/Ctrl+P`)**.
+- **내장 PDF & 이미지 뷰어 탭**:
+  - `.pdf` 파일을 열면 선택 가능한 텍스트 레이어가 포함된 뷰어 탭으로 열리며, 파일이 재생성되면 자동으로 최신 내용을 반영합니다.
+  - 그림 파일(`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.ico`, `.avif`, `.tiff`)을 열면 전용 이미지 뷰어 탭(`IMG` 배지)에서 확대/축소(`−`, `+`, `Fit`, `100%`), 원본 해상도 확인, `Reload`, `Open Externally`를 사용할 수 있습니다.
+- **기본 내보내기 (`File → Export → PDF / PNG / JPG / HTML`)**: 용지 크기(`A4`/`Letter`), 방향, 페이지 범위, 6슬롯 좌/중/우 머리글·바닥글(텍스트 토큰 + `PNG`/`JPG` 그림) 및 본문 사이 옅은 구분선, 워터마크, 썸네일 미리보기를 지원합니다.
+- **확장형 Export 포맷 (`Extensions → Manage Exporters...`)**:
+  - **`firegong/SuperMark-export-extensions`** 저장소에서 **HWPX (`.hwpx`)**, **Word (`.docx`)**, **EPUB (`.epub`)**, **Standalone HTML (Pandoc)**, **Obsidian Markdown (`.md`)**, **Interactive Slides (`.html`)**, **Styled Web Article (`.html`)**, **AsciiDoc (`.adoc`)** 확장을 설치하면 `File → Export` 메뉴와 Command Palette에 자동으로 추가됩니다.
+- **외부 앱 경로 연동 (`Settings → General / Diagrams`)**: `pandoc`, `java`, `plantuml`, `d2`, `graphviz` (`dot`), `git` 실행 파일을 자동 탐색·연결하고 연결 상태와 수동 경로 지정을 지원합니다.
+- **슬라이드 미리보기 (`View → Slide Preview`) & 무잘림 인쇄 (`Ctrl+P`)**.
 
 ---
 
 ### 8. 테마, 타이포그래피, 템플릿, 확장 프로그램 & About / Licenses
 
-- **테마 쌍 & UI/사이드바 글꼴**: 기본 내장 **SuperMark** 라이트/다크 테마와 확장 테마(라이트·다크 겸용 샘플 생성기 포함)를 지원하며 **View → Light Mode / Dark Mode**로 전환합니다. **Settings**에서 UI/사이드바 폰트 크기·서체(`uiFontSize/Family`, `sidebarFontSize/Family`)와 프리뷰 테마별 스타일을 세부 조정할 수 있습니다.
+- **테마 쌍 & UI/사이드바 글꼴**: 기본 내장 **SuperMark** 라이트/다크 테마 쌍만 기본 제공하며, **Extensions → Manage Theme...** 에서는 Light/Dark 모드를 모두 지원하는 테마 확장(`supermark-theme-sample.js` 샘플 생성기 포함)만 필터링해 설치·관리합니다. **Settings**에서 UI/사이드바 폰트 크기·서체(`uiFontSize/Family`, `sidebarFontSize/Family`)와 프리뷰 테마별 스타일을 세부 조정할 수 있습니다.
 - **이미지 붙여넣기, 템플릿, 기호 치환 & 단축키**: 클립보드 이미지 자동 저장(`assets/`, `.textbundle`), `.md` 템플릿(`File → New from Template...`), 기호 치환(`->`→`→` 등) 및 사용자 정의 `editor.keybindings`를 제공합니다.
-- **테마 관리, 업데이트, About & 라이선스**: **Extensions → Manage Theme...** 로 테마 확장(`scripts/*.js`·`styles/*.css`)만 깔끔하게 검색·설치·관리하며, **SuperMark → Check for Updates...**, **SuperMark → About SuperMark**(아트워크 및 `firegong` 저작자 표시), **Help → Licenses...**(MIT·폰트·서드파티 오픈소스 라이선스 전문)를 제공합니다.
+- **모듈형 확장 시스템 (`Manage Theme` / `Manage Parsers` / `Manage Exporters`) & 개발 API**:
+  - `firegong/SuperMark-extensions`(테마·파서) 및 `firegong/SuperMark-export-extensions`(Export) 저장소를 지원하며, 개발자는 `MarkEdit.registerTheme`, `MarkEdit.registerMarkdownRenderer`, `MarkEdit.registerExporter`, `MarkEdit.secretStorage` API로 직접 확장을 작성할 수 있습니다. (`MarkEdit-app/extensions` 구형 설정 URL은 시작 시 자동 마이그레이션)
+  - **SuperMark → About SuperMark**(아트워크 및 `firegong` 저작자 표시), **Help → Licenses...**(MIT·폰트·서드파티 오픈소스 라이선스 전문)를 제공합니다.
 
 ---
 
 ### 9. 주요 단축키 요약
 
-| 기능 | 단축키 (`macOS` / `Windows`) |
+| 기능 | 단축키 (`Windows 11`) |
 | --- | --- |
-| 새 파일 / 열기 / 저장 / 다른 이름으로 저장 | `Cmd/Ctrl+N`, `Cmd/Ctrl+O`, `Cmd/Ctrl+S`, `Cmd/Ctrl+Shift+S` |
-| 새 탭 / 현재 탭 닫기 / 닫은 탭 다시 열기 | `Cmd/Ctrl+T`, `Ctrl+Alt+W`, `Cmd/Ctrl+Shift+T` |
+| 새 파일 / 열기 / 저장 / 다른 이름으로 저장 | `Ctrl+N`, `Ctrl+O`, `Ctrl+S`, `Ctrl+Shift+S` |
+| 새 탭 / 현재 탭 닫기 / 닫은 탭 다시 열기 | `Ctrl+T`, `Ctrl+Alt+W`, `Ctrl+Shift+T` |
 | 탭 전환 | `Ctrl+Tab`, `Ctrl+PageDown`, `Ctrl+PageUp` |
 | Quick Open (`파일`, `@헤딩`, `:줄`) / Command Palette | `Ctrl+Alt+P`, `F1` |
-| 분할 보기 / 전체 미리보기 | `Cmd/Ctrl+Shift+P`, `Cmd/Ctrl+Shift+V` |
-| 사이드바 / 탐색기 / 전체 파일 검색 | `Cmd/Ctrl+Shift+B` (`Cmd/Ctrl+B`), `Cmd/Ctrl+Shift+E`, `Cmd/Ctrl+Shift+F` |
-| 찾기 / 바꾸기 / 줄 번호 이동 | `Cmd/Ctrl+F`, `Cmd/Ctrl+H`, `Cmd/Ctrl+G` |
-| 목차(TOC) / 문서 통계 | `Cmd/Ctrl+Shift+O`, `Cmd/Ctrl+Shift+I` |
-| 환경설정 | `Cmd/Ctrl+,` |
-| 내보내기 / 인쇄 | **File → Export** / `Cmd/Ctrl+P` |
+| 분할 보기 / 전체 미리보기 | `Ctrl+Shift+P`, `Ctrl+Shift+V` |
+| 사이드바 / 탐색기 / 전체 파일 검색 | `Ctrl+Shift+B` (`Ctrl+B`), `Ctrl+Shift+E`, `Ctrl+Shift+F` |
+| 찾기 / 바꾸기 / 줄 번호 이동 | `Ctrl+F`, `Ctrl+H`, `Ctrl+G` |
+| 목차(TOC) / 문서 통계 | `Ctrl+Shift+O`, `Ctrl+Shift+I` |
+| 환경설정 | `Ctrl+,` |
+| 내보내기 / 인쇄 | **File → Export** / `Ctrl+P` |
 
 ---
 
@@ -164,7 +171,7 @@ SuperMark/
 ├── README.md                                 # 프로젝트 개요 및 v1.0.0 사용 설명서 (영어)
 ├── README.ko.md                              # 프로젝트 개요 및 v1.0.0 사용 설명서 (한국어)
 ├── LICENSE                                   # MIT License
-├── .github/workflows/                        # CI 및 릴리즈 워크플로우 (Windows & macOS)
+├── .github/workflows/                        # CI 및 릴리즈 워크플로우 (Windows 11)
 ├── packages/
 │   └── core-editor/                          # CoreEditor (CodeMirror 6, Hybrid View, Chrome UI, ts-gyb)
 │       ├── src/chrome/                       # 상단 툴바, 탭, 사이드바, 북마크, Git Graph, 그래프, 설정, About
@@ -177,12 +184,15 @@ SuperMark/
 │   ├── src/document/                         # 문서 세션, 인코딩, TextBundle/TextPack, 버전 히스토리, 감시자
 │   ├── src/extensions/                       # 사용자 JS/CSS 확장 로더 및 레지스트리 다운로더
 │   ├── src/git.rs                            # Git 상태, Diff, 커밋, 브랜치, Stash, 원격 동기화, 클론, 그래프
+│   ├── src/hwpx.rs                           # 네이티브 OWPML (.hwpx) 생성기
 │   ├── src/knowledge.rs                      # 백링크, 중첩 태그, 지식 그래프, 링크 리팩토링, 진단
 │   ├── src/licenses.rs                       # SuperMark 및 서드파티 오픈소스 라이선스 고지
-│   ├── src/menu/                             # 네이티브 메뉴바 및 단축키 라우터
-│   ├── src/pandoc.rs                         # Pandoc 내보내기 (DOCX/EPUB/HWPX/HTML + --citeproc)
+│   ├── src/markdown.rs                       # 고속 Rust 네이티브 SuperMark Format 파서
+│   ├── src/menu/                             # 네이티브 메뉴바 및 동적 파서/Exporter 라우터
+│   ├── src/pages.rs                          # 선택형 .pages 내보내기 모듈
+│   ├── src/pandoc.rs                         # Pandoc 내보내기 (DOCX/EPUB/HTML + --citeproc)
 │   ├── src/pdf.rs                            # 멀티 페이지 PDF / PNG / JPG 내보내기 백엔드
-│   ├── src/platform_integration.rs           # OS Finder / 탐색기 컨텍스트 연동
+│   ├── src/platform_integration.rs           # Windows 11 탐색기 컨텍스트 연동
 │   ├── src/search.rs                         # 작업 폴더 전체 파일 검색 및 바꾸기
 │   ├── src/settings/                         # UserSettings 및 실시간 settings.json 동기화
 │   ├── src/templates.rs                      # 문서 템플릿 백엔드
@@ -198,13 +208,14 @@ SuperMark/
 ```bash
 cd packages/core-editor
 yarn install
-yarn test        # Jest 스위트 실행 (90 suites / 1,044 tests)
-yarn build       # ESLint + TypeScript 검사 + 번들(dist/) 생성
+yarn build         # ESLint + TypeScript 검사 + 번들(dist/) 생성
+yarn test:features # 기능 회귀 테스트 스위트 실행 (test/frontend 및 코어 기능 스위트)
+yarn test          # 전체 CoreEditor Jest 스위트 실행
 ```
 
 ### 2. Tauri v2 (Rust) 네이티브 호스트 테스트 및 빌드
 ```bash
-cargo test --manifest-path src-tauri/Cargo.toml      # Rust 단위 테스트 (133 tests)
+cargo test --manifest-path src-tauri/Cargo.toml      # Rust 단위 테스트 (173 tests)
 cargo build --release --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml
 ```
 

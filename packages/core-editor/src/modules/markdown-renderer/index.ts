@@ -25,6 +25,27 @@ export function isMarkdownRendererAvailable(id: string): boolean {
   return engines.has(id) && !unavailableEngines.has(id);
 }
 
+/**
+ * Removes renderers added by external extensions before re-applying enabled extension scripts.
+ * Returns `true` if the previously active engine was provided by an extension (now cleared).
+ */
+export function resetExtensionMarkdownRenderers(): boolean {
+  const builtInIds = new Set(builtInFormats.map(format => format.engine.id));
+  const previousActiveId = activeEngine.id;
+  for (const id of Array.from(engines.keys())) {
+    if (!builtInIds.has(id)) {
+      engines.delete(id);
+      formats.delete(id);
+      unavailableEngines.delete(id);
+    }
+  }
+  if (!engines.has(previousActiveId)) {
+    activeEngine = defaultParser;
+    return true;
+  }
+  return false;
+}
+
 /** Adds a format module (parser and preview), or replaces the one with the same id. */
 export function registerMarkdownFormat(format: MarkdownFormat): void {
   formats.set(format.engine.id, format);
@@ -120,7 +141,6 @@ export function renderMermaid(code: string): string {
 export { superMarkdownEngine };
 export { SuperMarkdownEngine, clearSuperSetIncludes } from './formats/markdownSuperSet';
 export { builtInFormats, defaultFormat, builtInParsers, defaultParser } from './formats';
-export { markdownItEngine, markdownItEngineId, markdownItFormat, isMarkdownItAvailable } from './formats/markdownIt';
 export { htmlPreview, patchPreviewHtml, resetPreviewDomCache } from './preview/htmlPreview';
 export { framePreview, previewFrame, removePreviewFrame } from './preview/framePreview';
 export {

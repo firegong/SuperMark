@@ -8,6 +8,7 @@ import { FolderNode, getCurrentFolderPath, getCurrentFolderTree, isSidebarVisibl
 import { closeTab, createNewTab, getActiveTab, reopenLastClosedTab, stepAdjacentTab, togglePinTab } from './documentTabs';
 import { getSupermarkCaptionGuidelines, isPreviewSyncScroll, setSupermarkCaptionGuidelines } from './markdownPreview';
 import { executeGitCommand } from './gitPanel';
+import { listExporters } from '../modules/exporters';
 import { closeReferencePane } from './referencePane';
 import { createAlertModal } from './alertModal';
 import { createElement } from './utils';
@@ -301,6 +302,26 @@ function getLinePrefixCommand(prefix: string): () => void {
   };
 }
 
+function buildManuscriptCompileCommands(ui: () => ChromeUI | undefined): PaletteCommand[] {
+  return [
+    {
+      id: 'openCompileModal',
+      category: 'Publishing',
+      label: 'Compile Book / Build EPUB…',
+      keybindingActionId: 'openCompileModal',
+      keywords: ['compile', 'build', 'epub', 'book', 'scrivener', '전자책', '컴파일', '빌드'],
+      run: () => ui()?.openCompileModal?.(),
+    },
+    {
+      id: 'quickCompileBook',
+      category: 'Publishing',
+      label: 'Quick Compile Active Profile',
+      keywords: ['compile', 'build', 'epub', 'quick', '빠른 빌드'],
+      run: () => ui()?.quickCompile?.(),
+    },
+  ];
+}
+
 export function buildDefaultPaletteCommands(): PaletteCommand[] {
   const ui = () => window.chromeUI;
   return [
@@ -526,6 +547,7 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
         api?.exportHtml?.();
       },
     },
+    ...(__ENABLE_MANUSCRIPT_COMPILE__ ? buildManuscriptCompileCommands(ui) : []),
     {
       id: 'formatBold',
       category: 'Format',
@@ -670,7 +692,21 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       category: 'App',
       label: 'Manage Theme',
       keywords: ['plugins', 'themes'],
-      run: () => ui()?.openExtensionsManager('discover'),
+      run: () => ui()?.openExtensionsManager('discover', 'theme'),
+    },
+    {
+      id: 'openParserExtensions',
+      category: 'App',
+      label: 'Manage Parsers',
+      keywords: ['markdown', 'parser', 'extension', 'github', 'gfm', 'commonmark', 'micromark'],
+      run: () => ui()?.openExtensionsManager('discover', 'parser'),
+    },
+    {
+      id: 'openExporterExtensions',
+      category: 'App',
+      label: 'Manage Exporters',
+      keywords: ['export', 'exporter', 'extension', 'github', 'slides', 'obsidian', 'asciidoc'],
+      run: () => ui()?.openExtensionsManager('discover', 'exporter'),
     },
     {
       id: 'openVersionHistory',
@@ -749,34 +785,13 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       keywords: ['yaml', 'frontmatter', 'properties', 'metadata', '속성', '메타데이터'],
       run: () => ui()?.openDocumentProperties(),
     },
-    {
-      id: 'exportPandocDocx',
+    ...listExporters().map(exporter => ({
+      id: `exportExtension:${exporter.id}`,
       category: 'Export',
-      label: 'Export Word (.docx) via Pandoc',
-      keywords: ['pandoc', 'word', 'docx', 'export'],
-      run: () => ui()?.exportWithPandoc('docx'),
-    },
-    {
-      id: 'exportPandocEpub',
-      category: 'Export',
-      label: 'Export EPUB (.epub) via Pandoc',
-      keywords: ['pandoc', 'epub', 'book', 'export'],
-      run: () => ui()?.exportWithPandoc('epub'),
-    },
-    {
-      id: 'exportPandocHwpx',
-      category: 'Export',
-      label: 'Export HWPX (.hwpx)',
-      keywords: ['pandoc', 'hwpx', 'hangul', 'export'],
-      run: () => ui()?.exportWithPandoc('hwpx'),
-    },
-    {
-      id: 'exportPandocHtml',
-      category: 'Export',
-      label: 'Export Standalone HTML via Pandoc',
-      keywords: ['pandoc', 'html', 'standalone', 'export'],
-      run: () => ui()?.exportWithPandoc('html'),
-    },
+      label: `Export ${exporter.name}`,
+      keywords: ['export', exporter.id, exporter.extension, exporter.name],
+      run: () => ui()?.runExporterExtension(exporter.id),
+    })),
     {
       id: 'gitShowPanel',
       category: 'Git',

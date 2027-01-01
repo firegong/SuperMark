@@ -6,6 +6,7 @@ Desktop.ini
 # Node / Yarn (CoreEditor)
 node_modules/
 dist/
+dist-ipad/
 .yarn/*
 !.yarn/patches
 !.yarn/plugins

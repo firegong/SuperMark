@@ -151,18 +151,12 @@ export function getSystemDisplayFontSize(): number {
   if (typeof hostSize === 'number' && Number.isFinite(hostSize) && hostSize >= 8 && hostSize <= 48) {
     return hostSize;
   }
-  if (typeof getComputedStyle === 'function') {
-    const parsed = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    if (Number.isFinite(parsed) && parsed >= 8 && parsed <= 48) {
-      return parsed;
-    }
-  }
-  return 16;
+  return 13;
 }
 
 export const MIN_UI_FONT_SIZE = 10;
 export const MAX_UI_FONT_SIZE = 28;
-export const SYSTEM_UI_FONT_STACK = "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif";
+export const SYSTEM_UI_FONT_STACK = "-apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', system-ui, sans-serif";
 
 const uiFontFamilies: { value: string; label: string }[] = [
   { value: '', label: 'System Font (Default)' },
@@ -301,7 +295,7 @@ export function normalizeUserSettings(
     sidebarFontSize: 0,
     sidebarFontFamily: '',
     keybindings: '{}',
-    markdownRenderer: 'extended',
+    markdownRenderer: 'super',
     diagramServer: 'https://kroki.io',
     diagramRendering: 'auto',
     plantumlCommand: 'plantuml',
@@ -1915,10 +1909,38 @@ export function createSettingsModal(
     section.appendChild(createSelect('Default Line Endings', lineBreakOptions, settings.defaultLineBreak, value => {
       void updateSetting('defaultLineBreak', value);
     }));
-    const rendererOptions = listMarkdownRenderers().map(engine => ({ value: engine.id, label: engine.name }));
-    section.appendChild(createSelect('Markdown Parser', rendererOptions, settings.markdownRenderer, value => {
-      void updateSetting('markdownRenderer', value);
-    }));
+    const rendererSelect = createSelect(
+      'Markdown Parser',
+      listMarkdownRenderers().map(engine => ({ value: engine.id, label: engine.name })),
+      listMarkdownRenderers().some(e => e.id === settings.markdownRenderer) ? settings.markdownRenderer : 'super',
+      value => {
+        void updateSetting('markdownRenderer', value);
+      },
+    );
+    section.appendChild(rendererSelect);
+
+    const refreshParserOptions = () => {
+      const sel = rendererSelect.querySelector<HTMLSelectElement>('select');
+      if (sel === null) {
+        if (!document.body.contains(rendererSelect)) {
+          window.removeEventListener('markedit-renderers-changed', refreshParserOptions);
+        }
+        return;
+      }
+      const options = listMarkdownRenderers().map(engine => ({ value: engine.id, label: engine.name }));
+      sel.innerHTML = '';
+      for (const opt of options) {
+        const o = createElement('option', '', sel, opt.label) as HTMLOptionElement;
+        o.value = opt.value;
+      }
+      sel.value = options.some(o => o.value === settings.markdownRenderer) ? settings.markdownRenderer : 'super';
+    };
+    window.addEventListener('markedit-renderers-changed', refreshParserOptions);
+
+    const parserActions = createElement('div', 'markedit-settings-actions', section);
+    parserActions.appendChild(createButton('Manage Parsers…', () => {
+      window.chromeUI?.openExtensionsManager('discover', 'parser');
+    }, 'markedit-chrome-button'));
     // PlantUML, D2 and advanced Mermaid diagrams are rendered by a Kroki server; their source
     // text is sent there. A self-hosted server can be set in settings.json.
     renderDiagramSection();

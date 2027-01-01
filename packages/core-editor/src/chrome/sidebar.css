@@ -12,8 +12,10 @@
   max-width: 100%;
   overflow: hidden;
   background: var(--chrome-bg-solid, #f3f3f3);
-  font-family: var(--chrome-ui-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif);
-  color: var(--chrome-text, #1d1d1f);
+  font-family: var(--chrome-ui-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', system-ui, sans-serif);
+  font-synthesis-weight: none;
+  -webkit-font-smoothing: antialiased;
+  color: var(--chrome-text, #1a1a1a);
 }
 
 body.is-col-resizing,
@@ -98,10 +100,10 @@ body.is-col-resizing * {
    ----------------------------------------------------------------------------- */
 
 .markedit-sidebar {
-  --sidebar-font-family: var(--chrome-sidebar-font-family, var(--chrome-ui-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif));
-  --sidebar-size-item: var(--chrome-sidebar-font-size, 13px);
+  --sidebar-font-family: var(--chrome-sidebar-font-family, var(--chrome-ui-font-family, -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', system-ui, sans-serif));
+  --sidebar-size-item: var(--chrome-sidebar-font-size, var(--chrome-ui-font-size, 13px));
   --sidebar-size-control: calc(var(--sidebar-size-item) - 1px);
-  --sidebar-size-meta: var(--chrome-sidebar-font-caption, calc(var(--sidebar-size-item) - 2px));
+  --sidebar-size-meta: var(--chrome-sidebar-font-caption, var(--chrome-ui-font-xs, calc(var(--sidebar-size-item) - 2px)));
   width: 260px;
   min-width: 180px;
   max-width: 600px;
@@ -252,7 +254,7 @@ body.is-col-resizing * {
   min-height: 30px;
   padding: 4px 12px;
   box-sizing: border-box;
-  font-size: var(--chrome-sidebar-font-caption, var(--chrome-ui-font-caption, 11px));
+  font-size: var(--chrome-sidebar-font-caption, var(--chrome-ui-font-caption, 10px));
   font-weight: 700;
   letter-spacing: 0.6px;
   color: var(--chrome-text-secondary, #666666);
@@ -276,7 +278,7 @@ body.is-col-resizing * {
   padding-top: 3px;
   padding-bottom: 3px;
   padding-right: 8px;
-  font-size: var(--chrome-sidebar-font-size, var(--chrome-ui-font-sm, 14px));
+  font-size: var(--chrome-sidebar-font-size, var(--chrome-ui-font-sm, 12px));
   color: var(--chrome-text, #1d1d1f);
   cursor: pointer;
   user-select: none;
@@ -332,6 +334,60 @@ body.is-col-resizing * {
   flex: 1;
 }
 
+.markedit-filetree-item.is-git-M:not(.is-active) .markedit-filetree-label {
+  color: color-mix(in srgb, var(--git-status-modified, #9a6700) 76%, var(--chrome-text, #1d1d1f));
+}
+
+.markedit-filetree-item.is-git-A:not(.is-active) .markedit-filetree-label {
+  color: color-mix(in srgb, var(--git-status-added, #1a7f37) 72%, var(--chrome-text, #1d1d1f));
+}
+
+.markedit-filetree-item.is-git-C:not(.is-active) .markedit-filetree-label {
+  color: var(--git-status-conflict, #cf222e);
+}
+
+.markedit-filetree-git-badge {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  margin-left: auto;
+  padding-left: 6px;
+  opacity: 0.82;
+  letter-spacing: 0.01em;
+}
+
+.markedit-filetree-git-badge.is-git-M {
+  color: var(--git-status-modified, #9a6700);
+}
+
+.markedit-filetree-git-badge.is-git-A {
+  color: var(--git-status-added, #1a7f37);
+}
+
+.markedit-filetree-git-badge.is-git-D {
+  color: var(--git-status-deleted, #cf222e);
+}
+
+.markedit-filetree-git-badge.is-git-C {
+  color: var(--git-status-conflict, #cf222e);
+}
+
+.markedit-filetree-item.is-active .markedit-filetree-git-badge {
+  opacity: 0.95;
+}
+
+.markedit-filetree-git-dot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  margin-left: auto;
+  margin-right: 3px;
+  background: var(--git-status-modified, #9a6700);
+  opacity: 0.72;
+}
+
 .markedit-filetree-children {
   position: relative;
   border-left: 1px solid var(--chrome-border, rgba(0, 0, 0, 0.08));
@@ -370,7 +426,7 @@ body.is-col-resizing * {
   justify-content: center;
   gap: 8px;
   padding: 7px 12px;
-  font-size: var(--chrome-ui-font-sm, 14px);
+  font-size: var(--chrome-ui-font-sm, 12px);
   font-weight: 500;
   font-family: inherit;
   border-radius: 4px;
@@ -416,7 +472,7 @@ body.is-col-resizing * {
   padding-top: 3px;
   padding-bottom: 3px;
   padding-right: 10px;
-  font-size: var(--chrome-ui-font-sm, 14px);
+  font-size: var(--chrome-ui-font-sm, 12px);
   color: var(--chrome-text, #1d1d1f);
   cursor: pointer;
   user-select: none;
@@ -498,7 +554,7 @@ body.is-col-resizing * {
   background: var(--chrome-input-bg, #ffffff);
   color: var(--chrome-text, #1d1d1f);
   font: inherit;
-  font-size: var(--chrome-ui-font-sm, 14px);
+  font-size: var(--chrome-ui-font-sm, 12px);
   outline: none;
 }
 
@@ -634,7 +690,7 @@ body.is-col-resizing * {
 }
 
 .markedit-search-toggle-active {
-  background: var(--markedit-accent, #007acc);
+  background: var(--chrome-accent, #005fb8);
   color: #fff;
 }
 
@@ -680,7 +736,7 @@ body.is-col-resizing * {
 }
 
 .markedit-search-match-item:hover {
-  background: var(--markedit-hover, rgba(127,127,127,0.15));
+  background: var(--chrome-hover, rgba(0, 0, 0, 0.05));
 }
 
 .markedit-search-lineno {
@@ -2112,6 +2168,7 @@ body.is-col-resizing * {
   .markedit-sidebar-empty-hint,
   .markedit-sidebar-divider,
   .markedit-filetree-root-header,
+  .markedit-filetree-git-badge,
   .markedit-outline-badge,
   .markedit-search-toggle,
   .markedit-search-action,

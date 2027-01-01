@@ -23,7 +23,24 @@ pub struct GitStatus {
     pub ahead: usize,
     pub behind: usize,
     pub changes: Vec<GitChange>,
+    #[serde(default)]
+    pub unpushed_changes: Vec<GitChange>,
     pub is_repo: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GitAutoPullOutcome {
+    pub is_repo: bool,
+    pub has_upstream: bool,
+    pub fetched: bool,
+    pub pulled: bool,
+    pub behind_before: usize,
+    pub ahead: usize,
+    pub dirty: bool,
+    pub skipped_reason: Option<String>,
+    pub error: Option<String>,
+    pub status: Option<GitStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -489,6 +506,7 @@ pub fn status(folder: &str) -> Result<GitStatus, String> {
             ahead: 0,
             behind: 0,
             changes: vec![],
+            unpushed_changes: vec![],
             is_repo: false,
         });
     }
@@ -568,14 +586,64 @@ pub fn status(folder: &str) -> Result<GitStatus, String> {
         }
     }
 
+    let unpushed_changes = if upstream.is_some() && ahead > 0 {
+        collect_unpushed_changes(folder)
+    } else {
+        vec![]
+    };
+
     Ok(GitStatus {
         branch,
         upstream,
         ahead,
         behind,
         changes,
+        unpushed_changes,
         is_repo: true,
     })
+}
+
+fn collect_unpushed_changes(folder: &str) -> Vec<GitChange> {
+    let Ok(out) = git_command(folder)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(["diff", "--name-status", "@{upstream}...HEAD", "--", "."])
+        .output()
+    else {
+        return vec![];
+    };
+    if !out.status.success() {
+        return vec![];
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut entries = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split('\t');
+        let Some(raw_status) = parts.next() else {
+            continue;
+        };
+        let Some(path) = parts.next_back() else {
+            continue;
+        };
+        let ch = raw_status.chars().next().unwrap_or('M').to_ascii_uppercase();
+        let status_char = match ch {
+            'A' | 'C' => "A",
+            'D' => "D",
+            'R' => "R",
+            _ => "M",
+        };
+        entries.push(GitChange {
+            path: path.to_string(),
+            index_status: status_char.to_string(),
+            worktree_status: ".".to_string(),
+            untracked: false,
+            conflicted: false,
+        });
+    }
+    entries
 }
 
 fn is_tracked(folder: &str, path: &str) -> bool {
@@ -1000,6 +1068,177 @@ pub fn pull(folder: &str) -> Result<String, String> {
 pub fn pull_with_token(folder: &str, token: Option<&str>) -> Result<String, String> {
     let remote_url = remote_url_for_current_branch(folder);
     run_git_with_remote_auth(folder, &["pull"], remote_url.as_deref(), token)
+}
+
+pub fn pull_ff_only(folder: &str) -> Result<String, String> {
+    pull_ff_only_with_token(folder, None)
+}
+
+pub fn pull_ff_only_with_token(folder: &str, token: Option<&str>) -> Result<String, String> {
+    let remote_url = remote_url_for_current_branch(folder);
+    run_git_with_remote_auth(folder, &["pull", "--ff-only"], remote_url.as_deref(), token)
+}
+
+/// Safely synchronizes a Git repository when opened in the workspace:
+/// fetches remote metadata first, and only runs `git pull --ff-only` when the
+/// current branch tracks an upstream, has remote commits behind (`behind > 0`),
+/// has no local ahead commits (`ahead == 0`), and has a clean working tree and
+/// no unsaved editor edits.
+pub fn auto_pull_on_open_with_token(
+    folder: &str,
+    token: Option<&str>,
+    has_unsaved_editor_edits: bool,
+) -> GitAutoPullOutcome {
+    if !is_repo(folder) {
+        return GitAutoPullOutcome {
+            is_repo: false,
+            has_upstream: false,
+            fetched: false,
+            pulled: false,
+            behind_before: 0,
+            ahead: 0,
+            dirty: false,
+            skipped_reason: Some("not_repo".to_string()),
+            error: None,
+            status: None,
+        };
+    }
+
+    let initial_status = match status(folder) {
+        Ok(st) => st,
+        Err(err) => {
+            return GitAutoPullOutcome {
+                is_repo: true,
+                has_upstream: false,
+                fetched: false,
+                pulled: false,
+                behind_before: 0,
+                ahead: 0,
+                dirty: has_unsaved_editor_edits,
+                skipped_reason: Some("status_failed".to_string()),
+                error: Some(err),
+                status: None,
+            };
+        }
+    };
+
+    let has_upstream = initial_status
+        .upstream
+        .as_deref()
+        .map(|u| !u.is_empty())
+        .unwrap_or(false)
+        && initial_status.branch != "HEAD (detached)";
+    if !has_upstream {
+        let dirty = has_unsaved_editor_edits || !initial_status.changes.is_empty();
+        return GitAutoPullOutcome {
+            is_repo: true,
+            has_upstream: false,
+            fetched: false,
+            pulled: false,
+            behind_before: 0,
+            ahead: initial_status.ahead,
+            dirty,
+            skipped_reason: Some("no_upstream".to_string()),
+            error: None,
+            status: Some(initial_status),
+        };
+    }
+
+    if let Err(err) = fetch_with_token(folder, token) {
+        let dirty = has_unsaved_editor_edits || !initial_status.changes.is_empty();
+        return GitAutoPullOutcome {
+            is_repo: true,
+            has_upstream: true,
+            fetched: false,
+            pulled: false,
+            behind_before: initial_status.behind,
+            ahead: initial_status.ahead,
+            dirty,
+            skipped_reason: Some("fetch_failed".to_string()),
+            error: Some(err),
+            status: Some(initial_status),
+        };
+    }
+
+    let fetched_status = status(folder).unwrap_or(initial_status);
+    let behind_before = fetched_status.behind;
+    let ahead = fetched_status.ahead;
+    let dirty = has_unsaved_editor_edits || !fetched_status.changes.is_empty();
+
+    if behind_before == 0 {
+        return GitAutoPullOutcome {
+            is_repo: true,
+            has_upstream: true,
+            fetched: true,
+            pulled: false,
+            behind_before: 0,
+            ahead,
+            dirty,
+            skipped_reason: Some("up_to_date".to_string()),
+            error: None,
+            status: Some(fetched_status),
+        };
+    }
+
+    if dirty {
+        return GitAutoPullOutcome {
+            is_repo: true,
+            has_upstream: true,
+            fetched: true,
+            pulled: false,
+            behind_before,
+            ahead,
+            dirty: true,
+            skipped_reason: Some("dirty_worktree".to_string()),
+            error: None,
+            status: Some(fetched_status),
+        };
+    }
+
+    if ahead > 0 {
+        return GitAutoPullOutcome {
+            is_repo: true,
+            has_upstream: true,
+            fetched: true,
+            pulled: false,
+            behind_before,
+            ahead,
+            dirty: false,
+            skipped_reason: Some("local_ahead".to_string()),
+            error: None,
+            status: Some(fetched_status),
+        };
+    }
+
+    match pull_ff_only_with_token(folder, token) {
+        Ok(_) => {
+            let final_status = status(folder).unwrap_or(fetched_status);
+            GitAutoPullOutcome {
+                is_repo: true,
+                has_upstream: true,
+                fetched: true,
+                pulled: true,
+                behind_before,
+                ahead: final_status.ahead,
+                dirty: !final_status.changes.is_empty(),
+                skipped_reason: None,
+                error: None,
+                status: Some(final_status),
+            }
+        }
+        Err(err) => GitAutoPullOutcome {
+            is_repo: true,
+            has_upstream: true,
+            fetched: true,
+            pulled: false,
+            behind_before,
+            ahead,
+            dirty: false,
+            skipped_reason: Some("pull_failed".to_string()),
+            error: Some(err),
+            status: Some(fetched_status),
+        },
+    }
 }
 
 pub fn push(folder: &str) -> Result<String, String> {
@@ -2724,5 +2963,120 @@ mod git_tests {
         );
         let invalid = verify_token("", None, None);
         assert!(!invalid.ok);
+    }
+
+    #[test]
+    fn auto_pull_on_open_fast_forwards_clean_behind_and_skips_dirty_or_diverged() {
+        let bare = tempdir().unwrap();
+        Command::new("git").arg("init").arg("--bare").arg(bare.path()).output().unwrap();
+        let bare_url = bare.path().to_str().unwrap();
+
+        let local1 = tempdir().unwrap();
+        let p1 = local1.path().to_str().unwrap();
+        init_repo_helper(local1.path());
+        Command::new("git")
+            .arg("-C")
+            .arg(p1)
+            .args(["remote", "add", "origin", bare_url])
+            .output()
+            .unwrap();
+        fs::write(local1.path().join("README.md"), "# V1\n").unwrap();
+        stage_all(p1).unwrap();
+        commit(p1, "initial").unwrap();
+        sync(p1).unwrap();
+
+        let local2 = tempdir().unwrap();
+        let p2 = local2.path().to_str().unwrap();
+        Command::new("git").args(["clone", bare_url, p2]).output().unwrap();
+        Command::new("git").arg("-C").arg(p2).args(["config", "user.email", "t2@t.com"]).output().unwrap();
+        Command::new("git").arg("-C").arg(p2).args(["config", "user.name", "tester2"]).output().unwrap();
+        fs::write(local2.path().join("server-added.md"), "# Added on server\n").unwrap();
+        stage_all(p2).unwrap();
+        commit(p2, "server adds file").unwrap();
+        push(p2).unwrap();
+
+        // 1. Clean working tree + behind remote -> auto-pulls server-added.md
+        let outcome = auto_pull_on_open_with_token(p1, None, false);
+        assert!(outcome.is_repo);
+        assert!(outcome.has_upstream);
+        assert!(outcome.fetched);
+        assert!(outcome.pulled);
+        assert!(outcome.behind_before >= 1);
+        assert_eq!(outcome.status.as_ref().unwrap().behind, 0);
+        assert!(local1.path().join("server-added.md").is_file());
+
+        // 2. Server gets another commit while local has uncommitted edits -> skips pull
+        fs::write(local2.path().join("server-added-2.md"), "# Second remote file\n").unwrap();
+        stage_all(p2).unwrap();
+        commit(p2, "second server add").unwrap();
+        push(p2).unwrap();
+
+        fs::write(local1.path().join("README.md"), "# Dirty local\n").unwrap();
+        let dirty_outcome = auto_pull_on_open_with_token(p1, None, false);
+        assert!(dirty_outcome.fetched);
+        assert!(!dirty_outcome.pulled);
+        assert!(dirty_outcome.dirty);
+        assert_eq!(dirty_outcome.skipped_reason.as_deref(), Some("dirty_worktree"));
+        assert!(dirty_outcome.status.as_ref().unwrap().behind >= 1);
+        assert!(!local1.path().join("server-added-2.md").is_file());
+
+        // 3. Clean disk, but unsaved editor edits flag set -> skips pull
+        discard_all(p1).unwrap();
+        let unsaved_outcome = auto_pull_on_open_with_token(p1, None, true);
+        assert!(!unsaved_outcome.pulled);
+        assert!(unsaved_outcome.dirty);
+        assert_eq!(unsaved_outcome.skipped_reason.as_deref(), Some("dirty_worktree"));
+
+        // 4. Local commits diverge (ahead > 0 && behind > 0) -> skips auto-pull
+        fs::write(local1.path().join("local-note.md"), "# Local branch commit\n").unwrap();
+        stage_all(p1).unwrap();
+        commit(p1, "local diverge").unwrap();
+        let diverged_outcome = auto_pull_on_open_with_token(p1, None, false);
+        assert!(diverged_outcome.fetched);
+        assert!(!diverged_outcome.pulled);
+        assert_eq!(diverged_outcome.skipped_reason.as_deref(), Some("local_ahead"));
+        let st = diverged_outcome.status.unwrap();
+        assert!(st.ahead >= 1);
+        assert!(st.behind >= 1);
+        assert!(st.unpushed_changes.iter().any(|c| c.path == "local-note.md"));
+    }
+
+    #[test]
+    fn status_tracks_unpushed_committed_changes_relative_to_upstream() {
+        let bare = tempdir().unwrap();
+        Command::new("git").arg("init").arg("--bare").arg(bare.path()).output().unwrap();
+        let bare_url = bare.path().to_str().unwrap();
+
+        let local = tempdir().unwrap();
+        let p = local.path().to_str().unwrap();
+        init_repo_helper(local.path());
+        Command::new("git")
+            .arg("-C")
+            .arg(p)
+            .args(["remote", "add", "origin", bare_url])
+            .output()
+            .unwrap();
+        fs::write(local.path().join("README.md"), "# Base\n").unwrap();
+        stage_all(p).unwrap();
+        commit(p, "base").unwrap();
+        sync(p).unwrap();
+
+        // Commit local modifications without pushing
+        fs::write(local.path().join("README.md"), "# Modified Locally\n").unwrap();
+        fs::write(local.path().join("new-unpushed.md"), "# Unpushed\n").unwrap();
+        stage_all(p).unwrap();
+        commit(p, "unpushed local edits").unwrap();
+
+        let st = status(p).unwrap();
+        assert!(st.changes.is_empty());
+        assert_eq!(st.ahead, 1);
+        assert!(st.unpushed_changes.iter().any(|c| c.path == "README.md" && c.index_status == "M"));
+        assert!(st.unpushed_changes.iter().any(|c| c.path == "new-unpushed.md" && c.index_status == "A"));
+
+        // After push, unpushed_changes clears
+        push(p).unwrap();
+        let st_after = status(p).unwrap();
+        assert_eq!(st_after.ahead, 0);
+        assert!(st_after.unpushed_changes.is_empty());
     }
 }

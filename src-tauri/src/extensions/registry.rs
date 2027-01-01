@@ -189,6 +189,45 @@ impl ExtensionRegistry {
     /// - Success stores bytes + etag; 304 keeps cache and touches lastChecked.
     /// - Errors fall back to the cached index (matches upstream).
     pub fn refresh(&self, force: bool, blocking_behavior: bool) -> Result<Option<RegistryIndex>, String> {
+        self.refresh_inner(force, blocking_behavior, false)
+    }
+
+    /// Refreshes the index cache like [`refresh`](Self::refresh), but surfaces network, HTTP,
+    /// and decode errors instead of silently falling back to a cached index.
+    pub fn refresh_checked(
+        &self,
+        force: bool,
+        blocking_behavior: bool,
+    ) -> Result<Option<RegistryIndex>, String> {
+        self.refresh_inner(force, blocking_behavior, true)
+    }
+
+    fn refresh_inner(
+        &self,
+        force: bool,
+        blocking_behavior: bool,
+        propagate_error: bool,
+    ) -> Result<Option<RegistryIndex>, String> {
+        self.refresh_inner_with(force, blocking_behavior, propagate_error, |url, etag| {
+            let request = ureq::get(url);
+            let response = match etag {
+                Some(etag) => request.set("If-None-Match", etag).call(),
+                None => request.call(),
+            };
+            handle_ureq_response(response)
+        })
+    }
+
+    fn refresh_inner_with<F>(
+        &self,
+        force: bool,
+        blocking_behavior: bool,
+        propagate_error: bool,
+        fetch: F,
+    ) -> Result<Option<RegistryIndex>, String>
+    where
+        F: FnOnce(&str, Option<&str>) -> Result<FetchOutcome, String>,
+    {
         if blocking_behavior && !force {
             return Ok(self.cached_index());
         }
@@ -203,22 +242,32 @@ impl ExtensionRegistry {
             }
         }
 
-        let request = ureq::get(&self.registry_url);
-        let response = match &metadata.etag {
-            Some(etag) => request.set("If-None-Match", etag).call(),
-            None => request.call(),
+        let cached = self.cached_index();
+        let etag_to_send = if cached.is_some() {
+            metadata.etag.as_deref()
+        } else {
+            None
         };
 
-        match response {
-            Ok(response) => {
-                let etag = response.header("etag").map(|value| value.to_string());
-                let mut bytes = Vec::new();
-                response.into_reader().read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-
+        match fetch(&self.registry_url, etag_to_send) {
+            Ok(FetchOutcome::Updated { bytes, etag }) => {
                 // Validate decodability before persisting.
-                let index: RegistryIndex =
-                    serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let index: RegistryIndex = match serde_json::from_slice(&bytes) {
+                    Ok(parsed) => parsed,
+                    Err(err) => {
+                        if propagate_error {
+                            return Err(format!("Invalid registry index JSON: {err}"));
+                        }
+                        return Ok(self.cached_index());
+                    }
+                };
                 if !index.is_supported() {
+                    if propagate_error {
+                        return Err(format!(
+                            "Unsupported registry schema version: {}",
+                            index.schema_version
+                        ));
+                    }
                     return Ok(self.cached_index());
                 }
 
@@ -232,7 +281,7 @@ impl ExtensionRegistry {
 
                 Ok(Some(index))
             }
-            Err(ureq::Error::Status(code, _)) if code == 304 => {
+            Ok(FetchOutcome::NotModified) => {
                 self.write_metadata(&CacheMetadata {
                     etag: metadata.etag,
                     last_checked: Some(now),
@@ -240,7 +289,13 @@ impl ExtensionRegistry {
                 })?;
                 Ok(self.cached_index())
             }
-            Err(_) => Ok(self.cached_index()), // Network error → cached index fallback.
+            Err(err) => {
+                if propagate_error {
+                    Err(err)
+                } else {
+                    Ok(self.cached_index())
+                }
+            }
         }
     }
 
@@ -262,6 +317,33 @@ impl ExtensionRegistry {
         let mut metadata = self.read_metadata();
         metadata.last_prompted = Some(unix_now());
         let _ = self.write_metadata(&metadata);
+    }
+}
+
+enum FetchOutcome {
+    Updated {
+        bytes: Vec<u8>,
+        etag: Option<String>,
+    },
+    NotModified,
+}
+
+fn handle_ureq_response(response: Result<ureq::Response, ureq::Error>) -> Result<FetchOutcome, String> {
+    match response {
+        Ok(response) => {
+            if response.status() == 304 {
+                return Ok(FetchOutcome::NotModified);
+            }
+            let etag = response.header("etag").map(|value| value.to_string());
+            let mut bytes = Vec::new();
+            response
+                .into_reader()
+                .read_to_end(&mut bytes)
+                .map_err(|e| e.to_string())?;
+            Ok(FetchOutcome::Updated { bytes, etag })
+        }
+        Err(ureq::Error::Status(code, _)) if code == 304 => Ok(FetchOutcome::NotModified),
+        Err(err) => Err(err.to_string()),
     }
 }
 
@@ -359,5 +441,88 @@ mod tests {
         registry.metadata_cache_path();
         registry.mark_prompted();
         assert!(!registry.should_prompt_updates(UpdateBehavior::Notify, 1));
+    }
+
+    #[test]
+    fn refresh_checked_surfaces_errors_and_handles_200_and_304() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = ExtensionRegistry::new(
+            dir.path(),
+            "https://example.com/index.json",
+            "1.0.0",
+        );
+        let body = sample_index(1).into_bytes();
+
+        // 200 OK saves index and etag
+        let first = registry
+            .refresh_inner_with(true, false, true, |url, etag| {
+                assert_eq!(url, "https://example.com/index.json");
+                assert!(etag.is_none());
+                Ok(FetchOutcome::Updated {
+                    bytes: body.clone(),
+                    etag: Some("\"v1\"".to_string()),
+                })
+            })
+            .expect("200 OK")
+            .expect("index");
+        assert_eq!(first.extensions.len(), 2);
+
+        // 304 Not Modified passes stored etag and returns cached index
+        let second = registry
+            .refresh_inner_with(true, false, true, |_url, etag| {
+                assert_eq!(etag, Some("\"v1\""));
+                Ok(FetchOutcome::NotModified)
+            })
+            .expect("304 OK")
+            .expect("cached index");
+        assert_eq!(second.extensions.len(), 2);
+
+        // Network/HTTP error propagates in propagate_error=true mode, but falls back when false
+        let err = registry
+            .refresh_inner_with(true, false, true, |_url, _etag| {
+                Err("HTTP 500 Internal Server Error".to_string())
+            })
+            .expect_err("propagate_error=true must surface error");
+        assert!(err.contains("500"));
+
+        let fallback = registry
+            .refresh_inner_with(true, false, false, |_url, _etag| {
+                Err("HTTP 500 Internal Server Error".to_string())
+            })
+            .expect("propagate_error=false falls back to cache")
+            .expect("cached index");
+        assert_eq!(fallback.extensions.len(), 2);
+
+        // Stale ETag with missing index.json must NOT send If-None-Match
+        fs::remove_file(registry.index_cache_path()).unwrap();
+        let refetched = registry
+            .refresh_inner_with(true, false, true, |_url, etag| {
+                assert!(etag.is_none(), "must not send ETag without a local index cache");
+                Ok(FetchOutcome::Updated {
+                    bytes: body.clone(),
+                    etag: Some("\"v2\"".to_string()),
+                })
+            })
+            .expect("refetch OK")
+            .expect("index");
+        assert_eq!(refetched.extensions.len(), 2);
+    }
+
+    #[test]
+    fn ureq_304_ok_response_maps_to_not_modified_instead_of_empty_json_error() {
+        let resp_304 = ureq::Response::new(304, "Not Modified", "").expect("304 response");
+        assert!(matches!(
+            handle_ureq_response(Ok(resp_304)),
+            Ok(FetchOutcome::NotModified)
+        ));
+
+        let resp_200 = ureq::Response::new(200, "OK", r#"{"schemaVersion":1,"extensions":[]}"#)
+            .expect("200 response");
+        match handle_ureq_response(Ok(resp_200)).expect("200 outcome") {
+            FetchOutcome::Updated { bytes, .. } => {
+                assert!(std::str::from_utf8(&bytes).unwrap().contains("schemaVersion"));
+            }
+            FetchOutcome::NotModified => panic!("expected Updated for 200"),
+        }
     }
 }

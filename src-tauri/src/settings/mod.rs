@@ -329,12 +329,13 @@ pub struct UserSettings {
 ///    untouched legacy 15.0px default once.
 pub const SETTINGS_REVISION: u32 = 6;
 
-/// Default editor font size matching the system display baseline (fallback 16.0px).
-pub const DEFAULT_FONT_SIZE: f64 = 16.0;
+/// Default editor / UI display baseline font size matching macOS (`NSFont::systemFontSize()` = 13.0).
+pub const DEFAULT_FONT_SIZE: f64 = 13.0;
 
 /// Resolves the OS display/system UI body font size in CSS px/pt.
-/// On macOS this reads AppKit's system font size (which reflects Display/Accessibility settings);
-/// on other desktop platforms it defaults to 16.0px (standard 1rem browser baseline).
+/// On macOS this reads AppKit's system font size (13pt by default, scaling with Accessibility);
+/// on Windows and other desktop platforms it uses the matching 13.0px desktop UI baseline so
+/// UI typography, panels, tabs, and dialogs keep identical proportions across platforms.
 pub fn system_display_font_size() -> f64 {
     #[cfg(target_os = "macos")]
     {
@@ -1353,5 +1354,12 @@ mod tests {
         assert_eq!(frontend["tools.pandocCommand"], "/opt/homebrew/bin/pandoc");
         assert_eq!(frontend["graphvizCommand"], "/opt/homebrew/bin/dot");
         assert_eq!(frontend["gitCommand"], "/opt/homebrew/bin/git");
+    }
+
+    #[test]
+    fn system_display_font_size_matches_desktop_13px_baseline() {
+        let size = system_display_font_size();
+        assert!((11.0..=32.0).contains(&size));
+        assert_eq!(DEFAULT_FONT_SIZE, 13.0);
     }
 }
