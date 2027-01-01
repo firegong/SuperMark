@@ -24,6 +24,7 @@ export type SectionType =
   | 'section'
   | 'appendix'
   | 'back-matter'
+  | 'colophon'
   | 'as-is';
 export type HeadingSource = 'use-first-h1' | 'use-frontmatter-title' | 'use-filename' | 'title-override' | 'none';
 export type SeparatorKind = 'page-break' | 'empty-line' | 'ornamental-break' | 'custom';
@@ -290,6 +291,13 @@ const DEFAULT_SECTION_LAYOUTS: Record<Exclude<SectionType, 'auto'>, SectionLayou
     separatorBefore: 'page-break',
     newSpineFile: true,
   },
+  colophon: {
+    headingSource: 'use-first-h1',
+    numberingPattern: '',
+    headingShift: 0,
+    separatorBefore: 'page-break',
+    newSpineFile: true,
+  },
   'as-is': {
     headingSource: 'use-first-h1',
     numberingPattern: '',
@@ -308,6 +316,7 @@ export function cloneDefaultSectionLayouts(): Record<Exclude<SectionType, 'auto'
     section: { ...DEFAULT_SECTION_LAYOUTS.section },
     appendix: { ...DEFAULT_SECTION_LAYOUTS.appendix },
     'back-matter': { ...DEFAULT_SECTION_LAYOUTS['back-matter'] },
+    colophon: { ...DEFAULT_SECTION_LAYOUTS.colophon },
     'as-is': { ...DEFAULT_SECTION_LAYOUTS['as-is'] },
   };
 }
@@ -439,6 +448,9 @@ function inferGroupForPath(relPath: string): CompileGroup {
 
 function inferSectionTypeForPath(relPath: string, group: CompileGroup): Exclude<SectionType, 'auto'> {
   const lower = stripLeadingNumberPrefix(relPath);
+  if (/(^|\/)(colophon|copyright|imprint|판권)/.test(lower)) {
+    return 'colophon';
+  }
   if (group === 'frontMatter') {
     return 'front-matter';
   }
@@ -475,6 +487,7 @@ export function resolveSectionType(
     || fmType === 'section'
     || fmType === 'appendix'
     || fmType === 'back-matter'
+    || fmType === 'colophon'
     || fmType === 'as-is'
   ) {
     return fmType;
@@ -1730,6 +1743,25 @@ math[display="block"] {
   break-before: page;
   page-break-before: always;
 }
+.compile-colophon {
+  margin-top: 2em;
+  padding-top: 1.2em;
+  border-top: 1px solid rgba(128, 128, 128, 0.35);
+  font-size: 0.88em;
+  line-height: 1.65;
+  text-align: left;
+}
+.compile-colophon h1,
+.compile-colophon h2 {
+  font-size: 1.15em;
+  margin-top: 0;
+  margin-bottom: 0.8em;
+  text-align: left;
+}
+.compile-colophon p {
+  text-indent: 0;
+  margin: 0.35em 0;
+}
 .sm-cover {
   text-align: center;
   margin: 0;
@@ -2308,7 +2340,7 @@ export async function runCompilePipeline(
         level: p.secType === 'section' ? 2 : 1,
         markdown: '',
         sourcePaths: [],
-        epubType: p.secType === 'front-matter' ? 'frontmatter' : p.secType === 'appendix' ? 'appendix' : p.secType === 'back-matter' ? 'backmatter' : 'bodymatter',
+        epubType: p.secType === 'front-matter' ? 'frontmatter' : p.secType === 'appendix' ? 'appendix' : p.secType === 'colophon' ? 'colophon' : p.secType === 'back-matter' ? 'backmatter' : 'bodymatter',
       };
       units.push(unit);
     }
@@ -2585,11 +2617,15 @@ export async function runCompilePipeline(
       sectionId: unit.id,
       usedIds,
     });
+    const rawBody = isKepub ? instrumentXhtmlForKepub(xhtml) : xhtml;
+    const xhtmlBody = unit.epubType === 'colophon'
+      ? `<div class="compile-colophon">${rawBody}</div>`
+      : rawBody;
     sections.push({
       id: unit.id,
       fileName: unit.fileName,
       title: unit.title,
-      xhtmlBody: isKepub ? instrumentXhtmlForKepub(xhtml) : xhtml,
+      xhtmlBody,
       hasMathml,
       hasSvg,
       linear: true,

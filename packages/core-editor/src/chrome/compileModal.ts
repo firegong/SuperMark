@@ -22,6 +22,17 @@ import {
   type CompileStylePreset,
   type SectionType,
 } from './compileEngine';
+import {
+  buildCompileFolderTree,
+  collectFolderPaths,
+  hasCompileSubfolders,
+  selectOnlyCompileFolder,
+  setAllCompileItemsIncluded,
+  setCompileFolderIncluded,
+  setCompileGroupIncluded,
+  type CompileFileLeaf,
+  type CompileFolderNode,
+} from './compileTree';
 import { getOpenTabTextMap } from './documentTabs';
 import { getCurrentFolderPath } from './sidebar';
 import { createButton, createElement, setupModalTitleBar } from './utils';
@@ -86,6 +97,7 @@ const SECTION_TYPE_OPTIONS: { id: SectionType; label: string }[] = [
   { id: 'section', label: 'Section' },
   { id: 'appendix', label: 'Appendix' },
   { id: 'back-matter', label: 'Back Matter' },
+  { id: 'colophon', label: 'Colophon' },
   { id: 'as-is', label: 'As-Is' },
 ];
 
@@ -296,6 +308,9 @@ export function createCompileModal(options: CompileModalOptions): {
 
   let config: CompileConfig = createDefaultCompileConfig(folderBaseName(folderPath), [], getDocumentPath());
   let rightTab: 'metadata' | 'layout' | 'check' = 'metadata';
+  let centerViewMode: 'tree' | 'binder' = 'binder';
+  const collapsedFolders = new Set<string>();
+  let initializedCollapsedForProfileId: string | null = null;
   let sourceMap = new Map<string, string>();
   let dragState: { group: CompileGroup; index: number } | null = null;
   let lastResult: CompileResult | null = null;
@@ -576,6 +591,8 @@ export function createCompileModal(options: CompileModalOptions): {
       const cloned = cloneProfile(profile, id, `Profile ${config.profiles.length + 1}`);
       config.profiles.push(cloned);
       config.activeProfileId = id;
+      initializedCollapsedForProfileId = null;
+      centerViewMode = hasCompileSubfolders(cloned) ? 'tree' : 'binder';
       renderAll();
     }, 'markedit-compile-icon-btn'));
 
@@ -591,6 +608,8 @@ export function createCompileModal(options: CompileModalOptions): {
       createElement('span', 'markedit-compile-badge', row, p.format.toUpperCase());
       row.addEventListener('click', () => {
         config.activeProfileId = p.id;
+        initializedCollapsedForProfileId = null;
+        centerViewMode = hasCompileSubfolders(p) ? 'tree' : 'binder';
         renderAll();
       });
     }
@@ -600,6 +619,8 @@ export function createCompileModal(options: CompileModalOptions): {
       const delBtn = createButton('Delete Active Profile', () => {
         config.profiles = config.profiles.filter(p => p.id !== profile.id);
         config.activeProfileId = config.profiles[0].id;
+        initializedCollapsedForProfileId = null;
+        centerViewMode = hasCompileSubfolders(config.profiles[0]) ? 'tree' : 'binder';
         renderAll();
       }, 'markedit-chrome-button markedit-compile-danger-btn');
       delRow.appendChild(delBtn);
@@ -793,11 +814,167 @@ export function createCompileModal(options: CompileModalOptions): {
     renderRightPane();
   };
 
+  const expandFolderAndAncestors = (folderRelPath: string) => {
+    const parts = normalizeRelPosix(folderRelPath).split('/').filter(Boolean);
+    let current = '';
+    for (const seg of parts) {
+      current = current.length > 0 ? `${current}/${seg}` : seg;
+      collapsedFolders.delete(current);
+    }
+  };
+
+  const renderTreeLeafRow = (leaf: CompileFileLeaf, depth: number, container: HTMLElement) => {
+    const { item, group } = leaf;
+    const row = createElement('div', `markedit-compile-binder-row is-tree-leaf${item.include ? '' : ' is-excluded'}`, container);
+    row.dataset.itemPath = leaf.path;
+    row.style.paddingLeft = `${depth * 16 + 24}px`;
+
+    const cb = createElement('input', 'markedit-compile-check', row);
+    cb.type = 'checkbox';
+    cb.checked = item.include;
+    cb.addEventListener('change', () => {
+      item.include = cb.checked;
+      renderCenterPane();
+      renderRightPane();
+    });
+
+    const nameWrap = createElement('div', 'markedit-compile-item-info', row);
+    const nameEl = createElement('div', 'markedit-compile-item-name', nameWrap, leaf.name);
+    nameEl.title = leaf.path;
+
+    if (group !== 'body') {
+      const badgeLabel = group === 'frontMatter' ? 'Front' : 'Back';
+      createElement('span', `markedit-compile-group-badge is-${group}`, row, badgeLabel);
+    }
+
+    const typeSelect = createElement('select', 'markedit-compile-type-select', row);
+    for (const opt of SECTION_TYPE_OPTIONS) {
+      const o = document.createElement('option');
+      o.value = opt.id;
+      o.textContent = opt.label;
+      o.selected = opt.id === item.sectionType;
+      typeSelect.appendChild(o);
+    }
+    typeSelect.addEventListener('change', () => {
+      item.sectionType = typeSelect.value as SectionType;
+      renderRightPane();
+    });
+  };
+
+  const renderFolderNode = (node: CompileFolderNode, depth: number, container: HTMLElement) => {
+    const profile = getActiveProfile(config);
+    const isCollapsed = collapsedFolders.has(node.path);
+
+    const row = createElement(
+      'div',
+      `markedit-compile-folder-row${node.state === 'none' ? ' is-excluded' : ''}`,
+      container,
+    );
+    row.dataset.folderPath = node.path;
+    row.style.paddingLeft = `${depth * 16 + 8}px`;
+
+    const chevron = createButton(isCollapsed ? '▸' : '▾', () => {
+      if (collapsedFolders.has(node.path)) {
+        collapsedFolders.delete(node.path);
+      } else {
+        collapsedFolders.add(node.path);
+      }
+      renderCenterPane();
+    }, 'markedit-compile-folder-chevron');
+    chevron.setAttribute('aria-expanded', String(!isCollapsed));
+    chevron.setAttribute('aria-label', isCollapsed ? `Expand ${node.name}` : `Collapse ${node.name}`);
+    row.appendChild(chevron);
+
+    const cb = createElement('input', 'markedit-compile-check markedit-compile-folder-check', row);
+    cb.type = 'checkbox';
+    cb.checked = node.state === 'all';
+    cb.indeterminate = node.state === 'partial';
+    cb.setAttribute('aria-label', `Toggle folder ${node.path}`);
+    cb.addEventListener('change', () => {
+      setCompileFolderIncluded(profile, node.path, cb.checked);
+      renderCenterPane();
+      renderRightPane();
+    });
+
+    const labelBtn = createElement('button', 'markedit-compile-folder-name', row);
+    labelBtn.type = 'button';
+    labelBtn.textContent = `📁 ${node.name}`;
+    labelBtn.title = node.path;
+    labelBtn.addEventListener('click', () => {
+      if (collapsedFolders.has(node.path)) {
+        collapsedFolders.delete(node.path);
+      } else {
+        collapsedFolders.add(node.path);
+      }
+      renderCenterPane();
+    });
+
+    createElement('span', 'markedit-compile-folder-count', row, `${node.includedCount}/${node.totalCount}`);
+
+    const onlyBtn = createButton('이 폴더만', () => {
+      selectOnlyCompileFolder(profile, node.path);
+      expandFolderAndAncestors(node.path);
+      renderCenterPane();
+      renderRightPane();
+    }, 'markedit-compile-only-btn');
+    onlyBtn.title = '이 폴더의 파일만 선택하고 나머지 해제';
+    row.appendChild(onlyBtn);
+
+    if (!isCollapsed) {
+      for (const childFolder of node.folders) {
+        renderFolderNode(childFolder, depth + 1, container);
+      }
+      for (const fileLeaf of node.files) {
+        renderTreeLeafRow(fileLeaf, depth + 1, container);
+      }
+    }
+  };
+
+  const renderFolderTreeView = (container: HTMLElement) => {
+    const profile = getActiveProfile(config);
+    const root = buildCompileFolderTree(profile);
+    if (root.totalCount === 0) {
+      createElement('div', 'markedit-compile-empty', container, 'No files in this project.');
+      return;
+    }
+    if (initializedCollapsedForProfileId !== profile.id) {
+      initializedCollapsedForProfileId = profile.id;
+      collapsedFolders.clear();
+      if (root.totalCount > 20) {
+        for (const topFolder of root.folders) {
+          if (topFolder.includedCount === 0) {
+            collapsedFolders.add(topFolder.path);
+          }
+        }
+      }
+    }
+
+    const list = createElement('div', 'markedit-compile-binder-list markedit-compile-tree-list', container);
+    for (const folderNode of root.folders) {
+      renderFolderNode(folderNode, 0, list);
+    }
+    for (const fileLeaf of root.files) {
+      renderTreeLeafRow(fileLeaf, 0, list);
+    }
+  };
+
   const renderGroupSection = (group: CompileGroup, label: string, container: HTMLElement) => {
     const profile = getActiveProfile(config);
     const items = profile[group];
+    const includedCount = items.filter(i => i.include).length;
     const header = createElement('div', 'markedit-compile-group-head', container);
-    createElement('span', '', header, `${label} (${items.filter(i => i.include).length}/${items.length})`);
+    const groupCb = createElement('input', 'markedit-compile-check', header);
+    groupCb.type = 'checkbox';
+    groupCb.disabled = items.length === 0;
+    groupCb.checked = items.length > 0 && includedCount === items.length;
+    groupCb.indeterminate = includedCount > 0 && includedCount < items.length;
+    groupCb.setAttribute('aria-label', `Toggle ${label}`);
+    groupCb.addEventListener('change', () => {
+      setCompileGroupIncluded(profile, group, groupCb.checked);
+      renderCenterPane();
+      renderRightPane();
+    });
+    createElement('span', '', header, `${label} (${includedCount}/${items.length})`);
 
     const list = createElement('div', 'markedit-compile-binder-list', container);
     if (items.length === 0) {
@@ -833,8 +1010,7 @@ export function createCompileModal(options: CompileModalOptions): {
       cb.checked = item.include;
       cb.addEventListener('change', () => {
         item.include = cb.checked;
-        row.classList.toggle('is-excluded', !cb.checked);
-        renderCenterSummary();
+        renderCenterPane();
         renderRightPane();
       });
 
@@ -877,15 +1053,19 @@ export function createCompileModal(options: CompileModalOptions): {
   };
 
   const renderCenterPane = () => {
+    const prevScroll = centerPane.querySelector<HTMLElement>('.markedit-compile-center-scroll');
+    const savedScrollTop = prevScroll?.scrollTop ?? 0;
+
     centerPane.innerHTML = '';
+    const profile = getActiveProfile(config);
     const head = createElement('div', 'markedit-compile-section-head', centerPane);
     createElement('span', '', head, 'Contents (Binder)');
     const syncBtn = createButton('Sync Folder', () => {
       void (async () => {
         const files = await fetchWorkspaceMarkdownFiles(folderPath);
-        const profile = getActiveProfile(config);
-        const updated = syncProfileWithWorkspaceFiles(profile, files);
-        const idx = config.profiles.findIndex(p => p.id === profile.id);
+        const active = getActiveProfile(config);
+        const updated = syncProfileWithWorkspaceFiles(active, files);
+        const idx = config.profiles.findIndex(p => p.id === active.id);
         if (idx >= 0) {
           config.profiles[idx] = updated;
         }
@@ -897,10 +1077,62 @@ export function createCompileModal(options: CompileModalOptions): {
     }, 'markedit-chrome-button markedit-compile-small-btn');
     head.appendChild(syncBtn);
 
+    const toolbar = createElement('div', 'markedit-compile-center-toolbar', centerPane);
+    const viewToggle = createElement('div', 'markedit-compile-view-toggle', toolbar);
+    const treeBtn = createButton('폴더 트리', () => {
+      centerViewMode = 'tree';
+      renderCenterPane();
+    }, `markedit-compile-view-btn${centerViewMode === 'tree' ? ' is-active' : ''}`);
+    treeBtn.dataset.view = 'tree';
+    const binderBtn = createButton('그룹 순서', () => {
+      centerViewMode = 'binder';
+      renderCenterPane();
+    }, `markedit-compile-view-btn${centerViewMode === 'binder' ? ' is-active' : ''}`);
+    binderBtn.dataset.view = 'binder';
+    viewToggle.append(treeBtn, binderBtn);
+
+    const bulkActions = createElement('div', 'markedit-compile-bulk-actions', toolbar);
+    bulkActions.appendChild(createButton('전체 선택', () => {
+      setAllCompileItemsIncluded(profile, true);
+      renderCenterPane();
+      renderRightPane();
+    }, 'markedit-chrome-button markedit-compile-small-btn'));
+    bulkActions.appendChild(createButton('전체 해제', () => {
+      setAllCompileItemsIncluded(profile, false);
+      renderCenterPane();
+      renderRightPane();
+    }, 'markedit-chrome-button markedit-compile-small-btn'));
+
+    if (centerViewMode === 'tree') {
+      const root = buildCompileFolderTree(profile);
+      const allPaths = collectFolderPaths(root);
+      if (allPaths.length > 0) {
+        const anyExpanded = allPaths.some(p => !collapsedFolders.has(p));
+        bulkActions.appendChild(createButton(anyExpanded ? '모두 접기' : '모두 펼침', () => {
+          if (anyExpanded) {
+            for (const p of allPaths) {
+              collapsedFolders.add(p);
+            }
+          } else {
+            collapsedFolders.clear();
+          }
+          renderCenterPane();
+        }, 'markedit-chrome-button markedit-compile-small-btn'));
+      }
+    }
+
     const scroll = createElement('div', 'markedit-compile-center-scroll', centerPane);
-    renderGroupSection('frontMatter', 'Front Matter', scroll);
-    renderGroupSection('body', 'Body', scroll);
-    renderGroupSection('backMatter', 'Back Matter', scroll);
+    if (centerViewMode === 'tree') {
+      renderFolderTreeView(scroll);
+    } else {
+      renderGroupSection('frontMatter', 'Front Matter', scroll);
+      renderGroupSection('body', 'Body', scroll);
+      renderGroupSection('backMatter', 'Back Matter', scroll);
+    }
+
+    if (savedScrollTop > 0) {
+      scroll.scrollTop = savedScrollTop;
+    }
 
     centerSummaryEl = createElement('div', 'markedit-compile-center-summary', centerPane);
     renderCenterSummary();
@@ -1152,6 +1384,8 @@ export function createCompileModal(options: CompileModalOptions): {
   renderAll();
   void (async () => {
     config = await loadWorkspaceCompileConfig(folderPath);
+    initializedCollapsedForProfileId = null;
+    centerViewMode = hasCompileSubfolders(getActiveProfile(config)) ? 'tree' : 'binder';
     await Promise.all([loadSourcesPreview(), loadExistingCoverPreview()]);
     renderAll();
     statusEl.textContent = folderPath !== null

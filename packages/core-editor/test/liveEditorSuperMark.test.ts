@@ -1,10 +1,19 @@
 /**
  * @jest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { createLivePreviewExtension } from '../src/chrome/liveEditorPreview';
+import {
+  DEFAULT_LIVE_PREVIEW_ELEMENTS,
+  createLivePreviewExtension,
+  livePreviewExtension,
+  setEditorLivePreview,
+  setLivePreviewElements,
+} from '../src/chrome/liveEditorPreview';
+import { setMarkdownPreviewMode } from '../src/chrome/markdownPreview';
+import { initChromeUI } from '../src/chrome';
+import { setDocumentPath } from '../src/common/documentPath';
 import { setMarkdownSyntaxStandard } from '../src/modules/markdown-renderer';
 
 function mountHybridView(doc: string, selectionAnchor?: number): { view: EditorView; host: HTMLDivElement } {
@@ -243,5 +252,208 @@ describe('Hybrid View SuperMark Specification Alignment', () => {
     expect(view.dom.querySelector('.cm-live-image-wrap.is-active-preview')).not.toBeNull();
 
     view.destroy();
+  });
+
+  test('setEditorLivePreview always re-syncs active editor compartment even when config flag matches', () => {
+    setDocumentPath('/tmp/doc.md');
+    (window as unknown as { config: Record<string, unknown> }).config = { livePreview: false };
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const doc = ['Top', '', '| A | B |', '| - | - |', '| 1 | 2 |', '', 'Bottom'].join('\n');
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        selection: { anchor: doc.length },
+        extensions: [EditorView.editable.of(true), livePreviewExtension()],
+      }),
+      parent: host,
+    });
+    (window as unknown as { editor: EditorView }).editor = view;
+
+    expect(view.dom.querySelector('table.cm-live-table')).toBeNull();
+    // Simulate stale config flag already true while compartment is still empty
+    (window as unknown as { config: Record<string, unknown> }).config.livePreview = true;
+    setEditorLivePreview(true);
+    expect(view.dom.querySelector('table.cm-live-table')).not.toBeNull();
+
+    view.destroy();
+    delete (window as unknown as { editor?: EditorView }).editor;
+    setDocumentPath(null);
+  });
+
+  test('ImageWidget clears fallback and restores image visibility on load recovery', () => {
+    setDocumentPath('/tmp/doc.md');
+    const doc = ['Line above', '![Diagram](images/diag.png)', 'Line below'].join('\n');
+    const { view } = mountHybridView(doc, 0);
+
+    const img = view.dom.querySelector<HTMLImageElement>('.cm-live-image-wrap img');
+    expect(img).not.toBeNull();
+    img?.dispatchEvent(new Event('error'));
+    expect(img?.style.display).toBe('none');
+    expect(view.dom.querySelector('.cm-live-image-fallback')).not.toBeNull();
+
+    img?.dispatchEvent(new Event('load'));
+    expect(img?.style.display).toBe('');
+    expect(view.dom.querySelector('.cm-live-image-fallback')).toBeNull();
+
+    view.destroy();
+    setDocumentPath(null);
+  });
+
+  test('pointer-lock releases on pointerup, visibilitychange, and keyboard selection', () => {
+    const doc = ['Top line', 'Check [diagram](https://example.com/path.png) end'].join('\n');
+    const { view } = mountHybridView(doc, 0);
+
+    // 1. Release on pointerup
+    view.contentDOM.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+    const line2 = view.state.doc.line(2);
+    view.dispatch({ selection: { anchor: line2.from + 8 } });
+    expect(view.dom.querySelectorAll('.cm-live-link-text').length).toBe(1);
+    window.dispatchEvent(new Event('pointerup'));
+    expect(view.dom.querySelectorAll('.cm-live-link-text').length).toBe(0);
+
+    // 2. Release on visibilitychange
+    view.dispatch({ selection: { anchor: 0 } });
+    view.contentDOM.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+    view.dispatch({ selection: { anchor: line2.from + 8 } });
+    expect(view.dom.querySelectorAll('.cm-live-link-text').length).toBe(1);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(view.dom.querySelectorAll('.cm-live-link-text').length).toBe(0);
+
+    // 3. Release on keyboard selection transaction
+    view.dispatch({ selection: { anchor: 0 } });
+    view.contentDOM.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+    view.dispatch({ selection: { anchor: line2.from + 8 }, userEvent: 'select.keyboard' });
+    expect(view.dom.querySelectorAll('.cm-live-link-text').length).toBe(0);
+
+    view.destroy();
+  });
+
+  test('toggleEditorLivePreview switches out of preview mode and keeps Hybrid View active on mode transitions', () => {
+    document.body.innerHTML = '';
+    const editorDiv = document.createElement('div');
+    editorDiv.id = 'editor';
+    document.body.appendChild(editorDiv);
+    setDocumentPath('/tmp/doc.md');
+    (window as unknown as { config: Record<string, unknown> }).config = { livePreview: false };
+    (window as unknown as { webModules: unknown }).webModules = {
+      core: { getEditorText: () => '', restoreFocus: () => undefined },
+      selection: { getText: () => '' },
+      search: { setState: () => undefined },
+      toc: { getTableOfContents: () => [] },
+    };
+    const doc = ['Top', '', '| A | B |', '| - | - |', '| 1 | 2 |', '', 'Bottom'].join('\n');
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        selection: { anchor: doc.length },
+        extensions: [EditorView.editable.of(true), livePreviewExtension()],
+      }),
+      parent: editorDiv,
+    });
+    (window as unknown as { editor: EditorView }).editor = view;
+
+    initChromeUI();
+    setMarkdownPreviewMode('preview');
+    expect(document.body.classList.contains('markedit-mode-preview')).toBe(true);
+
+    // Toggle Hybrid View ON while in preview mode -> exits preview to editor with Hybrid active
+    window.chromeUI?.toggleEditorLivePreview();
+    expect(document.body.classList.contains('markedit-mode-preview')).toBe(false);
+    expect(document.body.classList.contains('markedit-mode-hybrid')).toBe(true);
+    expect(view.dom.querySelector('table.cm-live-table')).not.toBeNull();
+
+    // Switching split -> editor and preview -> editor keeps Hybrid View active
+    setMarkdownPreviewMode('split');
+    expect(view.dom.querySelector('table.cm-live-table')).toBeNull();
+    setMarkdownPreviewMode('editor');
+    expect(document.body.classList.contains('markedit-mode-hybrid')).toBe(true);
+    expect(view.dom.querySelector('table.cm-live-table')).not.toBeNull();
+
+    setMarkdownPreviewMode('preview');
+    setMarkdownPreviewMode('editor');
+    expect(document.body.classList.contains('markedit-mode-hybrid')).toBe(true);
+    expect(view.dom.querySelector('table.cm-live-table')).not.toBeNull();
+
+    view.destroy();
+    delete (window as unknown as { editor?: EditorView }).editor;
+    setDocumentPath(null);
+  });
+
+  test('skips redundant live preview dispatches when settings sync repeats the active state', () => {
+    document.body.innerHTML = '';
+    const editorDiv = document.createElement('div');
+    editorDiv.id = 'editor';
+    document.body.appendChild(editorDiv);
+    setDocumentPath('/tmp/sync.md');
+    setMarkdownPreviewMode('editor');
+    (window as unknown as { config: Record<string, unknown> }).config = {
+      livePreview: true,
+      livePreviewElements: { ...DEFAULT_LIVE_PREVIEW_ELEMENTS },
+    };
+    const doc = ['Top', '', '| A | B |', '| - | - |', '| 1 | 2 |', '', 'Bottom'].join('\n');
+    const view = new EditorView({
+      state: EditorState.create({
+        doc,
+        selection: { anchor: doc.length },
+        extensions: [EditorView.editable.of(true), livePreviewExtension()],
+      }),
+      parent: editorDiv,
+    });
+    (window as unknown as { editor: EditorView }).editor = view;
+    const dispatchSpy = jest.spyOn(view, 'dispatch');
+
+    // Sync initial state matching the already-active compartment & elements
+    expect(setEditorLivePreview(true)).toBe(false);
+    expect(setLivePreviewElements({ ...DEFAULT_LIVE_PREVIEW_ELEMENTS })).toBe(false);
+    expect(dispatchSpy).not.toHaveBeenCalled();
+
+    // Simulate Rust build_live_sync_js mutating window.config in place with identical values
+    Object.assign(window.config, {
+      livePreview: true,
+      livePreviewElements: { ...DEFAULT_LIVE_PREVIEW_ELEMENTS },
+    });
+    expect(setEditorLivePreview(true)).toBe(false);
+    expect(setLivePreviewElements({ ...DEFAULT_LIVE_PREVIEW_ELEMENTS })).toBe(false);
+    expect(dispatchSpy).not.toHaveBeenCalled();
+
+    // Changing an element flag DOES reconfigure
+    expect(setLivePreviewElements({ ...DEFAULT_LIVE_PREVIEW_ELEMENTS, tables: false })).toBe(true);
+    expect(dispatchSpy).toHaveBeenCalledTimes(1);
+    dispatchSpy.mockClear();
+
+    // Turning livePreview off DOES reconfigure and returns true
+    expect(setEditorLivePreview(false)).toBe(true);
+    expect(dispatchSpy).toHaveBeenCalledTimes(1);
+    dispatchSpy.mockClear();
+
+    // Repeating off does NOT reconfigure
+    expect(setEditorLivePreview(false)).toBe(false);
+    expect(setLivePreviewElements({ ...DEFAULT_LIVE_PREVIEW_ELEMENTS, tables: false })).toBe(false);
+    expect(dispatchSpy).not.toHaveBeenCalled();
+
+    dispatchSpy.mockRestore();
+    view.destroy();
+    delete (window as unknown as { editor?: EditorView }).editor;
+    setDocumentPath(null);
+  });
+
+  test('does not throw when window.editor is still the DOM div before resetEditor', () => {
+    document.body.innerHTML = '';
+    const editorDiv = document.createElement('div');
+    editorDiv.id = 'editor';
+    document.body.appendChild(editorDiv);
+    setDocumentPath(null);
+    (window as unknown as { editor: unknown }).editor = editorDiv;
+    (window as unknown as { config: Record<string, unknown> }).config = {
+      livePreview: false,
+      livePreviewElements: { ...DEFAULT_LIVE_PREVIEW_ELEMENTS },
+    };
+
+    expect(() => setEditorLivePreview(true)).not.toThrow();
+    expect(() => setLivePreviewElements({ tables: false })).not.toThrow();
+    expect(() => setEditorLivePreview(false)).not.toThrow();
+
+    delete (window as unknown as { editor?: unknown }).editor;
   });
 });

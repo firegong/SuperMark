@@ -63,17 +63,17 @@ const VIEW_MODES: readonly { id: ViewMode; label: string }[] = [
 ];
 
 const ICONS = {
-  sidebar: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="10.8" rx="2"/><line x1="6" y1="2.6" x2="6" y2="13.4"/><line x1="3.4" y1="5.6" x2="4.6" y2="5.6"/><line x1="3.4" y1="7.8" x2="4.6" y2="7.8"/></svg>',
-  openFile: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.2h5.2L12.5 5.5v8.3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3.2a1 1 0 0 1 1-1z"/><path d="M9 2.2v3.5h3.5"/></svg>',
-  openFolder: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.2a1 1 0 0 1 1-1h3.2l1.4 1.6H13a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.2z"/></svg>',
-  openGit: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.1" y="3.1" width="9.8" height="9.8" rx="1.7" transform="rotate(45 8 8)"/><line x1="5.8" y1="3.3" x2="8" y2="5.5"/><line x1="8" y1="5.5" x2="8" y2="11.2"/><line x1="8" y1="5.5" x2="10.9" y2="8.4"/><circle cx="8" cy="5.5" r="1.05" fill="currentColor" stroke="none"/><circle cx="8" cy="11.2" r="1.05" fill="currentColor" stroke="none"/><circle cx="10.9" cy="8.4" r="1.05" fill="currentColor" stroke="none"/></svg>',
-  quickOpen: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.2"/><line x1="10.4" y1="10.4" x2="13.6" y2="13.6"/></svg>',
-  settings: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.9v1.5M8 12.6v1.5M2.7 4.9l1.3.8M12 10.3l1.3.8M2.7 11.1l1.3-.8M12 5.7l1.3-.8"/></svg>',
-  lineNumbers: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6.5" y1="4" x2="13.5" y2="4"/><line x1="6.5" y1="8" x2="13.5" y2="8"/><line x1="6.5" y1="12" x2="13.5" y2="12"/><path d="M2.5 4.8V3.2l-.7.5"/><path d="M2.1 7.6c.4-.6 1.4-.5 1.4.2 0 .5-.8.8-1.4 1.3h1.5"/><path d="M2.1 11.2c.5-.4 1.4-.3 1.4.3 0 .4-.4.6-.8.6.5 0 .9.2.9.6 0 .7-1 .8-1.5.4"/></svg>',
-  properties: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.6" width="12" height="10.8" rx="1.8"/><circle cx="4.8" cy="5.7" r="0.65" fill="currentColor" stroke="none"/><circle cx="4.8" cy="8" r="0.65" fill="currentColor" stroke="none"/><circle cx="4.8" cy="10.3" r="0.65" fill="currentColor" stroke="none"/><line x1="6.8" y1="5.7" x2="11.5" y2="5.7"/><line x1="6.8" y1="8" x2="11.5" y2="8"/><line x1="6.8" y1="10.3" x2="11.5" y2="10.3"/></svg>',
-  bookmark: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 2.4h7.6a.8.8 0 0 1 .8.8v10.6L8 10.6l-4.6 3.2V3.2a.8.8 0 0 1 .8-.8z"/></svg>',
-  hybrid: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3.8" y1="2.2" x2="12.2" y2="2.2"/><line x1="2.8" y1="4.4" x2="13.2" y2="4.4"/><rect x="2" y="6.6" width="12" height="7.2" rx="1.6"/><path d="M8 8.2l.55 1.55L10.1 10.3l-1.55.55L8 12.4l-.55-1.55-1.55-.55 1.55-.55z" fill="currentColor" stroke="none"/></svg>',
-  tools: '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle cx="5.2" cy="8" r="0.85" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="0.85" fill="currentColor" stroke="none"/><circle cx="10.8" cy="8" r="0.85" fill="currentColor" stroke="none"/></svg>',
+  sidebar: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="2.6" width="12.4" height="10.8" rx="2"/><line x1="6" y1="2.6" x2="6" y2="13.4"/><line x1="3.4" y1="5.6" x2="4.6" y2="5.6"/><line x1="3.4" y1="7.8" x2="4.6" y2="7.8"/></svg>',
+  openFile: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.2h5.2L12.5 5.5v8.3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V3.2a1 1 0 0 1 1-1z"/><path d="M9 2.2v3.5h3.5"/></svg>',
+  openFolder: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.2a1 1 0 0 1 1-1h3.2l1.4 1.6H13a1 1 0 0 1 1 1v6.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4.2z"/></svg>',
+  openGit: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.1" y="3.1" width="9.8" height="9.8" rx="1.7" transform="rotate(45 8 8)"/><line x1="5.8" y1="3.3" x2="8" y2="5.5"/><line x1="8" y1="5.5" x2="8" y2="11.2"/><line x1="8" y1="5.5" x2="10.9" y2="8.4"/><circle cx="8" cy="5.5" r="1.05" fill="currentColor" stroke="none"/><circle cx="8" cy="11.2" r="1.05" fill="currentColor" stroke="none"/><circle cx="10.9" cy="8.4" r="1.05" fill="currentColor" stroke="none"/></svg>',
+  quickOpen: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.2" cy="7.2" r="4.2"/><line x1="10.4" y1="10.4" x2="13.6" y2="13.6"/></svg>',
+  settings: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
+  lineNumbers: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6.5" y1="4" x2="13.5" y2="4"/><line x1="6.5" y1="8" x2="13.5" y2="8"/><line x1="6.5" y1="12" x2="13.5" y2="12"/><path d="M2.5 4.8V3.2l-.7.5"/><path d="M2.1 7.6c.4-.6 1.4-.5 1.4.2 0 .5-.8.8-1.4 1.3h1.5"/><path d="M2.1 11.2c.5-.4 1.4-.3 1.4.3 0 .4-.4.6-.8.6.5 0 .9.2.9.6 0 .7-1 .8-1.5.4"/></svg>',
+  properties: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.6" width="12" height="10.8" rx="1.8"/><circle cx="4.8" cy="5.7" r="0.65" fill="currentColor" stroke="none"/><circle cx="4.8" cy="8" r="0.65" fill="currentColor" stroke="none"/><circle cx="4.8" cy="10.3" r="0.65" fill="currentColor" stroke="none"/><line x1="6.8" y1="5.7" x2="11.5" y2="5.7"/><line x1="6.8" y1="8" x2="11.5" y2="8"/><line x1="6.8" y1="10.3" x2="11.5" y2="10.3"/></svg>',
+  bookmark: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 2.4h7.6a.8.8 0 0 1 .8.8v10.6L8 10.6l-4.6 3.2V3.2a.8.8 0 0 1 .8-.8z"/></svg>',
+  hybrid: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3.8" y1="2.2" x2="12.2" y2="2.2"/><line x1="2.8" y1="4.4" x2="13.2" y2="4.4"/><rect x="2" y="6.6" width="12" height="7.2" rx="1.6"/><path d="M8 8.2l.55 1.55L10.1 10.3l-1.55.55L8 12.4l-.55-1.55-1.55-.55 1.55-.55z" fill="currentColor" stroke="none"/></svg>',
+  tools: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" aria-hidden="true"><circle cx="8" cy="8" r="6"/><circle cx="5.2" cy="8" r="0.85" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="0.85" fill="currentColor" stroke="none"/><circle cx="10.8" cy="8" r="0.85" fill="currentColor" stroke="none"/></svg>',
 };
 
 const FONT = 'var(--chrome-sidebar-font-family, var(--chrome-ui-font-family, -apple-system, BlinkMacSystemFont, sans-serif))';
@@ -102,12 +102,12 @@ body.supermark-desktop-shell > #markedit-app-layout {
   #supermark-top-toolbar { display: none !important; }
 }
 
-/* SuperBook Top Toolbar (matches Swift macOS 44px bar) */
+/* SuperBook Top Toolbar (matches SwiftUI macOS 44pt bar + 1px divider = 45px) */
 #supermark-top-toolbar {
   position: relative;
-  flex: 0 0 44px;
-  height: 44px;
-  min-height: 44px;
+  flex: 0 0 45px;
+  height: 45px;
+  min-height: 45px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -134,7 +134,8 @@ body.supermark-desktop-shell > #markedit-app-layout {
   padding: 0;
   margin: 0;
   border-radius: 999px;
-  border: 0.5px solid rgba(128, 128, 128, 0.22);
+  border: none;
+  box-shadow: inset 0 0 0 0.5px rgba(128, 128, 128, 0.18);
   background: rgba(128, 128, 128, 0.12);
   color: var(--chrome-text, var(--chrome-fg, #1d1d1f));
   display: inline-flex;
@@ -142,14 +143,20 @@ body.supermark-desktop-shell > #markedit-app-layout {
   justify-content: center;
   cursor: pointer;
   box-sizing: border-box;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+.supermark-toolbar-pill > svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  flex-shrink: 0;
 }
 .supermark-toolbar-pill:hover:not(.is-active) {
   background: rgba(128, 128, 128, 0.22);
 }
 .supermark-toolbar-pill.is-active {
   background: var(--supermark-active-blue) !important;
-  border-color: var(--supermark-active-blue) !important;
+  box-shadow: inset 0 0 0 0.5px var(--supermark-active-blue) !important;
   color: #ffffff !important;
 }
 .supermark-toolbar-pill[hidden] {
@@ -157,17 +164,17 @@ body.supermark-desktop-shell > #markedit-app-layout {
 }
 .supermark-pin-badge {
   position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 12px;
-  height: 12px;
+  top: -4px;
+  right: -4px;
+  width: 13px;
+  height: 13px;
   border-radius: 999px;
   background: #f59e0b;
   color: #ffffff;
   display: none;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 0 0 1.5px var(--chrome-tab-strip-bg, #f4f4f6);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
   pointer-events: none;
 }
 .supermark-toolbar-pill.is-pinned .supermark-pin-badge {
@@ -186,22 +193,27 @@ body.supermark-desktop-shell > #markedit-app-layout {
   display: inline-flex;
   align-items: center;
   background: rgba(128, 128, 128, 0.14);
-  border: 0.5px solid rgba(128, 128, 128, 0.18);
+  border: none;
+  box-shadow: inset 0 0 0 0.5px rgba(128, 128, 128, 0.16);
 }
 .supermark-mode-btn {
   appearance: none;
   flex: 1 1 0;
   min-width: 0;
   height: 100%;
+  padding: 0;
+  margin: 0;
   border: none;
   outline: none;
   border-radius: 999px;
   background: transparent;
   color: var(--chrome-text, var(--chrome-fg, #1d1d1f));
   opacity: 0.85;
-  font-family: ${FONT};
-  font-size: 15px;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', var(--chrome-ui-font-family, system-ui, sans-serif);
+  font-size: 16px;
   font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -217,15 +229,15 @@ body.supermark-desktop-shell > #markedit-app-layout {
   color: #ffffff !important;
   opacity: 1;
 }
-@media (max-width: 820px) {
+@media (max-width: 760px) {
   .supermark-mode-segmented {
     position: static;
     transform: none;
-    width: 210px;
-    flex: 0 1 210px;
+    width: 203px;
+    flex: 0 1 203px;
   }
   .supermark-mode-btn {
-    font-size: 13px;
+    font-size: 14px;
   }
 }
 
@@ -633,6 +645,9 @@ function syncTopToolbarState(): void {
     const live = isEditorLivePreview();
     hybridBtn.classList.toggle('is-active', live);
     hybridBtn.setAttribute('aria-pressed', String(live));
+    hybridBtn.title = live
+      ? 'Hybrid View (Live Preview in Editor: On)'
+      : 'Hybrid View (Live Preview in Editor: Off)';
   }
 }
 
@@ -853,6 +868,7 @@ function mountTopToolbar(): void {
   if (!toolbarListenersAttached) {
     toolbarListenersAttached = true;
     window.addEventListener('markedit-view-state-changed', syncTopToolbarState);
+    window.addEventListener('markedit-settings-synced', syncTopToolbarState);
     window.addEventListener('markedit-frontmatter-changed', syncTopToolbarState);
     window.addEventListener('markedit-editor-reset', syncTopToolbarState);
     window.addEventListener('markedit-sidebar-pin-changed', syncTopToolbarState);

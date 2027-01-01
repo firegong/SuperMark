@@ -1065,6 +1065,7 @@ export function createSettingsModal(
         break;
       case 'showLineNumbers':
         configModule?.setShowLineNumbers?.({ enabled: Boolean(value) });
+        window.dispatchEvent(new Event('markedit-settings-synced'));
         break;
       case 'showActiveLineIndicator':
         configModule?.setShowActiveLineIndicator?.({ enabled: Boolean(value) });

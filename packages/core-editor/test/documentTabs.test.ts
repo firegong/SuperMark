@@ -1,5 +1,7 @@
 import { describe, expect, test, beforeEach, afterEach, jest } from '@jest/globals';
+import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { livePreviewExtension, setEditorLivePreview } from '../src/chrome/liveEditorPreview';
 import { history } from '../src/@vendor/commands/history';
 import {
   closeTab,
@@ -285,5 +287,60 @@ describe('Document Tabs & Session Restoration (M8.4)', () => {
     // Escape dismisses tab context menu
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(document.querySelector('.markedit-doc-tab-context-backdrop')).toBeNull();
+  });
+
+  test('switching tabs always re-syncs Hybrid View compartment with current toggle', () => {
+    resetTabsForTesting();
+    document.body.innerHTML = '';
+    const editorHost = document.createElement('div');
+    editorHost.id = 'editor';
+    document.body.appendChild(editorHost);
+
+    const sampleDoc = ['Top', '', '| A | B |', '| - | - |', '| 1 | 2 |', '', 'Bottom'].join('\n');
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: sampleDoc,
+        selection: { anchor: sampleDoc.length },
+        extensions: [livePreviewExtension()],
+      }),
+      parent: editorHost,
+    });
+    window.editor = view;
+    window.config = { defaultLineBreak: '\n', livePreview: false } as unknown as Config;
+    setDocumentPath('/tab-a.md');
+    initDocumentTabs(document.body);
+
+    const tabA = getActiveTab();
+    expect(tabA).not.toBeNull();
+
+    // Open Tab B while Hybrid View is OFF (captures OFF compartment in Tab A)
+    const tabB = createNewTab();
+    tabB.filePath = '/tab-b.md';
+    tabB.editorState = EditorState.create({
+      doc: sampleDoc,
+      selection: { anchor: sampleDoc.length },
+      extensions: [livePreviewExtension()],
+    });
+    setDocumentPath('/tab-b.md');
+    view.setState(tabB.editorState);
+    expect(view.dom.querySelector('table.cm-live-table')).toBeNull();
+
+    // Enable Hybrid View ON Tab B, then switch back to Tab A (which had stale OFF state)
+    setEditorLivePreview(true);
+    expect(view.dom.querySelector('table.cm-live-table')).not.toBeNull();
+
+    if (tabA !== null) {
+      switchTab(tabA.id);
+    }
+    expect(view.dom.querySelector('table.cm-live-table')).not.toBeNull();
+
+    // Disable Hybrid View on Tab A, then switch back to Tab B (which had stale ON state)
+    setEditorLivePreview(false);
+    expect(view.dom.querySelector('table.cm-live-table')).toBeNull();
+
+    switchTab(tabB.id);
+    expect(view.dom.querySelector('table.cm-live-table')).toBeNull();
+
+    view.destroy();
   });
 });

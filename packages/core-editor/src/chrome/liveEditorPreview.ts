@@ -27,7 +27,7 @@ const pointerLockField = StateField.define<PointerLockState | null>({
         return effect.value;
       }
     }
-    if (tr.docChanged) {
+    if (tr.docChanged || tr.reconfigured || tr.isUserEvent('select.keyboard') || tr.isUserEvent('input')) {
       return null;
     }
     return value;
@@ -904,15 +904,9 @@ class ImageWidget extends WidgetType {
     if (this.width !== '') {
       img.style.width = this.width;
     }
-    img.addEventListener('error', () => {
-      if (wrapper.querySelector('.cm-live-image-fallback') !== null) {
-        return;
-      }
-      img.style.display = 'none';
-      const fallback = document.createElement('span');
-      fallback.className = 'cm-live-image-fallback';
-      fallback.textContent = `Image not found: ${this.alt || this.src}`;
-      wrapper.appendChild(fallback);
+    img.addEventListener('load', () => {
+      img.style.display = '';
+      wrapper.querySelector('.cm-live-image-fallback')?.remove();
     });
     wrapper.appendChild(img);
 
@@ -924,6 +918,16 @@ class ImageWidget extends WidgetType {
     }
 
     resolvePreviewImages(wrapper);
+    img.addEventListener('error', () => {
+      if (wrapper.querySelector('.cm-live-image-fallback') !== null) {
+        return;
+      }
+      img.style.display = 'none';
+      const fallback = document.createElement('span');
+      fallback.className = 'cm-live-image-fallback';
+      fallback.textContent = `Image not found: ${this.alt || this.src}`;
+      wrapper.appendChild(fallback);
+    });
     disableImageDragging(wrapper);
     attachClickToEdit(wrapper, view, event => {
       if (this.previewOnly) {
@@ -1937,15 +1941,21 @@ export function createLivePreviewExtension(): Extension {
       };
       this.view.contentDOM.addEventListener('mousedown', this.onMouseDown, true);
       window.addEventListener('mouseup', this.release, true);
+      window.addEventListener('pointerup', this.release, true);
+      window.addEventListener('dragend', this.release, true);
       window.addEventListener('pointercancel', this.release, true);
       window.addEventListener('blur', this.release);
+      document.addEventListener('visibilitychange', this.release);
     }
 
     destroy(): void {
       this.view.contentDOM.removeEventListener('mousedown', this.onMouseDown, true);
       window.removeEventListener('mouseup', this.release, true);
+      window.removeEventListener('pointerup', this.release, true);
+      window.removeEventListener('dragend', this.release, true);
       window.removeEventListener('pointercancel', this.release, true);
       window.removeEventListener('blur', this.release);
+      document.removeEventListener('visibilitychange', this.release);
     }
   });
 
@@ -2062,24 +2072,56 @@ export function getLivePreviewElements(): LivePreviewElements {
   return normalizeLivePreviewElements(cfg?.livePreviewElements);
 }
 
-export function setLivePreviewElements(elements: Partial<LivePreviewElements>): void {
-  const cfg = window.config as { livePreviewElements?: LivePreviewElements };
-  cfg.livePreviewElements = normalizeLivePreviewElements({
+export function setLivePreviewElements(elements: Partial<LivePreviewElements>): boolean {
+  const next = normalizeLivePreviewElements({
     ...getLivePreviewElements(),
     ...elements,
   });
+  const nextKey = JSON.stringify(next);
+  (window.config as { livePreviewElements?: LivePreviewElements }).livePreviewElements = next;
+  if (lastAppliedElementsKey === nextKey) {
+    return false;
+  }
+  lastAppliedElementsKey = nextKey;
   reconfigureLivePreviewForDocument();
+  return true;
 }
 
 const livePreviewCompartment = new Compartment();
+
+let lastAppliedLivePreview: boolean | null = null;
+let lastAppliedElementsKey: string | null = null;
 
 function configuredLivePreview(): boolean {
   return (window.config as { livePreview?: unknown } | undefined)?.livePreview === true;
 }
 
+function isSplitMode(): boolean {
+  return typeof document !== 'undefined' && document.body.classList.contains('markedit-mode-split');
+}
+
+function shouldLivePreviewBeActive(): boolean {
+  return configuredLivePreview() && !isSplitMode() && isMarkdownFilePath(getDocumentPath());
+}
+
+function tryGetLiveEditorView(): EditorView | null {
+  const candidate: unknown = (window as unknown as { editor?: unknown }).editor;
+  if (typeof candidate !== 'object' || candidate === null) {
+    return null;
+  }
+  const view = candidate as { dispatch?: unknown; state?: { field?: unknown } };
+  if (typeof view.dispatch !== 'function' || typeof view.state?.field !== 'function') {
+    return null;
+  }
+  return candidate as EditorView;
+}
+
+function isLivePreviewActiveInView(editor: EditorView): boolean {
+  return editor.state.field(pointerLockField, false) !== undefined;
+}
+
 function activeLivePreviewExtension(): Extension {
-  const isSplitMode = typeof document !== 'undefined' && document.body.classList.contains('markedit-mode-split');
-  return configuredLivePreview() && !isSplitMode && isMarkdownFilePath(getDocumentPath())
+  return shouldLivePreviewBeActive()
     ? createLivePreviewExtension()
     : [];
 }
@@ -2094,19 +2136,35 @@ export function isEditorLivePreview(): boolean {
 }
 
 export function reconfigureLivePreviewForDocument(): void {
-  const editor = window.editor as typeof window.editor | undefined;
-  if (editor !== undefined && typeof editor.dispatch === 'function') {
-    editor.dispatch({ effects: livePreviewCompartment.reconfigure(activeLivePreviewExtension()) });
+  const editor = tryGetLiveEditorView();
+  if (editor === null) {
+    return;
+  }
+  const wasActive = isLivePreviewActiveInView(editor);
+  const shouldBeActive = shouldLivePreviewBeActive();
+  if (!wasActive && !shouldBeActive) {
+    return;
+  }
+  editor.dispatch({ effects: livePreviewCompartment.reconfigure(activeLivePreviewExtension()) });
+  if (shouldBeActive) {
+    lastAppliedElementsKey = JSON.stringify(getLivePreviewElements());
   }
 }
 
-/** Turns live preview on or off in this window (no-op when already in that state). */
+/** Turns live preview on or off in this window and reconfigures only when the active state changes. */
 export function setEditorLivePreview(enabled: boolean): boolean {
-  const changed = configuredLivePreview() !== enabled;
+  const editor = tryGetLiveEditorView();
+  const wasActive = editor !== null ? isLivePreviewActiveInView(editor) : false;
+  const prevApplied = lastAppliedLivePreview;
   (window.config as { livePreview?: boolean }).livePreview = enabled;
-  const editor = window.editor as typeof window.editor | undefined;
-  if (changed && editor !== undefined && typeof editor.dispatch === 'function') {
+  lastAppliedLivePreview = enabled;
+  const shouldBeActive = shouldLivePreviewBeActive();
+  const compartmentChanged = wasActive !== shouldBeActive;
+  if (editor !== null && compartmentChanged) {
     editor.dispatch({ effects: livePreviewCompartment.reconfigure(activeLivePreviewExtension()) });
+    if (shouldBeActive) {
+      lastAppliedElementsKey = JSON.stringify(getLivePreviewElements());
+    }
   }
-  return changed;
+  return compartmentChanged || (prevApplied !== null && prevApplied !== enabled);
 }

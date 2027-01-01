@@ -15,7 +15,8 @@ import { getLineBreak, normalizeLineBreaks } from '../modules/lineEndings';
 import { isImageFilePath, isMarkdownFilePath, isPdfFilePath } from '../common/documentKind';
 import { hasActiveDocumentFrontmatter } from './frontmatterCard';
 import { hideImageViewer, releaseImageViewerPath, showImageViewerForPath } from './imageViewerPane';
-import { isEditorLivePreview } from './liveEditorPreview';
+import { isEditorLivePreview, reconfigureLivePreviewForDocument } from './liveEditorPreview';
+import { getMarkdownPreviewMode } from './markdownPreview';
 import { hidePdfViewer, releasePdfViewerPath, showPdfViewerForPath } from './pdfViewerPane';
 import { getStatusBarDocumentMeta, setStatusBarDocumentMeta } from './statusBar';
 import { createElement } from './utils';
@@ -813,6 +814,8 @@ async function applyTabToEditor(tab: DocumentTab): Promise<void> {
       }
 
       editor.setState(tab.editorState);
+      reconfigureLivePreviewForDocument();
+      document.body.classList.toggle('markedit-mode-hybrid', getMarkdownPreviewMode() === 'editor' && isEditorLivePreview());
 
       if (tab.historySnapshot !== null) {
         restoreHistoryCleanState(tab.historySnapshot);

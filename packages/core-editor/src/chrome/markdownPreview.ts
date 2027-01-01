@@ -2217,9 +2217,7 @@ function applyLayout(): void {
       previewState.pane.style.display = 'none';
     }
 
-    if (wasSplit) {
-      reconfigureLivePreviewForDocument();
-    }
+    reconfigureLivePreviewForDocument();
     if (wasPreviewOnly) {
       requestEditorMeasure();
     }

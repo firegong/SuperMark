@@ -125,6 +125,17 @@ pub fn sync_theme_mode_menu<R: Runtime>(app: &AppHandle<R>, is_dark: bool) {
     set_menu_checked(app, "view.theme.dark", is_dark);
 }
 
+/// Keeps all settings-backed View menu checkmarks in sync with active settings.
+pub fn sync_settings_menu<R: Runtime>(app: &AppHandle<R>, settings: &crate::settings::UserSettings) {
+    set_menu_checked(app, "view.line_numbers", settings.show_line_numbers);
+    set_menu_checked(app, "view.active_line", settings.show_active_line_indicator);
+    set_menu_checked(app, "view.line_wrapping", settings.line_wrapping);
+    set_menu_checked(app, "view.invisibles", settings.invisibles_behavior != "never");
+    set_menu_checked(app, "view.typewriter", settings.typewriter_mode);
+    set_menu_checked(app, "view.focus", settings.focus_mode);
+    sync_theme_mode_menu(app, settings.appearance == "dark");
+}
+
 /// Keeps View -> Slide Preview checkmark in sync with active preview mode.
 pub fn sync_slide_preview_menu<R: Runtime>(app: &AppHandle<R>, enabled: bool) {
     set_menu_checked(app, "view.slide_preview", enabled);
@@ -1846,11 +1857,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
             _ => None,
         };
         if let Some(checked) = new_checked {
-            if let Some(item) = app.menu().and_then(|m| m.get(menu_id)) {
-                if let Some(check) = item.as_check_menuitem() {
-                    let _ = check.set_checked(checked);
-                }
-            }
+            set_menu_checked(app, menu_id, checked);
         }
         if let Some(webview) = focused_webview(app) {
             let _ = webview.eval(&script);

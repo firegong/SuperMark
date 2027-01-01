@@ -443,6 +443,43 @@ describe('installSuperbookSidebar', () => {
     expect(document.getElementById('supermark-top-toolbar')).toBeNull();
   });
 
+  test('refreshes line-numbers button when markedit-settings-synced fires', () => {
+    win.__TAURI_INTERNALS__ = { invoke: jest.fn(async () => null) };
+    win.config = { showLineNumbers: true };
+    mountSidebarFixture();
+    installSuperbookSidebar();
+
+    const lineBtn = document.querySelector<HTMLButtonElement>('#supermark-top-toolbar [data-action="line-numbers"]');
+    expect(lineBtn).not.toBeNull();
+    expect(lineBtn?.classList.contains('is-active')).toBe(true);
+    expect(lineBtn?.getAttribute('aria-pressed')).toBe('true');
+
+    win.config = { showLineNumbers: false };
+    window.dispatchEvent(new Event('markedit-settings-synced'));
+    expect(lineBtn?.classList.contains('is-active')).toBe(false);
+    expect(lineBtn?.getAttribute('aria-pressed')).toBe('false');
+
+    win.config = { showLineNumbers: true };
+    window.dispatchEvent(new Event('markedit-settings-synced'));
+    expect(lineBtn?.classList.contains('is-active')).toBe(true);
+    expect(lineBtn?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('matches SwiftUI macOS top toolbar and Edit/Preview/Split dimensions', () => {
+    win.__TAURI_INTERNALS__ = { invoke: jest.fn(async () => null) };
+    mountSidebarFixture();
+    installSuperbookSidebar();
+
+    const style = document.getElementById('supermark-superbook-sidebar-style')?.textContent ?? '';
+    expect(style).toContain('height: 45px;');
+    expect(style).toContain('width: 30px;');
+    expect(style).toContain('height: 24px;');
+    expect(style).toContain('width: 296px;');
+    expect(style).toContain('height: 31px;');
+    expect(style).toContain('font-size: 16px;');
+    expect(style).toContain('width: 203px;');
+  });
+
   test('injects unified sidebar typography tokens covering all sidebar tabs and controls', () => {
     win.__TAURI_INTERNALS__ = { invoke: jest.fn(async () => null) };
     mountSidebarFixture();

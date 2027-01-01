@@ -89,7 +89,13 @@ import {
   MarkdownPreviewMode,
 } from './markdownPreview';
 import { attachOverlayScrollIndicator } from './scrollIndicator';
-import { isEditorLivePreview, setEditorLivePreview, setLivePreviewElements, type LivePreviewElements } from './liveEditorPreview';
+import {
+  isEditorLivePreview,
+  reconfigureLivePreviewForDocument,
+  setEditorLivePreview,
+  setLivePreviewElements,
+  type LivePreviewElements,
+} from './liveEditorPreview';
 import { setThemeExtension, registerTheme } from './themeExtensions';
 import { setThemeModeInPair, toggleThemeInPair, type ThemePair } from './themePairs';
 import { applyPreviewThemeStyles, initPreviewThemeStyles, setPreviewThemeStyles } from './previewThemeStyles';
@@ -600,6 +606,7 @@ export function initChromeUI(): void {
     },
     setMarkdownStandard(standard) {
       setMarkdownStandard(standard);
+      reconfigureLivePreviewForDocument();
     },
     getMarkdownStandard() {
       return getMarkdownStandard();
@@ -629,12 +636,18 @@ export function initChromeUI(): void {
     },
     setEditorLivePreview(enabled) {
       const centerLine = captureViewportCenterLine();
-      setEditorLivePreview(enabled);
+      const changed = setEditorLivePreview(enabled);
+      const userSettings = (MarkEdit as unknown as { userSettings?: Record<string, unknown> } | undefined)?.userSettings;
+      if (userSettings !== undefined) {
+        userSettings.livePreview = enabled;
+      }
       document.body.classList.toggle('markedit-mode-hybrid', getMarkdownPreviewMode() === 'editor' && enabled);
-      if (getMarkdownPreviewMode() !== 'preview') {
+      if (changed && getMarkdownPreviewMode() !== 'preview') {
         scrollEditorToLine(centerLine, 'center', { select: false, focus: false });
       }
-      publishViewState();
+      if (changed) {
+        publishViewState();
+      }
     },
     setLivePreviewElements(elements) {
       setLivePreviewElements(elements as Partial<LivePreviewElements>);
@@ -664,7 +677,26 @@ export function initChromeUI(): void {
     toggleEditorLivePreview() {
       const centerLine = captureViewportCenterLine();
       const next = !isEditorLivePreview();
+      if (next && getMarkdownPreviewMode() !== 'editor') {
+        setMarkdownPreviewMode('editor');
+      }
       setEditorLivePreview(next);
+      const userSettings = (MarkEdit as unknown as { userSettings?: Record<string, unknown> } | undefined)?.userSettings;
+      if (userSettings !== undefined) {
+        userSettings.livePreview = next;
+      }
+      const invoke = (window as unknown as {
+        __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+      }).__TAURI_INTERNALS__?.invoke;
+      if (typeof invoke === 'function') {
+        void (async () => {
+          try {
+            await invoke('settings_update', { patch: { livePreview: next } });
+          } catch {
+            // ignore hosts without settings persistence
+          }
+        })();
+      }
       document.body.classList.toggle('markedit-mode-hybrid', getMarkdownPreviewMode() === 'editor' && next);
       if (getMarkdownPreviewMode() !== 'preview') {
         scrollEditorToLine(centerLine, 'center', { select: false, focus: false });

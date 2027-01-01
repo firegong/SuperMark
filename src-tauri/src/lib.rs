@@ -1189,7 +1189,7 @@ async fn settings_update(
     }
     let updated = mgr.update_user_settings(&patch)?;
     git::set_git_command(&updated.git_command);
-    menu::sync_theme_mode_menu(&app, updated.appearance == "dark");
+    menu::sync_settings_menu(&app, &updated);
     windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&updated));
     let sync_js = mgr.build_live_sync_js(&updated);
     for (_, webview) in app.webview_windows() {
@@ -1206,7 +1206,7 @@ async fn settings_reset(app: AppHandle) -> Result<Value, String> {
     }
     let defaults = mgr.reset_user_settings()?;
     git::set_git_command(&defaults.git_command);
-    menu::sync_theme_mode_menu(&app, defaults.appearance == "dark");
+    menu::sync_settings_menu(&app, &defaults);
     windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&defaults));
     let sync_js = mgr.build_live_sync_js(&defaults);
     for (_, webview) in app.webview_windows() {
@@ -3269,7 +3269,7 @@ pub fn run() {
                 if crate::document::watcher::normalize_path(&path) == settings_norm {
                     if let Some(reloaded) = settings_mgr.try_load_valid_user_settings() {
                         git::set_git_command(&reloaded.git_command);
-                        menu::sync_theme_mode_menu(&app, reloaded.appearance == "dark");
+                        menu::sync_settings_menu(&app, &reloaded);
                         windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&reloaded));
                         let sync_js = settings_mgr.build_live_sync_js(&reloaded);
                         for (_, webview) in app.webview_windows() {

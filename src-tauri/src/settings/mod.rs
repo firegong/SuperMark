@@ -997,6 +997,7 @@ impl SettingsManager {
   window.chromeUI?.setCodeExecutionEnabled?.({enable_code_execution});
   window.chromeUI?.setEditorLivePreview?.({live_preview});
   window.chromeUI?.setLivePreviewElements?.({live_preview_elements_json});
+  window.dispatchEvent(new Event('markedit-settings-synced'));
 }})();"#
         )
     }
@@ -1325,6 +1326,7 @@ mod tests {
         let sync_js = mgr.build_live_sync_js(&updated);
         assert!(sync_js.contains("setLivePreviewElements"));
         assert!(sync_js.contains("\"tables\":false"));
+        assert!(sync_js.contains("markedit-settings-synced"));
     }
 
     #[test]
