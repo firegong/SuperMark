@@ -11,7 +11,7 @@
  */
 
 import { isImageFilePath, isPdfFilePath } from '../common/documentKind';
-import { openImageInTab, openPdfInTab, openToolsMenu } from './documentTabs';
+import { openImageInTab, openPdfInTab, openToolsMenu, wireHybridToggleButton } from './documentTabs';
 import { hasActiveDocumentFrontmatter } from './frontmatterCard';
 import { openGitCloneModal } from './gitCloneModal';
 import { isEditorLivePreview } from './liveEditorPreview';
@@ -651,7 +651,7 @@ function syncTopToolbarState(): void {
     const hybridLabel = live
       ? t('Hybrid View (Live Preview in Editor: On)')
       : t('Hybrid View (Live Preview in Editor: Off)');
-    hybridBtn.title = hybridLabel;
+    hybridBtn.title = `${hybridLabel} (${t('Long press for options')})`;
     hybridBtn.setAttribute('aria-label', hybridLabel);
   }
 }
@@ -852,7 +852,7 @@ function mountTopToolbar(): void {
   });
 
   const hybridBtn = makePillButton('hybrid', 'Hybrid View (Live Preview in Editor)', ICONS.hybrid);
-  hybridBtn.addEventListener('click', () => {
+  wireHybridToggleButton(hybridBtn, () => {
     win().chromeUI?.toggleEditorLivePreview?.();
     syncTopToolbarState();
   });
@@ -877,6 +877,7 @@ function mountTopToolbar(): void {
     window.addEventListener('markedit-frontmatter-changed', syncTopToolbarState);
     window.addEventListener('markedit-editor-reset', syncTopToolbarState);
     window.addEventListener('markedit-sidebar-pin-changed', syncTopToolbarState);
+    window.addEventListener('markedit-language-changed', syncTopToolbarState);
     window.addEventListener('markedit-bookmarks-changed', event => {
       const detail = (event as CustomEvent<{ count?: number } | null>).detail;
       hasActiveBookmarks = typeof detail?.count === 'number' && detail.count > 0;

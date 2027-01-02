@@ -420,6 +420,58 @@ export function openHybridElementsMenu(anchor: HTMLButtonElement): void {
   attachDropdownDismissListeners(menu, anchor);
 }
 
+/** Wires a Hybrid View toggle button so a short click toggles Hybrid View while a 450 ms long press or context menu opens the granular element toggles. */
+export function wireHybridToggleButton(
+  button: HTMLButtonElement,
+  onShortClick: () => void,
+): void {
+  button.setAttribute('aria-haspopup', 'menu');
+  button.setAttribute('aria-expanded', 'false');
+
+  let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+  let didLongPress = false;
+  const clearLongPress = (): void => {
+    if (longPressTimer !== null) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  };
+
+  button.addEventListener('pointerdown', event => {
+    if (event.button !== 0) {
+      return;
+    }
+    didLongPress = false;
+    clearLongPress();
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null;
+      didLongPress = true;
+      openHybridElementsMenu(button);
+    }, 450);
+  });
+  button.addEventListener('pointerup', clearLongPress);
+  button.addEventListener('pointerleave', clearLongPress);
+  button.addEventListener('pointercancel', clearLongPress);
+  button.addEventListener('contextmenu', event => {
+    event.preventDefault();
+    event.stopPropagation();
+    clearLongPress();
+    openHybridElementsMenu(button);
+  });
+  button.addEventListener('click', event => {
+    if (didLongPress) {
+      didLongPress = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (toolsMenuEl !== null) {
+      closeToolsMenu();
+    }
+    onShortClick();
+  });
+}
+
 export function openToolsMenu(anchor: HTMLButtonElement): void {
   if (toolsMenuEl !== null) {
     const sameAnchor = toolsMenuAnchorEl === anchor;
@@ -1637,46 +1689,8 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
     );
     hybridBtn.type = 'button';
     hybridBtn.setAttribute('aria-label', t('Hybrid View (Live Preview in Editor)'));
-    hybridBtn.setAttribute('aria-haspopup', 'menu');
-    hybridBtn.setAttribute('aria-expanded', 'false');
     hybridBtn.appendChild(buildHybridToggleIcon());
-
-    let hybridLongPressTimer: ReturnType<typeof setTimeout> | null = null;
-    let hybridDidLongPress = false;
-    const clearHybridLongPress = (): void => {
-      if (hybridLongPressTimer !== null) {
-        clearTimeout(hybridLongPressTimer);
-        hybridLongPressTimer = null;
-      }
-    };
-    hybridBtn.addEventListener('pointerdown', event => {
-      if (event.button !== 0) {
-        return;
-      }
-      hybridDidLongPress = false;
-      clearHybridLongPress();
-      hybridLongPressTimer = setTimeout(() => {
-        hybridLongPressTimer = null;
-        hybridDidLongPress = true;
-        openHybridElementsMenu(hybridBtn);
-      }, 450);
-    });
-    hybridBtn.addEventListener('pointerup', clearHybridLongPress);
-    hybridBtn.addEventListener('pointerleave', clearHybridLongPress);
-    hybridBtn.addEventListener('pointercancel', clearHybridLongPress);
-    hybridBtn.addEventListener('contextmenu', event => {
-      event.preventDefault();
-      event.stopPropagation();
-      clearHybridLongPress();
-      openHybridElementsMenu(hybridBtn);
-    });
-    hybridBtn.addEventListener('click', event => {
-      if (hybridDidLongPress) {
-        hybridDidLongPress = false;
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
+    wireHybridToggleButton(hybridBtn, () => {
       getToolsChromeUI()?.toggleEditorLivePreview?.();
     });
     hybridBtnEl = hybridBtn;

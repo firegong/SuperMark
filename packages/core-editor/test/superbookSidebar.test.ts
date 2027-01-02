@@ -23,6 +23,7 @@ interface HostWindow {
     openBookmarkPicker?: () => void;
     openBookmarksPanel?: () => void;
     toggleEditorLivePreview?: () => void;
+    setLivePreviewElements?: (elements: Record<string, boolean>) => void;
   };
   config?: { showLineNumbers?: boolean };
   webModules?: { config?: { setShowLineNumbers?: (args: { enabled: boolean }) => void } };
@@ -496,5 +497,71 @@ describe('installSuperbookSidebar', () => {
     expect(style).toContain('.markedit-outline-badge');
     expect(style).toContain('.markedit-bookmarks-item');
     expect(style).toContain('.markedit-links-item');
+  });
+
+  test('long-pressing the top-right Hybrid View icon opens the 8-element submenu without toggling Hybrid View', () => {
+    jest.useFakeTimers();
+    try {
+      const invoke = jest.fn<(cmd: string, args?: Record<string, unknown>) => Promise<unknown>>(async () => null);
+      const toggleEditorLivePreview = jest.fn();
+      const setLivePreviewElements = jest.fn();
+      win.__TAURI_INTERNALS__ = { invoke };
+      win.chromeUI = { toggleEditorLivePreview, setLivePreviewElements };
+      win.config = {
+        showLineNumbers: true,
+        livePreview: true,
+        livePreviewElements: {
+          tables: true,
+          images: true,
+          diagrams: true,
+          math: true,
+          embeds: true,
+          callouts: true,
+          tasks: true,
+          inlineSyntax: true,
+        },
+      } as unknown as HostWindow['config'];
+      mountSidebarFixture();
+      installSuperbookSidebar();
+
+      const hybridBtn = document.querySelector<HTMLButtonElement>('#supermark-top-toolbar [data-action="hybrid"]');
+      expect(hybridBtn).not.toBeNull();
+      expect(hybridBtn?.getAttribute('aria-haspopup')).toBe('menu');
+
+      // Short click toggles Hybrid View normally.
+      hybridBtn?.click();
+      expect(toggleEditorLivePreview).toHaveBeenCalledTimes(1);
+
+      // Long press opens the 8-item submenu and suppresses the release click.
+      hybridBtn?.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+      jest.advanceTimersByTime(460);
+      hybridBtn?.dispatchEvent(new MouseEvent('pointerup', { button: 0, bubbles: true }));
+      hybridBtn?.click();
+
+      expect(toggleEditorLivePreview).toHaveBeenCalledTimes(1);
+      const menu = document.querySelector('.markedit-hybrid-elements-dropdown');
+      expect(menu).not.toBeNull();
+      const items = Array.from(menu?.querySelectorAll<HTMLButtonElement>('.markedit-tools-dropdown-item') ?? []);
+      expect(items.map(item => item.dataset.elementKey)).toEqual([
+        'tables',
+        'images',
+        'diagrams',
+        'math',
+        'embeds',
+        'callouts',
+        'tasks',
+        'inlineSyntax',
+      ]);
+
+      const diagramsItem = items.find(item => item.dataset.elementKey === 'diagrams');
+      diagramsItem?.click();
+      expect(diagramsItem?.getAttribute('aria-checked')).toBe('false');
+      expect(setLivePreviewElements).toHaveBeenCalledWith(expect.objectContaining({ diagrams: false }));
+      expect(invoke).toHaveBeenCalledWith('settings_update', {
+        patch: { livePreviewElements: expect.objectContaining({ diagrams: false }) },
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
