@@ -2,7 +2,7 @@
 
 **English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
 
-**SuperMark** is a **Windows 11** markdown editor inspired by **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** and built with **Tauri v2 (Rust + WebView2)**.
+**SuperMark** is a **Windows 11** Markdown editor built with **Tauri v2 (Rust + WebView2)**.
 
 SuperMark pairs a lightweight native shell with **CoreEditor (CodeMirror 6)**, **SuperMark Format**, workspace Git source control, knowledge-graph navigation, BibTeX/CSL citations, reading bookmarks, Pandoc & PDF/image publishing, built-in PDF viewing, diagrams, and executable code chunks in one fast desktop app.
 
@@ -13,7 +13,7 @@ See [README.ko.md](README.ko.md) for the Korean user guide, and the [SuperMark F
 ## Highlights & What's New (`v1.0.0`)
 
 - **SuperBook Desktop Toolbar & Auto-Hide/Pin Segmented Sidebar**: Full-width 44px top toolbar with left quick actions (`Toggle Sidebar` with **450ms long-press pin toggle**, `Open File`, `Open Folder`, `Open from Git Server`, `Quick Open`, `Settings`), centered `Edit / Preview / Split` mode switcher, and right action pills (`Line Numbers`, `Properties`, `Bookmarks`, `Hybrid`, `Tools`). The 6-tab horizontal sidebar (`Files`, `Outline`, `Search`, `Git`, `Links`, `Bookmarks`) auto-hides cleanly on editor focus/outside click unless pinned.
-- **Built-In PDF & Image Viewers + Extensible Multi-Format Publishing**: Open `.pdf` documents with selectable text and image files (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.ico`, `.avif`, `.tiff`) directly in SuperMark viewer tabs (`Fit` / `100%` / zoom, `Reload`, `Open Externally`). Export built-in **PDF / PNG / JPG / HTML** (including 6-slot text & PNG/JPG PDF headers/footers), or install optional Exporters from **Extensions → Manage Exporters...** (`firegong/SuperMark-export-extensions`) for **HWPX (`.hwpx`)**, **Word (`.docx`)**, **EPUB (`.epub`)**, **Standalone HTML (Pandoc)**, **Obsidian Markdown**, **Interactive Slides**, **Styled Web Article**, and **AsciiDoc**.
+- **Built-In PDF & Image Viewers + Extensible Multi-Format Publishing**: Open `.pdf` documents with selectable text and image files (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.ico`, `.avif`, `.tiff`) directly in SuperMark viewer tabs (`Fit` / `100%` / zoom, `Reload`, `Open Externally`). Export built-in **PDF / PNG / JPG / HTML** (including 6-slot text & PNG/JPG PDF headers/footers), or install optional Exporters from **Extensions → Manage Exporters...** (`firegong/SuperMark-extensions`) for **HWPX (`.hwpx`)**, **Word (`.docx`)**, **EPUB (`.epub`)**, **Standalone HTML (Pandoc)**, **Obsidian Markdown**, **Interactive Slides**, **Styled Web Article**, and **AsciiDoc**.
 - **Full Git Management, Auto-Pull, Explorer Badges, Git Graph & Diff Gutter**: Clone repositories directly via the toolbar or **File → Open from Git Server...**, automatically pull clean branches behind origin on folder open (`git_auto_pull_on_open`), view live **`A` / `M` / `D` / `!`** Git status badges in Explorer, inspect inline **Git Diff Gutter** markers, and manage **Stage / Unstage / Commit / Amend / Undo / Branches / Stash / Fetch / Pull / Push / Sync / Conflicts / Tokens & Remotes** plus a VS Code-style **Git Graph**.
 - **Workspace Bookmarks & JSON Tag Config (`.supermark/bookmark.json`)**: Track your "Next Read Position" (one per document) alongside multi-location reading tags (`reading`, `revisit`, `important`, `todo`, or custom tags) with anchor-text line relocation, Preview text-selection bookmarking & formatting (`Highlight`, `Bold`, `Italic`), and editable tag definitions inside `<folder>/.supermark/bookmark.json`.
 - **Interactive Outline Editing, PKM & Academic Publishing**: Reorder and promote/demote heading sections from the **Outline** pane, explore indexed **Backlinks**, **Nested `#parent/child` Tags**, **Knowledge Graph** (Workspace / Local 1-hop & 2-hop), **Reference Note Pane**, **Workspace Link & Asset Check**, `.bib`/CSL-JSON `@citekey` autocomplete, **Hybrid View** with per-element toggles (`livePreviewElements`), **SuperMark Format** execution chunks (`{python run}`, `{node run}`, `{sh run}` + `.cache/<label>`), and **About SuperMark** / **Help → Licenses...**.
@@ -141,7 +141,7 @@ See [README.ko.md](README.ko.md) for the Korean user guide, and the [SuperMark F
 - **Built-In Export (`File → Export → PDF / PNG / JPG / HTML`)**:
   - Multi-page PDF/image preview modal with exact **Paper size** (`A4` / `Letter`), **Orientation**, **Page ranges** (`1-3, 5`), `<!-- pb -->` page breaks, 6-slot Left/Center/Right **headers & footers** (text tokens + `PNG`/`JPG` images) with subtle edge-free divider lines, watermarks, and thumbnails.
 - **Modular Export Extensions (`Extensions → Manage Exporters...`)**:
-  - Install additional formats on demand from **`firegong/SuperMark-export-extensions`**: **HWPX (`.hwpx`)**, **Word (`.docx`)**, **EPUB (`.epub`)**, **Standalone HTML (Pandoc)**, **Obsidian Markdown (`.md`)**, **Interactive Slides (`.html`)**, **Styled Web Article (`.html`)**, and **AsciiDoc (`.adoc`)**. Installed exporters appear dynamically under **File → Export** and in the **Command Palette**.
+  - Install additional formats on demand from **`firegong/SuperMark-extensions`**: **HWPX (`.hwpx`)**, **Word (`.docx`)**, **EPUB (`.epub`)**, **Standalone HTML (Pandoc)**, **Obsidian Markdown (`.md`)**, **Interactive Slides (`.html`)**, **Styled Web Article (`.html`)**, and **AsciiDoc (`.adoc`)**. Installed exporters appear dynamically under **File → Export** and in the **Command Palette**.
 - **External Tool Paths (`Settings → General / Diagrams`)**: Auto-detects `pandoc`, `java`, `plantuml`, `d2`, `graphviz` (`dot`), and `git` with connection status indicators and manual path overrides.
 - **Slide Preview (`View → Slide Preview`) & Unclipped Printing (`Ctrl+P`)**.
 
@@ -154,7 +154,7 @@ See [README.ko.md](README.ko.md) for the Korean user guide, and the [SuperMark F
   - Customize UI & Sidebar fonts (`window.uiFontSize`, `window.uiFontFamily`, `window.sidebarFontSize`, `window.sidebarFontFamily`), editor fonts, and preview CSS typography per theme in **Settings**.
 - **Clipboard Image Paste, Templates & Text Replacements**: Paste clipboard images directly to `assets/` (or `${documentBaseName}` / `.textbundle`), create documents from `.md` templates (`File → New from Template...` with `{{date}}`, `{{title}}`, `{{cursor}}`, etc.), and configure symbol replacements or custom `editor.keybindings`.
 - **Modular Extensions (`Manage Theme`, `Manage Parsers`, `Manage Exporters`) & Developer API**:
-  - Manage paired themes and optional parsers from `firegong/SuperMark-extensions` and export extensions from `firegong/SuperMark-export-extensions`, or write custom `supermark-*.js` scripts (`MarkEdit.registerTheme`, `MarkEdit.registerMarkdownRenderer`, `MarkEdit.registerExporter`, `MarkEdit.secretStorage`). Legacy `MarkEdit-app/extensions` registry URLs in `extensions.json` migrate automatically.
+  - Manage paired themes, optional parsers, and export extensions from `firegong/SuperMark-extensions` (`https://github.com/firegong/SuperMark-extensions.git`), or write custom `supermark-*.js` scripts (`MarkEdit.registerTheme`, `MarkEdit.registerMarkdownRenderer`, `MarkEdit.registerExporter`, `MarkEdit.secretStorage`). Legacy `MarkEdit-app/extensions` and `SuperMark-export-extensions` registry URLs in `extensions.json` migrate automatically.
   - Open **SuperMark → About SuperMark** to view the version badge and `firegong` author attribution/artwork, and **Help → Licenses...** for full MIT, font, and third-party open-source notices.
 
 ---
@@ -238,5 +238,5 @@ cargo build --release --features tauri/custom-protocol --manifest-path src-tauri
 ## License & Credits
 
 - Author: **firegong** (MIT License)
-- Reference project: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) 2023 cyanzhong and contributors)
-- See `LICENSE` or **Help → Licenses...** inside the app for full license and third-party notices.
+- Upstream project: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) 2023 cyanzhong and contributors)
+- See `LICENSE`, `THIRD_PARTY_NOTICES.md`, or **Help → Licenses...** inside the app for full license and third-party notices.

@@ -2,7 +2,7 @@
 
 [English](README.md) · **한국어** · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
 
-**SuperMark**는 오픈소스 경량 마크다운 에디터 **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** 를 모티브로, **Tauri v2 (Rust + Microsoft Edge WebView2)** 를 사용해 **Windows 11**에서 동작하도록 개발한 마크다운 에디터입니다.
+**SuperMark**는 **Tauri v2 (Rust + Microsoft Edge WebView2)** 로 구동되는 **Windows 11**용 마크다운 에디터입니다.
 
 경량 네이티브 셸 위에 **CoreEditor (CodeMirror 6)**, **SuperMark Format**, Git 소스 제어, 지식 그래프, BibTeX/CSL 인용, 읽기 북마크, Pandoc·PDF/이미지 출판, 내장 PDF 뷰어, 다이어그램 및 코드 청크 실행까지 하나의 데스크톱 앱에서 제공합니다.
 
@@ -13,7 +13,7 @@
 ## v1.0.0 주요 기능 요약
 
 - **SuperBook 스타일 상단 툴바 & 자동 숨김/고정 사이드바**: 44px 상단 툴바 좌측 빠른 실행(`사이드바 토글` — **450ms 길게 누르면 고정/해제 전환**, `파일 열기`, `폴더 열기`, `Git에서 열기`, `Quick Open`, `환경설정`), 중앙 `Edit / Preview / Split` 세그먼트 전환기, 우측 보조 도구(`줄 번호`, `문서 속성`, `북마크`, `Hybrid`, `Tools`)를 제공합니다. 6개 가로 세그먼트 탭(`Files`, `Outline`, `Search`, `Git`, `Links`, `Bookmarks`) 사이드바는 고정하지 않으면 에디터 입력/외부 클릭 시 자동으로 접힙니다.
-- **내장 PDF·이미지 뷰어 & 확장형 다중 포맷 내보내기**: `.pdf` 문서(텍스트 선택·자동 새로고침)뿐 아니라 그림 파일(`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.ico`, `.avif`, `.tiff`)도 에디터 탭의 전용 뷰어(`Fit`/`100%`/확대·축소/`Reload`/`Open Externally`)로 바로 열 수 있습니다. 기본 내장 **PDF / PNG / JPG / HTML** 내보내기(6슬롯 머리글·바닥글 텍스트·PNG/JPG 포함)에 더해, **Extensions → Manage Exporters...**(`firegong/SuperMark-export-extensions`)에서 **HWPX (`.hwpx`)**, **Word (`.docx`)**, **EPUB (`.epub`)**, **Standalone HTML (Pandoc)**, **Obsidian Markdown**, **Interactive Slides**, **Styled Web Article**, **AsciiDoc** 확장을 필요 시 설치해 사용할 수 있습니다.
+- **내장 PDF·이미지 뷰어 & 확장형 다중 포맷 내보내기**: `.pdf` 문서(텍스트 선택·자동 새로고침)뿐 아니라 그림 파일(`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.ico`, `.avif`, `.tiff`)도 에디터 탭의 전용 뷰어(`Fit`/`100%`/확대·축소/`Reload`/`Open Externally`)로 바로 열 수 있습니다. 기본 내장 **PDF / PNG / JPG / HTML** 내보내기(6슬롯 머리글·바닥글 텍스트·PNG/JPG 포함)에 더해, **Extensions → Manage Exporters...**(`firegong/SuperMark-extensions`)에서 **HWPX (`.hwpx`)**, **Word (`.docx`)**, **EPUB (`.epub`)**, **Standalone HTML (Pandoc)**, **Obsidian Markdown**, **Interactive Slides**, **Styled Web Article**, **AsciiDoc** 확장을 필요 시 설치해 사용할 수 있습니다.
 - **완전한 Git 관리, 자동 Pull, 탐색기 Git 배지, Git Graph & Diff Gutter**: 툴바 아이콘이나 **File → Open from Git Server...** 로 저장소를 바로 복제하고, Git 폴더 열기 시 깨끗한 브랜치는 원격 변경 사항을 **자동 Pull(`git_auto_pull_on_open`)** 하며 탐색기에 **`A`/`M`/`D`/`!`** 수정 표시를 띄워 줍니다. 에디터 좌측 **Git Diff Gutter**, 스테이징/커밋/Amend/되돌리기/브랜치/Stash/Sync/충돌 해결/토큰 관리 및 VS Code 스타일 **Git Graph**까지 통합 지원합니다.
 - **작업 폴더 북마크 & JSON 태그 설정 (`.supermark/bookmark.json`)**: 문서당 1개 추적되는 **다음 읽을 곳(`reading`)** 과 다중 위치 태그(`revisit`, `important`, `todo`, 사용자 정의 태그)를 저장하고, 본문 편집 후에도 앵커 텍스트 매칭으로 줄 위치를 자동 보정합니다. 프리뷰 텍스트 선택 서식(`Highlight`, `Bold`, `Italic`)·북마크 추가와 `<폴더>/.supermark/bookmark.json` 태그 커스터마이징을 지원합니다.
 - **목차 구조 편집, PKM & 학술 출판**: **Outline** 패널에서 헤딩·섹션 순서 이동 및 레벨 승격/강등, **Backlinks**, **중첩 태그(`#parent/child`)**, 인터랙티브 **지식 그래프**, 좌우 **Reference Note 패널**, **링크·첨부 리소스 진단기**, `.bib`/CSL-JSON `@citekey` 자동완성, 요소별 세밀 제어가 가능한 **Hybrid View**, 옵트인 코드 실행 청크(`.cache/<label>`), **About SuperMark** / **Help → Licenses...** 를 완비했습니다.
@@ -133,7 +133,7 @@
   - 그림 파일(`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`, `.bmp`, `.ico`, `.avif`, `.tiff`)을 열면 전용 이미지 뷰어 탭(`IMG` 배지)에서 확대/축소(`−`, `+`, `Fit`, `100%`), 원본 해상도 확인, `Reload`, `Open Externally`를 사용할 수 있습니다.
 - **기본 내보내기 (`File → Export → PDF / PNG / JPG / HTML`)**: 용지 크기(`A4`/`Letter`), 방향, 페이지 범위, 6슬롯 좌/중/우 머리글·바닥글(텍스트 토큰 + `PNG`/`JPG` 그림) 및 본문 사이 옅은 구분선, 워터마크, 썸네일 미리보기를 지원합니다.
 - **확장형 Export 포맷 (`Extensions → Manage Exporters...`)**:
-  - **`firegong/SuperMark-export-extensions`** 저장소에서 **HWPX (`.hwpx`)**, **Word (`.docx`)**, **EPUB (`.epub`)**, **Standalone HTML (Pandoc)**, **Obsidian Markdown (`.md`)**, **Interactive Slides (`.html`)**, **Styled Web Article (`.html`)**, **AsciiDoc (`.adoc`)** 확장을 설치하면 `File → Export` 메뉴와 Command Palette에 자동으로 추가됩니다.
+  - **`firegong/SuperMark-extensions`** 저장소에서 **HWPX (`.hwpx`)**, **Word (`.docx`)**, **EPUB (`.epub`)**, **Standalone HTML (Pandoc)**, **Obsidian Markdown (`.md`)**, **Interactive Slides (`.html`)**, **Styled Web Article (`.html`)**, **AsciiDoc (`.adoc`)** 확장을 설치하면 `File → Export` 메뉴와 Command Palette에 자동으로 추가됩니다.
 - **외부 앱 경로 연동 (`Settings → General / Diagrams`)**: `pandoc`, `java`, `plantuml`, `d2`, `graphviz` (`dot`), `git` 실행 파일을 자동 탐색·연결하고 연결 상태와 수동 경로 지정을 지원합니다.
 - **슬라이드 미리보기 (`View → Slide Preview`) & 무잘림 인쇄 (`Ctrl+P`)**.
 
@@ -144,7 +144,7 @@
 - **테마 쌍 & UI/사이드바 글꼴**: 기본 내장 **SuperMark** 라이트/다크 테마 쌍만 기본 제공하며, **Extensions → Manage Theme...** 에서는 Light/Dark 모드를 모두 지원하는 테마 확장(`supermark-theme-sample.js` 샘플 생성기 포함)만 필터링해 설치·관리합니다. **Settings**에서 UI/사이드바 폰트 크기·서체(`uiFontSize/Family`, `sidebarFontSize/Family`)와 프리뷰 테마별 스타일을 세부 조정할 수 있습니다.
 - **이미지 붙여넣기, 템플릿, 기호 치환 & 단축키**: 클립보드 이미지 자동 저장(`assets/`, `.textbundle`), `.md` 템플릿(`File → New from Template...`), 기호 치환(`->`→`→` 등) 및 사용자 정의 `editor.keybindings`를 제공합니다.
 - **모듈형 확장 시스템 (`Manage Theme` / `Manage Parsers` / `Manage Exporters`) & 개발 API**:
-  - `firegong/SuperMark-extensions`(테마·파서) 및 `firegong/SuperMark-export-extensions`(Export) 저장소를 지원하며, 개발자는 `MarkEdit.registerTheme`, `MarkEdit.registerMarkdownRenderer`, `MarkEdit.registerExporter`, `MarkEdit.secretStorage` API로 직접 확장을 작성할 수 있습니다. (`MarkEdit-app/extensions` 구형 설정 URL은 시작 시 자동 마이그레이션)
+  - 테마·파서·Export 확장을 통합 저장소 `firegong/SuperMark-extensions`(`https://github.com/firegong/SuperMark-extensions.git`)에서 일괄 관리하며, 개발자는 `MarkEdit.registerTheme`, `MarkEdit.registerMarkdownRenderer`, `MarkEdit.registerExporter`, `MarkEdit.secretStorage` API로 직접 확장을 작성할 수 있습니다. (`MarkEdit-app/extensions` 및 기존 `SuperMark-export-extensions` URL은 시작 시 자동 마이그레이션)
   - **SuperMark → About SuperMark**(아트워크 및 `firegong` 저작자 표시), **Help → Licenses...**(MIT·폰트·서드파티 오픈소스 라이선스 전문)를 제공합니다.
 
 ---
@@ -228,5 +228,5 @@ cargo build --release --features tauri/custom-protocol --manifest-path src-tauri
 ## 라이선스 및 출처
 
 - 저작자: **firegong** (MIT License)
-- 참고 프로젝트: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) 2023 cyanzhong and contributors)
-- 전체 라이선스 및 서드파티 고지는 `LICENSE` 파일 또는 앱 내 **Help → Licenses...** 메뉴에서 확인할 수 있습니다.
+- 기반 프로젝트: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) 2023 cyanzhong and contributors)
+- 전체 라이선스 및 서드파티 고지는 `LICENSE`, `THIRD_PARTY_NOTICES.md` 파일 또는 앱 내 **Help → Licenses...** 메뉴에서 확인할 수 있습니다.

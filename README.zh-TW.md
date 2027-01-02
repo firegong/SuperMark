@@ -2,7 +2,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · **繁體中文** · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
 
-**SuperMark** 是一款 **Windows 11** 平台的 Markdown 編輯器，靈感來自 **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)**，並以 **Tauri v2（Rust + WebView2）** 建構。
+**SuperMark** 是一款以 **Tauri v2（Rust + WebView2）** 建構的 **Windows 11** 平台 Markdown 編輯器。
 
 SuperMark 在輕量原生外殼之上整合了 **CoreEditor（CodeMirror 6）**、**SuperMark Format**、工作區 Git 原始碼控制、知識圖譜導覽、BibTeX/CSL 引用、閱讀書籤、Pandoc 與 PDF/圖片發佈、內建 PDF 檢視器、圖表以及可執行程式碼區塊，全部集中於一個高速桌面應用程式中。
 
@@ -13,7 +13,7 @@ SuperMark 在輕量原生外殼之上整合了 **CoreEditor（CodeMirror 6）**�
 ## 功能亮點與更新（`v1.0.0`）
 
 - **SuperBook 風格桌面工具列與自動隱藏/釘選分段側邊欄**：全寬 44px 頂部工具列左側為快速動作（**長按約 450ms 切換釘選狀態**的 `切換側邊欄`、`開啟檔案`、`開啟資料夾`、`從 Git 伺服器開啟`、`快速開啟`、`設定`），中間為 `編輯 / 預覽 / 分割` 模式切換器，右側為功能膠囊（`行號`、`屬性`、`書籤`、`混合檢視`、`工具`）。6 個分頁的橫向側邊欄（`檔案`、`大綱`、`搜尋`、`Git`、`連結`、`書籤`）在未釘選的情況下，於編輯區取得焦點或點擊外部時自動隱藏。
-- **內建 PDF 與圖片檢視器 + 可擴充的多格式發佈**：可直接在 SuperMark 檢視器分頁中開啟 `.pdf` 文件（支援選取文字）和圖片檔案（`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg`、`.bmp`、`.ico`、`.avif`、`.tiff`），提供 `符合視窗` / `100%` / 縮放、`重新載入`、`以外部程式開啟`。除了內建 **PDF / PNG / JPG / HTML** 匯出（支援 6 個位置的文字及 PNG/JPG 頁首/頁尾），亦可在 **擴充功能 → 管理匯出器...**（`firegong/SuperMark-export-extensions`）中視需要安裝 **HWPX（`.hwpx`）**、**Word（`.docx`）**、**EPUB（`.epub`）**、**獨立 HTML（Pandoc）**、**Obsidian Markdown**、**互動式投影片**、**樣式化網頁文章** 與 **AsciiDoc** 匯出擴充功能。
+- **內建 PDF 與圖片檢視器 + 可擴充的多格式發佈**：可直接在 SuperMark 檢視器分頁中開啟 `.pdf` 文件（支援選取文字）和圖片檔案（`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg`、`.bmp`、`.ico`、`.avif`、`.tiff`），提供 `符合視窗` / `100%` / 縮放、`重新載入`、`以外部程式開啟`。除了內建 **PDF / PNG / JPG / HTML** 匯出（支援 6 個位置的文字及 PNG/JPG 頁首/頁尾），亦可在 **擴充功能 → 管理匯出器...**（`firegong/SuperMark-extensions`）中視需要安裝 **HWPX（`.hwpx`）**、**Word（`.docx`）**、**EPUB（`.epub`）**、**獨立 HTML（Pandoc）**、**Obsidian Markdown**、**互動式投影片**、**樣式化網頁文章** 與 **AsciiDoc** 匯出擴充功能。
 - **完整的 Git 管理、自動拉取、檔案總管徽章、Git 圖表與 Diff 邊欄**：可透過工具列或 **檔案 → 從 Git 伺服器開啟...** 直接複製儲存庫；開啟資料夾時會自動拉取落後於 origin 且無本機修改的分支（`git_auto_pull_on_open`）；在檔案總管中顯示即時 **`A` / `M` / `D` / `!`** Git 狀態徽章；檢視內嵌 **Git Diff 邊欄** 標記；管理 **暫存 / 取消暫存 / 提交 / 修訂提交 / 復原 / 分支 / 貯藏 / 擷取 / 拉取 / 推送 / 同步 / 衝突 / 權杖與遠端**，以及 VS Code 風格的 **Git 圖表**。
 - **工作區書籤與 JSON 標籤設定（`.supermark/bookmark.json`）**：追蹤每份文件獨有的「下次閱讀位置」，以及多位置閱讀標籤（`reading`、`revisit`、`important`、`todo` 或自訂標籤），支援以錨點文字自動重定位行位置、預覽中的文字選取書籤與格式化（`醒目提示`、`粗體`、`斜體`），並可在 `<資料夾>/.supermark/bookmark.json` 中編輯標籤定義。
 - **互動式大綱編輯、PKM 與學術出版**：在 **大綱** 面板中重新排序、升級/降級標題章節；瀏覽已建立索引的 **反向連結**、**巢狀 `#parent/child` 標籤**、**知識圖譜**（工作區 / 本機 1 跳與 2 跳）、**參考便箋面板**、**工作區連結與資源檢查**、`.bib`/CSL-JSON `@citekey` 自動補完、可依元素開關的 **混合檢視**（`livePreviewElements`）、**SuperMark Format** 執行區塊（`{python run}`、`{node run}`、`{sh run}` + `.cache/<label>`），以及 **關於 SuperMark** / **說明 → 授權...**。
@@ -141,7 +141,7 @@ SuperMark 在輕量原生外殼之上整合了 **CoreEditor（CodeMirror 6）**�
 - **內建匯出（`檔案 → 匯出 → PDF / PNG / JPG / HTML`）**：
   - 多頁 PDF/圖片預覽對話框，可精確設定 **紙張大小**（`A4` / `Letter`）、**方向**、**頁面範圍**（`1-3, 5`）、`<!-- pb -->` 分頁符號、6 個位置的左/中/右 **頁首與頁尾**（文字權杖 + `PNG`/`JPG` 圖片），搭配細緻無邊的分隔線、浮水印與縮圖。
 - **模組化匯出擴充功能（`擴充功能 → 管理匯出器...`）**：
-  - 從 **`firegong/SuperMark-export-extensions`** 依需求安裝額外格式：**HWPX（`.hwpx`）**、**Word（`.docx`）**、**EPUB（`.epub`）**、**獨立 HTML（Pandoc）**、**Obsidian Markdown（`.md`）**、**互動式投影片（`.html`）**、**樣式化網頁文章（`.html`）** 與 **AsciiDoc（`.adoc`）**。已安裝的匯出器會動態顯示於 **檔案 → 匯出** 與 **命令面板**。
+  - 從 **`firegong/SuperMark-extensions`** 依需求安裝額外格式：**HWPX（`.hwpx`）**、**Word（`.docx`）**、**EPUB（`.epub`）**、**獨立 HTML（Pandoc）**、**Obsidian Markdown（`.md`）**、**互動式投影片（`.html`）**、**樣式化網頁文章（`.html`）** 與 **AsciiDoc（`.adoc`）**。已安裝的匯出器會動態顯示於 **檔案 → 匯出** 與 **命令面板**。
 - **外部工具路徑（`設定 → 一般 / 圖表`）**：自動偵測 `pandoc`、`java`、`plantuml`、`d2`、`graphviz`（`dot`）與 `git`，顯示連線狀態指示器並支援手動覆寫路徑。
 - **投影片預覽（`檢視 → 投影片預覽`）與完整列印（`Ctrl+P`）**。
 
@@ -154,7 +154,7 @@ SuperMark 在輕量原生外殼之上整合了 **CoreEditor（CodeMirror 6）**�
   - 在 **設定** 中為每個主題自訂介面與側邊欄字型（`window.uiFontSize`、`window.uiFontFamily`、`window.sidebarFontSize`、`window.sidebarFontFamily`）、編輯器字型與預覽 CSS 排版。
 - **剪貼簿圖片貼上、範本與文字取代**：將剪貼簿圖片直接貼到 `assets/`（或 `${documentBaseName}` / `.textbundle`），從 `.md` 範本建立文件（`檔案 → 從範本新增...`，支援 `{{date}}`、`{{title}}`、`{{cursor}}` 等），並設定符號取代或自訂 `editor.keybindings`。
 - **模組化擴充功能（`管理主題`、`管理解析器`、`管理匯出器`）與開發者 API**：
-  - 管理來自 `firegong/SuperMark-extensions` 的配對主題與選用解析器，以及來自 `firegong/SuperMark-export-extensions` 的匯出擴充功能，或撰寫自訂 `supermark-*.js` 指令碼（`MarkEdit.registerTheme`、`MarkEdit.registerMarkdownRenderer`、`MarkEdit.registerExporter`、`MarkEdit.secretStorage`）。`extensions.json` 中舊的 `MarkEdit-app/extensions` 登錄庫 URL 會自動遷移。
+  - 從 `firegong/SuperMark-extensions`（`https://github.com/firegong/SuperMark-extensions.git`）統一管理配對主題、選用解析器與匯出擴充功能，或撰寫自訂 `supermark-*.js` 指令碼（`MarkEdit.registerTheme`、`MarkEdit.registerMarkdownRenderer`、`MarkEdit.registerExporter`、`MarkEdit.secretStorage`）。`extensions.json` 中舊的 `MarkEdit-app/extensions` 與 `SuperMark-export-extensions` 登錄庫 URL 會自動遷移。
   - 開啟 **SuperMark → 關於 SuperMark** 檢視版本徽章與 `firegong` 作者署名/圖稿，開啟 **說明 → 授權...** 檢視完整的 MIT、字型與第三方開源聲明。
 
 ---
@@ -238,5 +238,5 @@ cargo build --release --features tauri/custom-protocol --manifest-path src-tauri
 ## 授權與致謝
 
 - 作者：**firegong**（MIT License）
-- 參考專案：[MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit)（MIT License, Copyright (c) 2023 cyanzhong and contributors）
-- 完整授權及第三方聲明請參閱 `LICENSE` 或應用程式內的 **說明 → 授權...**。
+- 上游專案：[MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit)（MIT License, Copyright (c) 2023 cyanzhong and contributors）
+- 完整授權及第三方聲明請參閱 `LICENSE`、`THIRD_PARTY_NOTICES.md` 或應用程式內的 **說明 → 授權...**。

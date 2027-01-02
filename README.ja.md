@@ -2,7 +2,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · **日本語** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
 
-**SuperMark** は **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** に着想を得て、**Tauri v2 (Rust + WebView2)** で構築された **Windows 11** 向けマークダウンエディタです。
+**SuperMark** は **Tauri v2 (Rust + WebView2)** で構築された **Windows 11** 向けマークダウンエディタです。
 
 SuperMark は軽量なネイティブシェルに **CoreEditor (CodeMirror 6)**、**SuperMark Format**、ワークスペースの Git ソース管理、ナレッジグラフナビゲーション、BibTeX/CSL 引用、読書ブックマーク、Pandoc と PDF/画像パブリッシュ、内蔵 PDF ビューア、ダイアグラム、実行可能なコードチャンクを一つにまとめた高速デスクトップアプリです。
 
@@ -13,7 +13,7 @@ SuperMark は軽量なネイティブシェルに **CoreEditor (CodeMirror 6)**�
 ## ハイライトと新機能（`v1.0.0`）
 
 - **SuperBook デスクトップツールバー & 自動非表示/ピン留めセグメントサイドバー**: 全幅 44px のトップツールバーには、左側のクイックアクション（**450ms 長押しでピン留めを切り替える** `サイドバー切り替え`、`ファイルを開く`、`フォルダーを開く`、`Git サーバーから開く`、`クイックオープン`、`設定`）、中央の `編集 / プレビュー / 分割` モード切り替え、右側のアクションピル（`行番号`、`プロパティ`、`ブックマーク`、`ハイブリッド`、`ツール`）を備えています。6 タブの横型サイドバー（`ファイル`、`アウトライン`、`検索`、`Git`、`リンク`、`ブックマーク`）は、ピン留めしない限りエディタへのフォーカスや外側クリックで自動的に隠れます。
-- **内蔵 PDF・画像ビューア + 拡張可能なマルチフォーマット出力**: `.pdf` 文書を選択可能なテキスト付きで、画像ファイル（`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg`、`.bmp`、`.ico`、`.avif`、`.tiff`）を SuperMark のビューアタブ（`Fit` / `100%` / ズーム、`Reload`、`Open Externally`）で直接開けます。内蔵の **PDF / PNG / JPG / HTML** 出力（6 スロットのテキスト・PNG/JPG ヘッダー/フッターを含む）に加え、**Extensions → Manage Exporters...**（`firegong/SuperMark-export-extensions`）からオプションのエクスポーターをインストールして **HWPX (`.hwpx`)**、**Word (`.docx`)**、**EPUB (`.epub`)**、**Standalone HTML (Pandoc)**、**Obsidian Markdown**、**Interactive Slides**、**Styled Web Article**、**AsciiDoc** に対応できます。
+- **内蔵 PDF・画像ビューア + 拡張可能なマルチフォーマット出力**: `.pdf` 文書を選択可能なテキスト付きで、画像ファイル（`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.svg`、`.bmp`、`.ico`、`.avif`、`.tiff`）を SuperMark のビューアタブ（`Fit` / `100%` / ズーム、`Reload`、`Open Externally`）で直接開けます。内蔵の **PDF / PNG / JPG / HTML** 出力（6 スロットのテキスト・PNG/JPG ヘッダー/フッターを含む）に加え、**Extensions → Manage Exporters...**（`firegong/SuperMark-extensions`）からオプションのエクスポーターをインストールして **HWPX (`.hwpx`)**、**Word (`.docx`)**、**EPUB (`.epub`)**、**Standalone HTML (Pandoc)**、**Obsidian Markdown**、**Interactive Slides**、**Styled Web Article**、**AsciiDoc** に対応できます。
 - **充実した Git 管理、自動 Pull、エクスプローラーバッジ、Git Graph & Diff Gutter**: ツールバーまたは **File → Open from Git Server...** からリポジトリを直接クローンでき、フォルダーを開くと origin より遅れているクリーンなブランチを自動で pull します（`git_auto_pull_on_open`）。エクスプローラーに **`A` / `M` / `D` / `!`** の Git ステータスバッジを表示し、インラインの **Git Diff Gutter** マーカーを確認できます。さらに **Stage / Unstage / Commit / Amend / Undo / Branches / Stash / Fetch / Pull / Push / Sync / Conflicts / Tokens & Remotes** と VS Code 風の **Git Graph** を管理します。
 - **ワークスペースブックマーク & JSON タグ設定（`.supermark/bookmark.json`）**: 「次に読む位置」（文書ごとに 1 つ）と複数位置の読書タグ（`reading`、`revisit`、`important`、`todo`、またはカスタムタグ）を、アンカーテキストによる行位置の自動補正付きで管理します。プレビューでのテキスト選択ブックマーク付けと書式設定（`Highlight`、`Bold`、`Italic`）、`<folder>/.supermark/bookmark.json` 内でのタグ定義編集に対応します。
 - **インタラクティブなアウトライン編集、PKM & 学術出版**: **アウトライン**ペインで見出しセクションの並べ替えやレベル昇降ができ、インデックス化された **バックリンク**、**ネストされた `#parent/child` タグ**、**ナレッジグラフ**（ワークスペース / ローカル 1 ホップ & 2 ホップ）、**リファレンスノートペイン**、**ワークスペースのリンクとアセットのチェック**、`.bib`/CSL-JSON の `@citekey` 補完、要素ごとに切り替え可能な **ハイブリッドビュー**（`livePreviewElements`）、**SuperMark Format** の実行チャンク（`{python run}`、`{node run}`、`{sh run}` + `.cache/<label>`）、**SuperMark について** / **Help → Licenses...** を利用できます。
@@ -141,7 +141,7 @@ SuperMark は軽量なネイティブシェルに **CoreEditor (CodeMirror 6)**�
 - **内蔵エクスポート（`File → Export → PDF / PNG / JPG / HTML`）**:
   - 複数ページの PDF/画像プレビューモーダルには、正確な **用紙サイズ**（`A4` / `Letter`）、**向き**、**ページ範囲**（`1-3, 5`）、`<!-- pb -->` ページ区切り、6 スロットの左/中央/右 **ヘッダー & フッター**（テキストトークン + `PNG`/`JPG` 画像）、繊細な余白なしの区切り線、透かし、サムネイルがあります。
 - **モジュール式エクスポート拡張（`Extensions → Manage Exporters...`）**:
-  - **`firegong/SuperMark-export-extensions`** から追加形式を必要に応じてインストールできます: **HWPX (`.hwpx`)**、**Word (`.docx`)**、**EPUB (`.epub`)**、**Standalone HTML (Pandoc)**、**Obsidian Markdown (`.md`)**、**Interactive Slides (`.html`)**、**Styled Web Article (`.html`)**、**AsciiDoc (`.adoc`)**。インストールされたエクスポーターは **File → Export** と **コマンドパレット**に動的に表示されます。
+  - **`firegong/SuperMark-extensions`** から追加形式を必要に応じてインストールできます: **HWPX (`.hwpx`)**、**Word (`.docx`)**、**EPUB (`.epub`)**、**Standalone HTML (Pandoc)**、**Obsidian Markdown (`.md`)**、**Interactive Slides (`.html`)**、**Styled Web Article (`.html`)**、**AsciiDoc (`.adoc`)**。インストールされたエクスポーターは **File → Export** と **コマンドパレット**に動的に表示されます。
 - **外部ツールのパス（`設定 → 一般 / ダイアグラム`）**: `pandoc`、`java`、`plantuml`、`d2`、`graphviz`（`dot`）、`git` を自動検出し、接続状態インジケーターと手動パス上書きを提供します。
 - **スライドプレビュー（`表示 → スライドプレビュー`）& クリップされない印刷（`Ctrl+P`）**。
 
@@ -154,7 +154,7 @@ SuperMark は軽量なネイティブシェルに **CoreEditor (CodeMirror 6)**�
   - UI とサイドバーのフォント（`window.uiFontSize`、`window.uiFontFamily`、`window.sidebarFontSize`、`window.sidebarFontFamily`）、エディタフォント、テーマごとのプレビュー CSS タイポグラフィを **設定**でカスタマイズできます。
 - **クリップボード画像の貼り付け、テンプレート & テキスト置換**: クリップボードの画像を `assets/`（または `${documentBaseName}` / `.textbundle`）に直接貼り付け、`.md` テンプレートから文書を作成し（`File → New from Template...`、`{{date}}`、`{{title}}`、`{{cursor}}` など）、記号置換やカスタムの `editor.keybindings` を設定できます。
 - **モジュール式拡張機能（`Manage Theme`、`Manage Parsers`、`Manage Exporters`）& 開発者向け API**:
-  - `firegong/SuperMark-extensions` のペアテーマとオプションパーサー、`firegong/SuperMark-export-extensions` のエクスポート拡張を管理できます。またはカスタムの `supermark-*.js` スクリプトを記述できます（`MarkEdit.registerTheme`、`MarkEdit.registerMarkdownRenderer`、`MarkEdit.registerExporter`、`MarkEdit.secretStorage`）。`extensions.json` の旧 `MarkEdit-app/extensions` レジストリ URL は自動移行されます。
+  - ペアテーマ・オプションパーサー・エクスポート拡張を `firegong/SuperMark-extensions`（`https://github.com/firegong/SuperMark-extensions.git`）から一括管理できます。またはカスタムの `supermark-*.js` スクリプトを記述できます（`MarkEdit.registerTheme`、`MarkEdit.registerMarkdownRenderer`、`MarkEdit.registerExporter`、`MarkEdit.secretStorage`）。`extensions.json` の旧 `MarkEdit-app/extensions` および `SuperMark-export-extensions` のレジストリ URL は自動移行されます。
   - **SuperMark → SuperMark について**を開くとバージョンバッジと `firegong` 著者クレジット/アートワークが表示され、**Help → Licenses...** で MIT、フォント、サードパーティのオープンソースライセンスの全文を確認できます。
 
 ---
@@ -238,5 +238,5 @@ cargo build --release --features tauri/custom-protocol --manifest-path src-tauri
 ## ライセンス & クレジット
 
 - 作者: **firegong** (MIT License)
-- 参考プロジェクト: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) 2023 cyanzhong and contributors)
-- ライセンス全文とサードパーティの通知は `LICENSE` またはアプリ内の **Help → Licenses...** を参照してください。
+- ベースプロジェクト: [MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit) (MIT License, Copyright (c) 2023 cyanzhong and contributors)
+- ライセンス全文とサードパーティの通知は `LICENSE`、`THIRD_PARTY_NOTICES.md`、またはアプリ内の **Help → Licenses...** を参照してください。
