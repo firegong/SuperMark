@@ -1,5 +1,7 @@
 # SuperMark
 
+**English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
+
 **SuperMark** is a **Windows 11** markdown editor inspired by **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** and built with **Tauri v2 (Rust + WebView2)**.
 
 SuperMark pairs a lightweight native shell with **CoreEditor (CodeMirror 6)**, **SuperMark Format**, workspace Git source control, knowledge-graph navigation, BibTeX/CSL citations, reading bookmarks, Pandoc & PDF/image publishing, built-in PDF viewing, diagrams, and executable code chunks in one fast desktop app.
@@ -180,6 +182,8 @@ See [README.ko.md](README.ko.md) for the Korean user guide, and the [SuperMark F
 SuperMark/
 ├── README.md                                 # Project overview & v1.0.0 User Guide (English)
 ├── README.ko.md                              # Project overview & v1.0.0 User Guide (Korean)
+├── README.ja.md, README.zh-CN.md, README.zh-TW.md, README.es.md, README.fr.md, README.de.md
+│                                             # Translations (Japanese, Chinese, Spanish, French, German)
 ├── LICENSE                                   # MIT License
 ├── .github/workflows/                        # CI and release workflows (Windows 11)
 ├── packages/

@@ -1,5 +1,7 @@
 # SuperMark
 
+[English](README.md) · **한국어** · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md)
+
 **SuperMark**는 오픈소스 경량 마크다운 에디터 **[MarkEdit](https://github.com/MarkEdit-app/MarkEdit)** 를 모티브로, **Tauri v2 (Rust + Microsoft Edge WebView2)** 를 사용해 **Windows 11**에서 동작하도록 개발한 마크다운 에디터입니다.
 
 경량 네이티브 셸 위에 **CoreEditor (CodeMirror 6)**, **SuperMark Format**, Git 소스 제어, 지식 그래프, BibTeX/CSL 인용, 읽기 북마크, Pandoc·PDF/이미지 출판, 내장 PDF 뷰어, 다이어그램 및 코드 청크 실행까지 하나의 데스크톱 앱에서 제공합니다.
@@ -170,6 +172,8 @@
 SuperMark/
 ├── README.md                                 # 프로젝트 개요 및 v1.0.0 사용 설명서 (영어)
 ├── README.ko.md                              # 프로젝트 개요 및 v1.0.0 사용 설명서 (한국어)
+├── README.ja.md, README.zh-CN.md, README.zh-TW.md, README.es.md, README.fr.md, README.de.md
+│                                             # 번역 (일본어, 중국어, 스페인어, 프랑스어, 독일어)
 ├── LICENSE                                   # MIT License
 ├── .github/workflows/                        # CI 및 릴리즈 워크플로우 (Windows 11)
 ├── packages/
