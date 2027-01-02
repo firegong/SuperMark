@@ -1,4 +1,5 @@
 import { createButton, createElement, setupModalTitleBar } from './utils';
+import { t } from './i18n';
 
 interface VersionListResult {
   filePath: string | null;
@@ -39,7 +40,7 @@ export function createVersionHistoryModal(onClose: () => void): VersionHistoryCo
 
   const header = createElement('div', 'markedit-chrome-versions-header', dialog);
   const titleRow = createElement('div', 'markedit-chrome-versions-title-row', header);
-  const titleEl = createElement('div', 'markedit-chrome-versions-title', titleRow, 'Version History');
+  const titleEl = createElement('div', 'markedit-chrome-versions-title', titleRow, t('Version History'));
   setupModalTitleBar(titleRow, titleEl, close, { centeredTitle: true });
 
   const body = createElement('div', 'markedit-chrome-versions-body', dialog);
@@ -47,13 +48,13 @@ export function createVersionHistoryModal(onClose: () => void): VersionHistoryCo
   const preview = createElement('div', 'markedit-chrome-versions-preview', body);
   const previewContent = createElement('textarea', 'markedit-chrome-versions-preview-content', preview) as HTMLTextAreaElement;
   previewContent.readOnly = true;
-  previewContent.placeholder = 'Select a version to preview its content.';
+  previewContent.placeholder = t('Select a version to preview its content.');
 
   const footer = createElement('div', 'markedit-chrome-versions-footer', dialog);
-  const deleteAllButton = createButton('Delete All Versions', () => { void deleteAllVersions(); }, 'markedit-chrome-button');
+  const deleteAllButton = createButton(t('Delete All Versions'), () => { void deleteAllVersions(); }, 'markedit-chrome-button');
   deleteAllButton.dataset.action = 'delete-all-versions';
-  const cancelButton = createButton('Cancel', close, 'markedit-chrome-button');
-  const restoreButton = createButton('Restore Selected Version', () => { void restoreSelected(); }, 'markedit-chrome-button markedit-chrome-action-button');
+  const cancelButton = createButton(t('Cancel'), close, 'markedit-chrome-button');
+  const restoreButton = createButton(t('Restore Selected Version'), () => { void restoreSelected(); }, 'markedit-chrome-button markedit-chrome-action-button');
   restoreButton.dataset.action = 'restore-version';
   footer.appendChild(deleteAllButton);
   footer.appendChild(cancelButton);
@@ -146,12 +147,12 @@ export function createVersionHistoryModal(onClose: () => void): VersionHistoryCo
     sidebar.innerHTML = '';
 
     if (filePath === null) {
-      createElement('div', 'markedit-chrome-versions-empty', sidebar, 'Version history is not available for this document.');
+      createElement('div', 'markedit-chrome-versions-empty', sidebar, t('Version history is not available for this document.'));
       return;
     }
 
     if (versions.length === 0) {
-      createElement('div', 'markedit-chrome-versions-empty', sidebar, 'No saved versions yet.');
+      createElement('div', 'markedit-chrome-versions-empty', sidebar, t('No saved versions yet.'));
       return;
     }
 

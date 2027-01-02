@@ -166,11 +166,6 @@ export async function capturePreviewImage(root: HTMLElement, options: PreviewIma
   return blob;
 }
 
-/** Backwards-compatible wrapper for PNG capture. */
-export async function capturePreviewPng(root: HTMLElement, options: PreviewImageOptions): Promise<Blob> {
-  return capturePreviewImage(root, { ...options, format: 'png' });
-}
-
 export interface StandaloneHtmlOptions {
   title: string;
   background: string;

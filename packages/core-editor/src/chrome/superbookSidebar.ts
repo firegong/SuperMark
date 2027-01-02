@@ -17,6 +17,7 @@ import { openGitCloneModal } from './gitCloneModal';
 import { isEditorLivePreview } from './liveEditorPreview';
 import { getMarkdownPreviewMode } from './markdownPreview';
 import { isSidebarPinned, isSidebarVisible, openFolder, toggleSidebar, toggleSidebarPinned } from './sidebar';
+import { t } from './i18n';
 
 const STYLE_ID = 'supermark-superbook-sidebar-style';
 const TOP_TOOLBAR_ID = 'supermark-top-toolbar';
@@ -496,23 +497,23 @@ function openBookmarkPopover(anchor: HTMLButtonElement): void {
   const menu = document.createElement('div');
   menu.className = 'markedit-chrome-panel supermark-bookmark-popover';
   menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-label', 'Bookmarks');
+  menu.setAttribute('aria-label', t('Bookmarks'));
 
   const items: { label: string; run: () => void }[] = [
     {
-      label: '다음 읽을 곳 표시 (Mark as Next Read)',
+      label: t('Mark as Next Read'),
       run: () => {
         void win().chromeUI?.markReadingPosition?.();
       },
     },
     {
-      label: '북마크 / 태그 추가…',
+      label: t('Add Bookmark / Tag…'),
       run: () => {
         win().chromeUI?.openBookmarkPicker?.();
       },
     },
     {
-      label: '북마크 모두 보기',
+      label: t('View All Bookmarks'),
       run: () => {
         win().chromeUI?.openBookmarksPanel?.();
       },
@@ -570,11 +571,13 @@ function openBookmarkPopover(anchor: HTMLButtonElement): void {
   };
 }
 
-function makePillButton(action: string, label: string, iconSvg: string): HTMLButtonElement {
+function makePillButton(action: string, labelKey: string, iconSvg: string): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'supermark-toolbar-pill';
   btn.dataset.action = action;
+  btn.dataset.i18nKey = labelKey;
+  const label = t(labelKey);
   btn.title = label;
   btn.setAttribute('aria-label', label);
   btn.innerHTML = iconSvg;
@@ -613,8 +616,8 @@ function syncTopToolbarState(): void {
     const pinned = isSidebarPinned();
     sidebarBtn.classList.toggle('is-pinned', pinned);
     const label = pinned
-      ? '사이드바 고정됨 (길게 눌러 고정 해제)'
-      : '사이드바 토글 (길게 눌러 고정)';
+      ? t('Sidebar pinned (long press to unpin)')
+      : t('Toggle sidebar (long press to pin)');
     sidebarBtn.title = label;
     sidebarBtn.setAttribute('aria-label', label);
   }
@@ -645,9 +648,11 @@ function syncTopToolbarState(): void {
     const live = isEditorLivePreview();
     hybridBtn.classList.toggle('is-active', live);
     hybridBtn.setAttribute('aria-pressed', String(live));
-    hybridBtn.title = live
-      ? 'Hybrid View (Live Preview in Editor: On)'
-      : 'Hybrid View (Live Preview in Editor: Off)';
+    const hybridLabel = live
+      ? t('Hybrid View (Live Preview in Editor: On)')
+      : t('Hybrid View (Live Preview in Editor: Off)');
+    hybridBtn.title = hybridLabel;
+    hybridBtn.setAttribute('aria-label', hybridLabel);
   }
 }
 
@@ -682,13 +687,13 @@ function mountTopToolbar(): void {
   bar.id = TOP_TOOLBAR_ID;
   bar.className = 'supermark-top-toolbar';
   bar.setAttribute('role', 'toolbar');
-  bar.setAttribute('aria-label', 'Workspace Toolbar');
+  bar.setAttribute('aria-label', t('Workspace Toolbar'));
 
   // Left pill group
   const left = document.createElement('div');
   left.className = 'supermark-toolbar-group is-left';
 
-  const sidebarBtn = makePillButton('toggle-sidebar', '사이드바 토글 (길게 눌러 고정)', ICONS.sidebar);
+  const sidebarBtn = makePillButton('toggle-sidebar', 'Toggle sidebar (long press to pin)', ICONS.sidebar);
   const pinBadge = document.createElement('span');
   pinBadge.className = 'supermark-pin-badge';
   pinBadge.setAttribute('aria-hidden', 'true');
@@ -798,7 +803,7 @@ function mountTopToolbar(): void {
   const center = document.createElement('div');
   center.className = 'supermark-mode-segmented';
   center.setAttribute('role', 'tablist');
-  center.setAttribute('aria-label', 'View Mode');
+  center.setAttribute('aria-label', t('View Mode'));
 
   for (const modeDef of VIEW_MODES) {
     const modeBtn = document.createElement('button');
@@ -806,7 +811,7 @@ function mountTopToolbar(): void {
     modeBtn.className = 'supermark-mode-btn';
     modeBtn.dataset.mode = modeDef.id;
     modeBtn.setAttribute('role', 'tab');
-    modeBtn.textContent = modeDef.label;
+    modeBtn.textContent = t(modeDef.label);
     modeBtn.addEventListener('click', () => {
       win().chromeUI?.setMarkdownPreviewMode?.(modeDef.id);
       syncTopToolbarState();
@@ -899,7 +904,7 @@ function buildTabs(): boolean {
     const seg = document.createElement('div');
     seg.className = 'supermark-sidebar-segmented';
     seg.setAttribute('role', 'tablist');
-    seg.setAttribute('aria-label', 'Sidebar Panels');
+    seg.setAttribute('aria-label', t('Sidebar Panels'));
     bar.appendChild(seg);
     sidebar.insertBefore(bar, sidebar.firstChild);
   }
@@ -956,7 +961,8 @@ function buildTabs(): boolean {
         if (tabId === undefined || tabId === '') {
           continue;
         }
-        const label = TAB_LABELS[tabId] ?? src.getAttribute('title') ?? src.getAttribute('aria-label') ?? tabId;
+        const rawLabel = TAB_LABELS[tabId] ?? src.getAttribute('title') ?? src.getAttribute('aria-label') ?? tabId;
+        const label = t(rawLabel);
         const segBtn = document.createElement('button');
         segBtn.type = 'button';
         segBtn.className = 'supermark-sidebar-seg-btn';
@@ -1018,6 +1024,49 @@ export function installSuperbookSidebar(): void {
     document.head.appendChild(style);
   }
   mountTopToolbar();
+  window.addEventListener('markedit-language-changed', () => {
+    const bar = document.getElementById(TOP_TOOLBAR_ID);
+    if (bar !== null) {
+      bar.setAttribute('aria-label', t('Workspace Toolbar'));
+      const centerEl = bar.querySelector<HTMLElement>('.supermark-top-toolbar-center');
+      if (centerEl !== null) {
+        centerEl.setAttribute('aria-label', t('View Mode'));
+      }
+      bar.querySelectorAll<HTMLButtonElement>('[data-i18n-key]').forEach(btn => {
+        const key = btn.dataset.i18nKey;
+        if (key !== undefined && key.length > 0) {
+          const translated = t(key);
+          btn.title = translated;
+          btn.setAttribute('aria-label', translated);
+        }
+      });
+      for (const modeDef of VIEW_MODES) {
+        const btn = bar.querySelector<HTMLButtonElement>(`.supermark-mode-btn[data-mode="${modeDef.id}"]`);
+        if (btn !== null) {
+          btn.textContent = t(modeDef.label);
+        }
+      }
+      syncTopToolbarState();
+    }
+    const sidebar = document.getElementById('markedit-sidebar');
+    if (sidebar !== null) {
+      const segEl = sidebar.querySelector<HTMLElement>('.supermark-sidebar-segmented');
+      if (segEl !== null) {
+        segEl.setAttribute('aria-label', t('Sidebar Panels'));
+      }
+      for (const [tabId, rawLabel] of Object.entries(TAB_LABELS)) {
+        if (rawLabel === undefined) {
+          continue;
+        }
+        const segBtn = sidebar.querySelector<HTMLElement>(`.supermark-sidebar-seg-btn[data-tab="${tabId}"]`);
+        if (segBtn !== null) {
+          const label = t(rawLabel);
+          segBtn.title = label;
+          segBtn.setAttribute('aria-label', label);
+        }
+      }
+    }
+  });
   if (buildTabs()) {
     return;
   }

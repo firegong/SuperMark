@@ -632,6 +632,17 @@ function scan(text: string, state: InlineState): string {
           index += variable[0].length;
           continue;
         }
+        // Ruby annotation syntax: {漢字|かんじ} or {한자|漢字}
+        const ruby = /^\{([^|{}\n=#.][^|{}\n=]*)\|([^|{}\n=]+)\}/.exec(rest);
+        if (ruby !== null) {
+          const base = ruby[1].trim();
+          const reading = ruby[2].trim();
+          if (base.length > 0 && reading.length > 0) {
+            out += `<ruby>${escapeHtml(base)}<rp>(</rp><rt>${escapeHtml(reading)}</rt><rp>)</rp></ruby>`;
+            index += ruby[0].length;
+            continue;
+          }
+        }
         break;
       }
 

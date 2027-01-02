@@ -1,5 +1,6 @@
 import { createNewTab } from './documentTabs';
 import { createButton, createElement, setupModalTitleBar } from './utils';
+import { t } from './i18n';
 
 export interface DocumentTemplate {
   id: string;
@@ -88,16 +89,16 @@ export function createTemplateModal(onClose: () => void): {
   };
 
   const titleRow = createElement('div', 'markedit-template-header', dialog);
-  const titleEl = createElement('div', 'markedit-template-title', titleRow, 'New Document from Template');
+  const titleEl = createElement('div', 'markedit-template-title', titleRow, t('New Document from Template'));
   setupModalTitleBar(titleRow, titleEl, close);
 
   const form = createElement('div', 'markedit-template-body', dialog);
   const nameRow = createElement('div', 'markedit-template-row', form);
-  createElement('label', 'markedit-template-label', nameRow, 'Title');
+  createElement('label', 'markedit-template-label', nameRow, t('Title'));
   const titleInput = createElement('input', 'markedit-chrome-input markedit-template-title-input') as HTMLInputElement;
   titleInput.type = 'text';
-  titleInput.value = 'Untitled Note';
-  titleInput.placeholder = 'Enter note title…';
+  titleInput.value = t('Untitled Note');
+  titleInput.placeholder = t('Enter note title…');
   nameRow.appendChild(titleInput);
 
   const listWrap = createElement('div', 'markedit-template-columns', form);
@@ -105,14 +106,14 @@ export function createTemplateModal(onClose: () => void): {
   const previewEl = createElement('pre', 'markedit-template-preview', listWrap);
 
   const footer = createElement('div', 'markedit-template-footer', dialog);
-  const folderBtn = createButton('Open Templates Folder', () => {
+  const folderBtn = createButton(t('Open Templates Folder'), () => {
     void invoke()?.('open_templates_folder');
   }, 'markedit-chrome-button');
   footer.appendChild(folderBtn);
 
   const actions = createElement('div', 'markedit-template-actions', footer);
-  const cancelBtn = createButton('Cancel', close, 'markedit-chrome-button');
-  const applyBtn = createButton('Create Document', () => applySelected(), 'markedit-chrome-button markedit-chrome-button-primary');
+  const cancelBtn = createButton(t('Cancel'), close, 'markedit-chrome-button');
+  const applyBtn = createButton(t('Create Document'), () => applySelected(), 'markedit-chrome-button markedit-chrome-button-primary');
   actions.append(cancelBtn, applyBtn);
 
   let templates: DocumentTemplate[] = [...FALLBACK_TEMPLATES];
@@ -136,8 +137,8 @@ export function createTemplateModal(onClose: () => void): {
       if (tpl.id === selectedId) {
         btn.classList.add('is-active');
       }
-      createElement('span', 'markedit-template-item-name', btn, tpl.name);
-      createElement('span', 'markedit-template-item-source', btn, tpl.source);
+      createElement('span', 'markedit-template-item-name', btn, tpl.source === 'Built-in' ? t(tpl.name) : tpl.name);
+      createElement('span', 'markedit-template-item-source', btn, tpl.source === 'Built-in' ? t('Built-in') : tpl.source);
       btn.addEventListener('click', () => {
         selectedId = tpl.id;
         renderList();

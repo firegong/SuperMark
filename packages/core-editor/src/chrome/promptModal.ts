@@ -1,4 +1,5 @@
 import { createButton, createElement } from './utils';
+import { t } from './i18n';
 
 export interface TextBoxOptions {
   title?: string;
@@ -52,8 +53,8 @@ export function createPromptModal(options: TextBoxOptions = {}, onClose: () => v
   dialog.appendChild(input);
 
   const footer = createElement('div', 'markedit-chrome-modal-footer', dialog);
-  const okButton = createButton('OK', () => close(input.value), 'markedit-chrome-button markedit-chrome-action-button');
-  const cancelButton = createButton('Cancel', () => close(undefined), 'markedit-chrome-button');
+  const okButton = createButton(t('OK'), () => close(input.value), 'markedit-chrome-button markedit-chrome-action-button');
+  const cancelButton = createButton(t('Cancel'), () => close(undefined), 'markedit-chrome-button');
   footer.appendChild(okButton);
   footer.appendChild(cancelButton);
 

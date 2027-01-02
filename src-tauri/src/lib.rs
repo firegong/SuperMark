@@ -1189,7 +1189,11 @@ async fn settings_update(
     }
     let updated = mgr.update_user_settings(&patch)?;
     git::set_git_command(&updated.git_command);
-    menu::sync_settings_menu(&app, &updated);
+    if patch.get("language").is_some() || patch.get("general.language").is_some() {
+        menu::refresh_app_menu(&app);
+    } else {
+        menu::sync_settings_menu(&app, &updated);
+    }
     windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&updated));
     let sync_js = mgr.build_live_sync_js(&updated);
     for (_, webview) in app.webview_windows() {
@@ -1206,7 +1210,7 @@ async fn settings_reset(app: AppHandle) -> Result<Value, String> {
     }
     let defaults = mgr.reset_user_settings()?;
     git::set_git_command(&defaults.git_command);
-    menu::sync_settings_menu(&app, &defaults);
+    menu::refresh_app_menu(&app);
     windows_theme::apply_app_theme(&app, windows_theme::is_dark_for_settings(&defaults));
     let sync_js = mgr.build_live_sync_js(&defaults);
     for (_, webview) in app.webview_windows() {
@@ -1298,6 +1302,16 @@ fn get_app_license_info() -> AppLicenseInfo {
         author: "firegong".to_string(),
         licenses_text: crate::licenses::all_licenses_text(),
     }
+}
+
+/// Opens a Help resource (`manual`, `homepage`, `releases`, `issue`) localized to the active UI language.
+#[tauri::command]
+fn open_help_link(kind: String) -> Result<String, String> {
+    let menu_id = format!("help.{}", kind.trim());
+    let url = menu::help_url_for_language(&menu_id, menu::i18n::active_menu_language())
+        .ok_or_else(|| format!("Unknown help link: {kind}"))?;
+    menu::open_in_shell(url);
+    Ok(url.to_string())
 }
 
 const DEFAULT_BOOKMARK_STORE_JSON: &str = r##"{
@@ -3723,6 +3737,7 @@ pub fn run() {
             versions_restore,
             versions_delete_all,
             get_app_license_info,
+            open_help_link,
             render_markdown_native,
             perf_diagnostics,
             open_link

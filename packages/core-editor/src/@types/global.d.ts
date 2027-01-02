@@ -90,6 +90,18 @@ declare global {
     openGitCloneModal(): void;
     openCompileModal?(options?: { folderPath?: string | null }): void;
     quickCompile?(): void;
+    openCorkboardModal?(): void;
+    openScriveningsModal?(): void;
+    openDualEditorPane?(filePath?: string): void;
+    openSnapshotsModal?(): void;
+    toggleWritingInspector?(): void;
+    openTargetsModal?(): void;
+    toggleStyleCheck?(): void;
+    togglePosHighlight?(): void;
+    openManuscriptReportModal?(): void;
+    toggleReadAloudBar?(): void;
+    captureAlternateTake?(): void;
+    openRevisionModal?(): void;
     openReferencePane(filePath?: string): Promise<void>;
     toggleReferencePane(): void;
     toggleSidebar(forceState?: boolean): void;
@@ -104,6 +116,7 @@ declare global {
     setUiFontFamily(family: string): void;
     setSidebarFontSize(size: number): void;
     setSidebarFontFamily(family: string): void;
+    setUiLanguage?(language: string): void;
     setFocusModeScope(scope: 'line' | 'sentence' | 'paragraph'): void;
     toggleMarkdownPreview(preferredMode?: 'split' | 'preview'): void;
     setMarkdownPreviewMode(mode: 'editor' | 'preview' | 'split'): void;

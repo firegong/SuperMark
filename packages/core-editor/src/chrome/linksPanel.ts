@@ -1,5 +1,6 @@
 import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
 import { createElement } from './utils';
+import { t, tf } from './i18n';
 
 interface InvokeFn {
   (cmd: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -124,19 +125,19 @@ export function renderLinks(container: HTMLElement): void {
 
   const root = createElement('div', 'markedit-links-panel', container);
   const toolbar = createElement('div', 'markedit-links-toolbar', root);
-  const graphBtn = createElement('button', 'markedit-chrome-button', toolbar, 'Graph View') as HTMLButtonElement;
+  const graphBtn = createElement('button', 'markedit-chrome-button', toolbar, t('Graph View')) as HTMLButtonElement;
   graphBtn.type = 'button';
-  graphBtn.title = 'Open Interactive Knowledge Graph';
+  graphBtn.title = t('Graph View');
   graphBtn.addEventListener('click', () => window.chromeUI?.openGraphModal());
 
-  const diagBtn = createElement('button', 'markedit-chrome-button', toolbar, 'Check Links') as HTMLButtonElement;
+  const diagBtn = createElement('button', 'markedit-chrome-button', toolbar, t('Check Links')) as HTMLButtonElement;
   diagBtn.type = 'button';
-  diagBtn.title = 'Check Broken Links & Orphan Assets';
+  diagBtn.title = t('Check Links');
   diagBtn.addEventListener('click', () => window.chromeUI?.openDiagnosticsModal());
 
   const filterInput = createElement('input', 'markedit-chrome-input markedit-links-filter') as HTMLInputElement;
   filterInput.type = 'search';
-  filterInput.placeholder = 'Filter tags or links…';
+  filterInput.placeholder = t('Filter tags or links…');
   root.appendChild(filterInput);
 
   const content = createElement('div', 'markedit-links-content', root);
@@ -175,7 +176,7 @@ export function renderLinks(container: HTMLElement): void {
     content.innerHTML = '';
     const folder = currentFolderPath();
     if (folder === null) {
-      createElement('div', 'markedit-links-empty', content, 'Open a folder to inspect backlinks and #tags.');
+      createElement('div', 'markedit-links-empty', content, t('Open a folder to inspect backlinks and #tags.'));
       return;
     }
 
@@ -185,12 +186,12 @@ export function renderLinks(container: HTMLElement): void {
     const backlinksSection = createElement('div', 'markedit-links-section', content);
     const activeDoc = getDocumentPath();
     const backlinkCount = cachedBacklinks?.incomingLinks.length ?? 0;
-    createElement('div', 'markedit-links-section-title', backlinksSection, `Backlinks (${backlinkCount})`);
+    createElement('div', 'markedit-links-section-title', backlinksSection, tf('Backlinks ({count})', { count: backlinkCount }));
 
     if (activeDoc === null) {
-      createElement('div', 'markedit-links-hint', backlinksSection, 'Save or open a note to view incoming links.');
+      createElement('div', 'markedit-links-hint', backlinksSection, t('Save or open a note to view incoming links.'));
     } else if (cachedBacklinks === null || cachedBacklinks.incomingLinks.length === 0) {
-      createElement('div', 'markedit-links-hint', backlinksSection, 'No incoming links yet.');
+      createElement('div', 'markedit-links-hint', backlinksSection, t('No incoming links yet.'));
     } else {
       const list = createElement('div', 'markedit-links-list', backlinksSection);
       for (const hit of cachedBacklinks.incomingLinks) {
@@ -213,7 +214,7 @@ export function renderLinks(container: HTMLElement): void {
     const mentions = cachedBacklinks?.unlinkedMentions ?? [];
     if (mentions.length > 0) {
       const mentionSection = createElement('div', 'markedit-links-section', content);
-      createElement('div', 'markedit-links-section-title', mentionSection, `Unlinked Mentions (${mentions.length})`);
+      createElement('div', 'markedit-links-section-title', mentionSection, tf('Unlinked Mentions ({count})', { count: mentions.length }));
       const list = createElement('div', 'markedit-links-list', mentionSection);
       for (const hit of mentions) {
         if (query.length > 0 && !hit.relativePath.toLowerCase().includes(query) && !hit.excerpt.toLowerCase().includes(query)) {
@@ -234,10 +235,10 @@ export function renderLinks(container: HTMLElement): void {
     // 3. Nested Workspace #tags tree
     const tagsSection = createElement('div', 'markedit-links-section', content);
     const matchingTags = cachedTags.filter(entry => query.length === 0 || entry.tag.toLowerCase().includes(query));
-    createElement('div', 'markedit-links-section-title', tagsSection, `Workspace #tags (${matchingTags.length})`);
+    createElement('div', 'markedit-links-section-title', tagsSection, tf('Workspace #tags ({count})', { count: matchingTags.length }));
 
     if (matchingTags.length === 0) {
-      createElement('div', 'markedit-links-hint', tagsSection, 'No matching #tags found.');
+      createElement('div', 'markedit-links-hint', tagsSection, t('No matching #tags found.'));
       return;
     }
 
@@ -350,6 +351,20 @@ export function renderLinks(container: HTMLElement): void {
       void refresh();
     }
   });
+
+  const onLangChange = () => {
+    if (!container.isConnected) {
+      window.removeEventListener('markedit-language-changed', onLangChange);
+      return;
+    }
+    graphBtn.textContent = t('Graph View');
+    graphBtn.title = t('Graph View');
+    diagBtn.textContent = t('Check Links');
+    diagBtn.title = t('Check Links');
+    filterInput.placeholder = t('Filter tags or links…');
+    renderBody();
+  };
+  window.addEventListener('markedit-language-changed', onLangChange);
 
   void refresh();
 }

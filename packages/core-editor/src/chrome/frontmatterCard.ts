@@ -3,6 +3,7 @@ import { isMarkdownFilePath } from '../common/documentKind';
 import { getDocumentPath } from '../common/documentPath';
 import { tryGetEditor } from '../common/utils';
 import { createButton, createElement, setupModalTitleBar } from './utils';
+import { t } from './i18n';
 
 export interface FrontmatterProperties {
   title: string;
@@ -259,7 +260,7 @@ export function createFrontmatterModal(options: FrontmatterModalOptions): {
   const dialog = createElement('div', 'markedit-chrome-panel markedit-frontmatter-modal', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', 'Document Properties (YAML)');
+  dialog.setAttribute('aria-label', t('Document Properties (YAML)'));
 
   let closed = false;
   const close = () => {
@@ -273,7 +274,7 @@ export function createFrontmatterModal(options: FrontmatterModalOptions): {
   };
 
   const titleRow = createElement('div', 'markedit-chrome-modal-header markedit-frontmatter-modal-header', dialog);
-  const titleEl = createElement('div', 'markedit-chrome-modal-title', titleRow, 'Document Properties (YAML)');
+  const titleEl = createElement('div', 'markedit-chrome-modal-title', titleRow, t('Document Properties (YAML)'));
   setupModalTitleBar(titleRow, titleEl, close);
 
   const bodyEl = createElement('div', 'markedit-frontmatter-modal-body', dialog);
@@ -288,29 +289,29 @@ export function createFrontmatterModal(options: FrontmatterModalOptions): {
 
   const titleInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input');
   titleInput.type = 'text';
-  titleInput.placeholder = 'Document title';
-  makeField('Title', titleInput);
+  titleInput.placeholder = t('Document title');
+  makeField(t('Title'), titleInput);
 
   const authorInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input');
   authorInput.type = 'text';
-  authorInput.placeholder = 'Author name';
-  makeField('Author', authorInput);
+  authorInput.placeholder = t('Author name');
+  makeField(t('Author'), authorInput);
 
   const dateWrap = createElement('div', 'markedit-frontmatter-date-row');
   const dateInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input', dateWrap);
   dateInput.type = 'text';
-  dateInput.placeholder = 'YYYY-MM-DD';
-  const todayBtn = createButton('Today', () => {
+  dateInput.placeholder = t('YYYY-MM-DD');
+  const todayBtn = createButton(t('Today'), () => {
     dateInput.value = new Date().toISOString().slice(0, 10);
     dateInput.focus();
   }, 'markedit-chrome-button markedit-frontmatter-today-btn');
   dateWrap.appendChild(todayBtn);
-  makeField('Date', dateWrap);
+  makeField(t('Date'), dateWrap);
 
   const tagsInput = createElement('input', 'markedit-chrome-input markedit-frontmatter-input');
   tagsInput.type = 'text';
-  tagsInput.placeholder = 'notes, spec, release';
-  makeField('Tags', tagsInput);
+  tagsInput.placeholder = t('notes, spec, release');
+  makeField(t('Tags'), tagsInput);
 
   const syntaxSelect = createElement('select', 'markedit-chrome-input markedit-frontmatter-input');
   for (const [val, label] of [
@@ -322,16 +323,16 @@ export function createFrontmatterModal(options: FrontmatterModalOptions): {
   ]) {
     const opt = document.createElement('option');
     opt.value = val;
-    opt.textContent = label;
+    opt.textContent = t(label);
     syntaxSelect.appendChild(opt);
   }
-  makeField('Syntax', syntaxSelect);
+  makeField(t('Syntax'), syntaxSelect);
 
   const extraTextarea = createElement('textarea', 'markedit-chrome-input markedit-frontmatter-input markedit-frontmatter-extra-textarea');
   extraTextarea.rows = 4;
   extraTextarea.placeholder = 'key: value\n# Additional YAML lines preserved at top';
   extraTextarea.spellcheck = false;
-  makeField('Custom YAML', extraTextarea, bodyEl);
+  makeField(t('Custom YAML'), extraTextarea, bodyEl);
 
   const editor = tryGetEditor();
   const parsed = editor !== null
@@ -378,7 +379,7 @@ export function createFrontmatterModal(options: FrontmatterModalOptions): {
   const footer = createElement('div', 'markedit-frontmatter-modal-footer', dialog);
   const footerLeft = createElement('div', 'markedit-frontmatter-modal-footer-left', footer);
   if (parsed.hasFrontmatter) {
-    const removeBtn = createButton('Remove YAML', () => {
+    const removeBtn = createButton(t('Remove YAML'), () => {
       const activeEditor = tryGetEditor();
       if (activeEditor !== null) {
         removeFrontmatterBlock(activeEditor);
@@ -391,8 +392,8 @@ export function createFrontmatterModal(options: FrontmatterModalOptions): {
   }
 
   const footerRight = createElement('div', 'markedit-frontmatter-modal-footer-right', footer);
-  const cancelBtn = createButton('Cancel', close, 'markedit-chrome-button');
-  const applyBtn = createButton('Apply', applyChanges, 'markedit-chrome-button markedit-chrome-action-button');
+  const cancelBtn = createButton(t('Cancel'), close, 'markedit-chrome-button');
+  const applyBtn = createButton(t('Apply'), applyChanges, 'markedit-chrome-button markedit-chrome-action-button');
   footerRight.append(cancelBtn, applyBtn);
 
   const onKeyDown = (event: KeyboardEvent) => {

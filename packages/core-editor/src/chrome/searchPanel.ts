@@ -1,5 +1,6 @@
 import { getDocumentPath } from '../common/documentPath';
 import { createElement } from './utils';
+import { t, tf } from './i18n';
 
 interface InvokeFn {
   (cmd: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -54,28 +55,28 @@ export function renderSearch(container: HTMLElement): void {
   const queryRow = createElement('div', 'markedit-search-row', root);
   const queryInput = createElement('input', 'markedit-chrome-input markedit-search-input') as HTMLInputElement;
   queryInput.type = 'text';
-  queryInput.placeholder = 'Search';
+  queryInput.placeholder = t('Search');
   queryRow.appendChild(queryInput);
 
   const toggles = createElement('div', 'markedit-search-toggles', queryRow);
-  const caseToggle = createToggleBtn('Aa', 'Match Case');
-  const wordToggle = createToggleBtn('ab', 'Match Whole Word');
-  const regexToggle = createToggleBtn('.*', 'Use Regular Expression');
+  const caseToggle = createToggleBtn('Aa', t('Match Case'));
+  const wordToggle = createToggleBtn('ab', t('Match Whole Word'));
+  const regexToggle = createToggleBtn('.*', t('Use Regular Expression'));
   toggles.append(caseToggle.btn, wordToggle.btn, regexToggle.btn);
 
   // Replace row
   const replaceRow = createElement('div', 'markedit-search-row', root);
   const replaceInput = createElement('input', 'markedit-chrome-input markedit-search-input') as HTMLInputElement;
   replaceInput.type = 'text';
-  replaceInput.placeholder = 'Replace';
+  replaceInput.placeholder = t('Replace');
   replaceRow.appendChild(replaceInput);
   const replaceAllBtn = createElement('button', 'markedit-chrome-button markedit-search-action') as HTMLButtonElement;
-  replaceAllBtn.textContent = 'Replace All';
+  replaceAllBtn.textContent = t('Replace All');
   replaceRow.appendChild(replaceAllBtn);
 
   // Status
   const status = createElement('div', 'markedit-search-status', root);
-  status.textContent = 'Type to search…';
+  status.textContent = t('Type to search…');
 
   // Results
   const results = createElement('div', 'markedit-search-results', root);
@@ -118,18 +119,18 @@ export function renderSearch(container: HTMLElement): void {
     const folder = currentFolderPath();
     if (q === '') {
       results.innerHTML = '';
-      status.textContent = 'Type to search…';
+      status.textContent = t('Type to search…');
       return;
     }
     if (inv === undefined || folder === null) {
-      status.textContent = 'Open a folder to search.';
+      status.textContent = t('Open a folder to search.');
       results.innerHTML = '';
       return;
     }
     caseSensitive = caseToggle.getState();
     wholeWord = wordToggle.getState();
     useRegex = regexToggle.getState();
-    status.textContent = 'Searching…';
+    status.textContent = t('Searching…');
     try {
       const res = (await inv('search_in_folder', {
         folder,
@@ -159,10 +160,10 @@ export function renderSearch(container: HTMLElement): void {
   function renderResults(res: SearchResult): void {
     results.innerHTML = '';
     if (res.files.length === 0) {
-      status.textContent = `No results (${res.files_searched} files searched)`;
+      status.textContent = tf('No results ({files} files searched)', { files: res.files_searched });
       return;
     }
-    status.textContent = `${res.total_matches} result(s) in ${res.files.length} file(s)`;
+    status.textContent = tf('{matches} result(s) in {files} file(s)', { matches: res.total_matches, files: res.files.length });
     for (const f of res.files) {
       const fileHeader = createElement('div', 'markedit-search-file', results);
       fileHeader.textContent = fileName(f.path);
@@ -239,7 +240,7 @@ export function renderSearch(container: HTMLElement): void {
         useRegex,
         targetFile: null,
       })) as number;
-      status.textContent = `Replaced ${count} occurrence(s).`;
+      status.textContent = tf('Replaced {count} occurrence(s).', { count });
       void runSearch();
     } catch (err) {
       status.textContent = `Replace error: ${String(err)}`;
@@ -249,6 +250,25 @@ export function renderSearch(container: HTMLElement): void {
   queryInput.addEventListener('input', () => {
     void runSearch();
   });
+
+  const onLangChange = () => {
+    if (!container.isConnected) {
+      window.removeEventListener('markedit-language-changed', onLangChange);
+      return;
+    }
+    queryInput.placeholder = t('Search');
+    replaceInput.placeholder = t('Replace');
+    replaceAllBtn.textContent = t('Replace All');
+    caseToggle.btn.title = t('Match Case');
+    wordToggle.btn.title = t('Match Whole Word');
+    regexToggle.btn.title = t('Use Regular Expression');
+    if (queryInput.value === '') {
+      status.textContent = t('Type to search…');
+    } else {
+      void runSearch();
+    }
+  };
+  window.addEventListener('markedit-language-changed', onLangChange);
   queryInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       void runSearch();

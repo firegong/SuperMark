@@ -5,6 +5,7 @@ import { isMarkdownFilePath } from '../../common/documentKind';
 import { getDocumentPath } from '../../common/documentPath';
 import { isComposing } from '../../common/store';
 import { hasTooltipCompletion } from '../completion';
+import { t } from '../../chrome/i18n';
 
 export type TableAlignment = 'left' | 'center' | 'right' | 'none';
 
@@ -366,14 +367,44 @@ export function insertTableRowOnEnter(view: EditorView): boolean {
 }
 
 export type TableMutationAction =
+  | 'addRowAbove'
   | 'addRowBelow'
+  | 'moveRowUp'
+  | 'moveRowDown'
   | 'deleteRow'
+  | 'addColLeft'
   | 'addColRight'
+  | 'moveColLeft'
+  | 'moveColRight'
   | 'deleteCol'
   | 'alignLeft'
   | 'alignCenter'
   | 'alignRight'
+  | 'sortAsc'
+  | 'sortDesc'
   | 'format';
+
+/** Exports table rows as RFC-4180 CSV. */
+export function tableToCsv(rows: string[][]): string {
+  return rows.map(row => row.map(cell => {
+    const value = cell.replace(/\\\|/g, '|');
+    if (/[",\n\r]/.test(value)) {
+      return `"${value.replace(/"/g, '""')}"`;
+    }
+    return value;
+  }).join(',')).join('\n');
+}
+
+function compareCellValues(a: string, b: string): number {
+  const cleanA = a.replace(/,/g, '').trim();
+  const cleanB = b.replace(/,/g, '').trim();
+  const numA = cleanA.length > 0 ? Number(cleanA) : NaN;
+  const numB = cleanB.length > 0 ? Number(cleanB) : NaN;
+  if (Number.isFinite(numA) && Number.isFinite(numB)) {
+    return numA - numB;
+  }
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+}
 
 export function mutateTable(view: EditorView, action: TableMutationAction): boolean {
   const table = findTableAtCursor(view.state);
@@ -389,11 +420,36 @@ export function mutateTable(view: EditorView, action: TableMutationAction): bool
   let targetCol = table.currentCol;
 
   switch (action) {
+    case 'addRowAbove': {
+      const idx = Math.max(1, table.currentRow);
+      rows.splice(idx, 0, Array.from({ length: colCount }, () => ''));
+      targetRow = idx;
+      targetCol = 0;
+      break;
+    }
     case 'addRowBelow': {
       const idx = Math.max(1, table.currentRow + 1);
       rows.splice(idx, 0, Array.from({ length: colCount }, () => ''));
       targetRow = idx;
       targetCol = 0;
+      break;
+    }
+    case 'moveRowUp': {
+      if (table.currentRow <= 1) {
+        return false;
+      }
+      const prev = table.currentRow - 1;
+      [rows[prev], rows[table.currentRow]] = [rows[table.currentRow], rows[prev]];
+      targetRow = prev;
+      break;
+    }
+    case 'moveRowDown': {
+      if (table.currentRow < 1 || table.currentRow >= rows.length - 1) {
+        return false;
+      }
+      const next = table.currentRow + 1;
+      [rows[next], rows[table.currentRow]] = [rows[table.currentRow], rows[next]];
+      targetRow = next;
       break;
     }
     case 'deleteRow': {
@@ -405,6 +461,15 @@ export function mutateTable(view: EditorView, action: TableMutationAction): bool
       targetRow = Math.min(removeIdx, rows.length - 1);
       break;
     }
+    case 'addColLeft': {
+      const insertCol = table.currentCol;
+      for (let r = 0; r < rows.length; r++) {
+        rows[r].splice(insertCol, 0, r === 0 ? `Col ${colCount + 1}` : '');
+      }
+      alignments.splice(insertCol, 0, 'none');
+      targetCol = insertCol;
+      break;
+    }
     case 'addColRight': {
       const insertCol = table.currentCol + 1;
       for (let r = 0; r < rows.length; r++) {
@@ -412,6 +477,30 @@ export function mutateTable(view: EditorView, action: TableMutationAction): bool
       }
       alignments.splice(insertCol, 0, 'none');
       targetCol = insertCol;
+      break;
+    }
+    case 'moveColLeft': {
+      if (table.currentCol <= 0) {
+        return false;
+      }
+      const prev = table.currentCol - 1;
+      for (const row of rows) {
+        [row[prev], row[table.currentCol]] = [row[table.currentCol], row[prev]];
+      }
+      [alignments[prev], alignments[table.currentCol]] = [alignments[table.currentCol], alignments[prev]];
+      targetCol = prev;
+      break;
+    }
+    case 'moveColRight': {
+      if (table.currentCol >= colCount - 1) {
+        return false;
+      }
+      const next = table.currentCol + 1;
+      for (const row of rows) {
+        [row[next], row[table.currentCol]] = [row[table.currentCol], row[next]];
+      }
+      [alignments[next], alignments[table.currentCol]] = [alignments[table.currentCol], alignments[next]];
+      targetCol = next;
       break;
     }
     case 'deleteCol': {
@@ -434,6 +523,18 @@ export function mutateTable(view: EditorView, action: TableMutationAction): bool
     case 'alignRight':
       alignments[targetCol] = 'right';
       break;
+    case 'sortAsc':
+    case 'sortDesc': {
+      if (rows.length <= 2) {
+        return false;
+      }
+      const header = rows[0];
+      const body = rows.slice(1);
+      const dir = action === 'sortAsc' ? 1 : -1;
+      body.sort((a, b) => dir * compareCellValues(a[targetCol] ?? '', b[targetCol] ?? ''));
+      rows.splice(0, rows.length, header, ...body);
+      break;
+    }
     case 'format':
       break;
   }
@@ -486,15 +587,44 @@ export interface TableToolbarHandle {
   dispose: () => void;
 }
 
-const TABLE_TOOLBAR_BUTTONS: { action: TableMutationAction; label: string; title: string }[] = [
-  { action: 'addRowBelow', label: '+ Row', title: 'Insert Row Below' },
-  { action: 'deleteRow', label: '- Row', title: 'Delete Current Row' },
-  { action: 'addColRight', label: '+ Col', title: 'Insert Column Right' },
-  { action: 'deleteCol', label: '- Col', title: 'Delete Current Column' },
-  { action: 'alignLeft', label: 'L', title: 'Align Column Left' },
-  { action: 'alignCenter', label: 'C', title: 'Align Column Center' },
-  { action: 'alignRight', label: 'R', title: 'Align Column Right' },
-  { action: 'format', label: 'Format', title: 'Align & Format Table Columns' },
+const ALIGN_LEFT_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M2 3h12v1.5H2V3zm0 4h8v1.5H2V7zm0 4h10v1.5H2V11z"/></svg>';
+const ALIGN_CENTER_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M2 3h12v1.5H2V3zm2 4h8v1.5H4V7zm1 4h6v1.5H5V11z"/></svg>';
+const ALIGN_RIGHT_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M2 3h12v1.5H2V3zm4 4h8v1.5H6V7zm2 4h6v1.5H8V11z"/></svg>';
+
+interface TableToolbarBtnSpec {
+  action: TableMutationAction | 'copyCsv';
+  label: string;
+  iconSvg?: string;
+  titleKey: string;
+  align?: TableAlignment;
+}
+
+const TABLE_TOOLBAR_GROUPS: TableToolbarBtnSpec[][] = [
+  [
+    { action: 'addRowAbove', label: '+↑', titleKey: 'Insert Row Above' },
+    { action: 'addRowBelow', label: '+↓', titleKey: 'Insert Row Below' },
+    { action: 'moveRowUp', label: '▲', titleKey: 'Move Row Up' },
+    { action: 'moveRowDown', label: '▼', titleKey: 'Move Row Down' },
+    { action: 'deleteRow', label: '−R', titleKey: 'Delete Current Row' },
+  ],
+  [
+    { action: 'addColLeft', label: '←+', titleKey: 'Insert Column Left' },
+    { action: 'addColRight', label: '+→', titleKey: 'Insert Column Right' },
+    { action: 'moveColLeft', label: '◀', titleKey: 'Move Column Left' },
+    { action: 'moveColRight', label: '▶', titleKey: 'Move Column Right' },
+    { action: 'deleteCol', label: '−C', titleKey: 'Delete Current Column' },
+  ],
+  [
+    { action: 'alignLeft', label: 'L', iconSvg: ALIGN_LEFT_ICON, titleKey: 'Align Column Left', align: 'left' },
+    { action: 'alignCenter', label: 'C', iconSvg: ALIGN_CENTER_ICON, titleKey: 'Align Column Center', align: 'center' },
+    { action: 'alignRight', label: 'R', iconSvg: ALIGN_RIGHT_ICON, titleKey: 'Align Column Right', align: 'right' },
+  ],
+  [
+    { action: 'sortAsc', label: 'A↑', titleKey: 'Sort Column Ascending' },
+    { action: 'sortDesc', label: 'Z↓', titleKey: 'Sort Column Descending' },
+    { action: 'format', label: 'Format', titleKey: 'Align & Format Table Columns' },
+    { action: 'copyCsv', label: 'CSV', titleKey: 'Copy Table as CSV' },
+  ],
 ];
 
 export function setupTableToolbar(): TableToolbarHandle {
@@ -506,29 +636,77 @@ export function setupTableToolbar(): TableToolbarHandle {
   const toolbar = document.createElement('div');
   toolbar.className = 'markedit-chrome-panel markedit-table-toolbar';
   toolbar.setAttribute('role', 'toolbar');
-  toolbar.setAttribute('aria-label', 'Table formatting toolbar');
+  toolbar.setAttribute('aria-label', t('Table formatting toolbar'));
   toolbar.hidden = true;
 
-  for (const btn of TABLE_TOOLBAR_BUTTONS) {
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = 'markedit-selection-toolbar-btn';
-    el.title = btn.title;
-    el.textContent = btn.label;
-    el.addEventListener('mousedown', event => {
-      event.preventDefault();
-      event.stopPropagation();
-    });
-    el.addEventListener('click', event => {
-      event.preventDefault();
-      event.stopPropagation();
-      const view = (window as unknown as { editor?: EditorView }).editor;
-      if (view !== undefined) {
-        mutateTable(view, btn.action);
-        scheduleUpdate(10);
+  const badge = document.createElement('span');
+  badge.className = 'markedit-table-toolbar-badge';
+  toolbar.appendChild(badge);
+
+  const buttonRefs: { el: HTMLButtonElement; spec: TableToolbarBtnSpec }[] = [];
+  let csvResetTimer: ReturnType<typeof setTimeout> | undefined;
+
+  for (const group of TABLE_TOOLBAR_GROUPS) {
+    const sep = document.createElement('span');
+    sep.className = 'markedit-table-toolbar-sep';
+    sep.setAttribute('aria-hidden', 'true');
+    toolbar.appendChild(sep);
+
+    const groupEl = document.createElement('div');
+    groupEl.className = 'markedit-table-toolbar-group';
+
+    for (const spec of group) {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'markedit-selection-toolbar-btn markedit-table-toolbar-btn';
+      el.dataset.action = spec.action;
+      el.title = t(spec.titleKey);
+      el.setAttribute('aria-label', t(spec.titleKey));
+      if (spec.iconSvg !== undefined) {
+        el.innerHTML = spec.iconSvg;
+      } else {
+        el.textContent = spec.action === 'format' ? t('Format') : spec.label;
       }
-    });
-    toolbar.appendChild(el);
+      el.addEventListener('mousedown', event => {
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      el.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        const view = (window as unknown as { editor?: EditorView }).editor;
+        if (view === undefined) {
+          return;
+        }
+        if (spec.action === 'copyCsv') {
+          const table = findTableAtCursor(view.state);
+          if (table !== null) {
+            const csv = tableToCsv(table.rows);
+            void (async () => {
+              try {
+                await navigator.clipboard.writeText(csv);
+              } catch {
+                // ignore clipboard errors in restricted environments
+              }
+            })();
+            el.textContent = '✓';
+            if (csvResetTimer !== undefined) {
+              clearTimeout(csvResetTimer);
+            }
+            csvResetTimer = setTimeout(() => {
+              el.textContent = 'CSV';
+              csvResetTimer = undefined;
+            }, 1200);
+          }
+          return;
+        }
+        mutateTable(view, spec.action);
+        scheduleUpdate(10);
+      });
+      groupEl.appendChild(el);
+      buttonRefs.push({ el, spec });
+    }
+    toolbar.appendChild(groupEl);
   }
 
   document.body.appendChild(toolbar);
@@ -537,6 +715,18 @@ export function setupTableToolbar(): TableToolbarHandle {
 
   const hide = () => {
     toolbar.hidden = true;
+  };
+
+  const applyLocalizedLabels = () => {
+    toolbar.setAttribute('aria-label', t('Table formatting toolbar'));
+    for (const ref of buttonRefs) {
+      const title = t(ref.spec.titleKey);
+      ref.el.title = title;
+      ref.el.setAttribute('aria-label', title);
+      if (ref.spec.action === 'format') {
+        ref.el.textContent = t('Format');
+      }
+    }
   };
 
   const refreshNow = () => {
@@ -560,9 +750,34 @@ export function setupTableToolbar(): TableToolbarHandle {
       return;
     }
 
+    const colCount = Math.max(table.alignments.length, ...(table.rows.map(r => r.length)), 1);
+    const activeAlign = table.alignments[table.currentCol] ?? 'none';
+    badge.textContent = `R${table.currentRow + 1}·C${table.currentCol + 1} (${table.rows.length}×${colCount})`;
+    for (const ref of buttonRefs) {
+      if (ref.spec.align !== undefined) {
+        const isActive = activeAlign === ref.spec.align;
+        ref.el.classList.toggle('is-active', isActive);
+        ref.el.setAttribute('aria-pressed', String(isActive));
+      } else if (ref.spec.action === 'moveRowUp') {
+        ref.el.disabled = table.currentRow <= 1;
+      } else if (ref.spec.action === 'moveRowDown') {
+        ref.el.disabled = table.currentRow < 1 || table.currentRow >= table.rows.length - 1;
+      } else if (ref.spec.action === 'deleteRow') {
+        ref.el.disabled = table.rows.length <= 2;
+      } else if (ref.spec.action === 'moveColLeft') {
+        ref.el.disabled = table.currentCol <= 0;
+      } else if (ref.spec.action === 'moveColRight') {
+        ref.el.disabled = table.currentCol >= colCount - 1;
+      } else if (ref.spec.action === 'deleteCol') {
+        ref.el.disabled = colCount <= 1;
+      } else if (ref.spec.action === 'sortAsc' || ref.spec.action === 'sortDesc') {
+        ref.el.disabled = table.rows.length <= 2;
+      }
+    }
+
     toolbar.hidden = false;
-    const width = toolbar.offsetWidth > 0 ? toolbar.offsetWidth : 340;
-    const height = toolbar.offsetHeight > 0 ? toolbar.offsetHeight : 32;
+    const width = toolbar.offsetWidth > 0 ? toolbar.offsetWidth : 520;
+    const height = toolbar.offsetHeight > 0 ? toolbar.offsetHeight : 34;
     const top = coords.top - height - 6 >= 44 ? coords.top - height - 6 : coords.bottom + 8;
     const left = Math.max(8, Math.min(coords.left, Math.max(8, window.innerWidth - width - 8)));
     toolbar.style.left = `${Math.round(left)}px`;
@@ -588,6 +803,7 @@ export function setupTableToolbar(): TableToolbarHandle {
   document.addEventListener('keyup', onKeyUp, true);
   document.addEventListener('selectionchange', onSelectionChange, true);
   window.addEventListener('scroll', onScroll, true);
+  window.addEventListener('markedit-language-changed', applyLocalizedLabels);
 
   return {
     refreshNow,
@@ -595,10 +811,14 @@ export function setupTableToolbar(): TableToolbarHandle {
       if (timer !== undefined) {
         clearTimeout(timer);
       }
+      if (csvResetTimer !== undefined) {
+        clearTimeout(csvResetTimer);
+      }
       document.removeEventListener('mouseup', onMouseUp, true);
       document.removeEventListener('keyup', onKeyUp, true);
       document.removeEventListener('selectionchange', onSelectionChange, true);
       window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('markedit-language-changed', applyLocalizedLabels);
       toolbar.remove();
     },
   };

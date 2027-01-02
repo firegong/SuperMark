@@ -1,4 +1,5 @@
 import { createButton, createElement } from './utils';
+import { t } from './i18n';
 
 export interface AlertOptions {
   title?: string;
@@ -20,7 +21,7 @@ export function createAlertModal(options: AlertOptions = {}, onClose: () => void
   const message = options.message ?? '';
   const buttons = Array.isArray(options.buttons) && options.buttons.length > 0
     ? options.buttons
-    : ['OK'];
+    : [t('OK')];
 
   let resolvePromise: (index: number) => void;
   const promise = new Promise<number>(resolve => {

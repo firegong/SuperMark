@@ -20,6 +20,7 @@ import { loadBookmarks } from './bookmarks';
 import { openGitCloneModal } from './gitCloneModal';
 import { getMarkdownPreviewMode, scrollEditorToLine, scrollPreviewToLine } from './markdownPreview';
 import { attachOverlayScrollIndicator } from './scrollIndicator';
+import { t, tf } from './i18n';
 import {
   addOutlineHeading,
   canMoveOutlineSection,
@@ -77,6 +78,7 @@ const MIN_WIDTH = 180;
 let gitOpenEventListenerAttached = false;
 let gitStatusListenerAttached = false;
 let documentSavedListenerAttached = false;
+let languageChangeListenerAttached = false;
 let documentSavedGitTimer: ReturnType<typeof setTimeout> | null = null;
 const MAX_WIDTH = 600;
 
@@ -370,7 +372,7 @@ export function initSidebar(): void {
   // Resizer Handle
   const resizer = document.createElement('div');
   resizer.className = 'markedit-sidebar-resizer';
-  resizer.title = 'Drag to resize sidebar';
+  resizer.title = t('Drag to resize sidebar');
   setupSidebarResizer(resizer, sidebar);
 
   sidebar.append(sidebarHeader, sidebarContent, resizer);
@@ -417,6 +419,40 @@ export function initSidebar(): void {
 
   // Re-observe editor changes to update outline when active
   setupEditorChangeObserver();
+
+  if (!languageChangeListenerAttached) {
+    languageChangeListenerAttached = true;
+    window.addEventListener('markedit-language-changed', () => {
+      if (sidebarRoot !== null) {
+        const resizerEl = sidebarRoot.querySelector<HTMLElement>('.markedit-sidebar-resizer');
+        if (resizerEl !== null) {
+          resizerEl.title = t('Drag to resize sidebar');
+        }
+      }
+      updateActivityBarButtons();
+      const bottomEl = activityBarEl?.querySelector<HTMLElement>('.markedit-activity-bar-bottom');
+      if (bottomEl !== null && bottomEl !== undefined) {
+        setupActivityBarBottom(bottomEl);
+      }
+      const activeDef = tabRegistry.get(activeTabId);
+      if (activeDef !== undefined) {
+        if (sidebarTitleEl !== null) {
+          sidebarTitleEl.textContent = t(activeDef.title);
+        }
+        updateHeaderActions(activeDef);
+      }
+      if (currentFolderTree === null) {
+        const filesPane = tabPanes.get('files');
+        if (filesPane?.isConnected === true) {
+          renderFilesEmptyState(filesPane);
+        }
+      }
+      const outlinePane = tabPanes.get('outline');
+      if (outlinePane?.isConnected === true) {
+        renderOutline(outlinePane);
+      }
+    });
+  }
 
   if (!gitOpenEventListenerAttached) {
     gitOpenEventListenerAttached = true;
@@ -765,8 +801,8 @@ function updateActivityBarButtons(): void {
     const btn = document.createElement('button');
     btn.className = `markedit-activity-btn${activeTabId === tab.id && isSidebarOpen ? ' is-active' : ''}`;
     btn.dataset.tab = tab.id;
-    btn.title = tab.tooltip;
-    btn.setAttribute('aria-label', tab.tooltip);
+    btn.title = t(tab.tooltip);
+    btn.setAttribute('aria-label', t(tab.tooltip));
     btn.innerHTML = tab.iconSvg;
 
     btn.addEventListener('click', () => {
@@ -783,8 +819,8 @@ function setupActivityBarBottom(bottomEl: HTMLElement): void {
   // Toggle Sidebar Button
   const toggleBtn = document.createElement('button');
   toggleBtn.className = 'markedit-activity-btn';
-  toggleBtn.title = 'Toggle Side Bar (Ctrl+B)';
-  toggleBtn.setAttribute('aria-label', 'Toggle Side Bar');
+  toggleBtn.title = t('Toggle Side Bar (Ctrl+B)');
+  toggleBtn.setAttribute('aria-label', t('Toggle Side Bar'));
   toggleBtn.innerHTML = ICONS.toggleSidebar;
   toggleBtn.addEventListener('click', () => {
     toggleSidebar();
@@ -793,8 +829,8 @@ function setupActivityBarBottom(bottomEl: HTMLElement): void {
   // Settings Button
   const settingsBtn = document.createElement('button');
   settingsBtn.className = 'markedit-activity-btn';
-  settingsBtn.title = 'Settings';
-  settingsBtn.setAttribute('aria-label', 'Settings');
+  settingsBtn.title = t('Settings');
+  settingsBtn.setAttribute('aria-label', t('Settings'));
   settingsBtn.innerHTML = ICONS.settings;
   settingsBtn.addEventListener('click', () => {
     const chrome = (window as unknown as { chromeUI?: { openSettings?: () => void } }).chromeUI;
@@ -840,7 +876,7 @@ export function setActiveTab(tabId: SidebarTab, forceRender = false): void {
 
   // Update Header Title & Actions
   if (sidebarTitleEl !== null) {
-    sidebarTitleEl.textContent = tabDef.title;
+    sidebarTitleEl.textContent = t(tabDef.title);
   }
   updateHeaderActions(tabDef);
 
@@ -885,8 +921,8 @@ function updateHeaderActions(tabDef: SidebarTabDefinition): void {
     const btn = document.createElement('button');
     btn.className = 'markedit-sidebar-icon-btn';
     btn.dataset.actionId = action.id;
-    btn.title = action.title;
-    btn.setAttribute('aria-label', action.title);
+    btn.title = t(action.title);
+    btn.setAttribute('aria-label', t(action.title));
     btn.innerHTML = action.iconSvg;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1108,22 +1144,22 @@ function renderFilesEmptyState(container: HTMLElement): void {
 
   const heading = document.createElement('div');
   heading.className = 'markedit-sidebar-empty-title';
-  heading.textContent = 'NO FOLDER OPENED';
+  heading.textContent = t('NO FOLDER OPENED');
 
   const desc = document.createElement('div');
   desc.className = 'markedit-sidebar-empty-desc';
-  desc.textContent = 'You have not yet opened a folder. Open a folder to view and edit Markdown files.';
+  desc.textContent = t('You have not yet opened a folder. Open a folder to view and edit Markdown files.');
 
   const openFolderBtn = document.createElement('button');
   openFolderBtn.className = 'markedit-sidebar-action-btn primary';
-  openFolderBtn.innerHTML = `${ICONS.openFolder}<span>Open Folder…</span>`;
+  openFolderBtn.innerHTML = `${ICONS.openFolder}<span>${t('Open Folder…')}</span>`;
   openFolderBtn.addEventListener('click', () => {
     void pickAndOpenFolder();
   });
 
   const openFileBtn = document.createElement('button');
   openFileBtn.className = 'markedit-sidebar-action-btn secondary';
-  openFileBtn.innerHTML = '<span>Open File…</span>';
+  openFileBtn.innerHTML = `<span>${t('Open File…')}</span>`;
   openFileBtn.addEventListener('click', () => {
     void pickAndOpenFile();
   });
@@ -1132,20 +1168,20 @@ function renderFilesEmptyState(container: HTMLElement): void {
   divider.className = 'markedit-sidebar-divider';
   divider.setAttribute('role', 'separator');
   const dividerLabel = document.createElement('span');
-  dividerLabel.textContent = 'OR';
+  dividerLabel.textContent = t('OR');
   divider.appendChild(dividerLabel);
 
   const openGitBtn = document.createElement('button');
   openGitBtn.className = 'markedit-sidebar-action-btn secondary';
   openGitBtn.dataset.action = 'open-git-repo';
-  openGitBtn.innerHTML = `${ICONS.gitClone}<span>Open from Git…</span>`;
+  openGitBtn.innerHTML = `${ICONS.gitClone}<span>${t('Open from Git…')}</span>`;
   openGitBtn.addEventListener('click', () => {
     void openFromGitServer();
   });
 
   const gitHint = document.createElement('div');
   gitHint.className = 'markedit-sidebar-empty-hint';
-  gitHint.textContent = 'GitHub, GitLab, Bitbucket, Codeberg & Git servers';
+  gitHint.textContent = t('GitHub, GitLab, Bitbucket, Codeberg & Git servers');
 
   wrap.append(heading, desc, openFolderBtn, openFileBtn, divider, openGitBtn, gitHint);
   container.appendChild(wrap);
@@ -1583,9 +1619,9 @@ async function createNewFile(targetDir: string | null = currentFolderPath): Prom
   }
   if (!created) {
     await window.chromeUI?.showAlert({
-      title: 'Create File Failed',
-      message: `Could not create a new file in "${baseTreeName(baseDir)}".`,
-      buttons: ['OK'],
+      title: t('Create File Failed'),
+      message: tf('Could not create a new file in "{folder}".', { folder: baseTreeName(baseDir) }),
+      buttons: [t('OK')],
     });
     return;
   }
@@ -1614,9 +1650,9 @@ async function createNewFolder(targetDir: string | null = currentFolderPath): Pr
   }
   if (!created) {
     await window.chromeUI?.showAlert({
-      title: 'Create Folder Failed',
-      message: `Could not create a new folder in "${baseTreeName(baseDir)}".`,
-      buttons: ['OK'],
+      title: t('Create Folder Failed'),
+      message: tf('Could not create a new folder in "{folder}".', { folder: baseTreeName(baseDir) }),
+      buttons: [t('OK')],
     });
     return;
   }
@@ -1651,9 +1687,9 @@ async function duplicateTreeFile(filePath: string): Promise<void> {
   }
   if (!created) {
     await window.chromeUI?.showAlert({
-      title: 'Duplicate Failed',
-      message: `Could not duplicate "${name}".`,
-      buttons: ['OK'],
+      title: t('Duplicate Failed'),
+      message: tf('Could not duplicate "{name}".', { name }),
+      buttons: [t('OK')],
     });
     return;
   }
@@ -1671,9 +1707,11 @@ async function deleteTreeEntry(targetPath: string, isDir: boolean): Promise<void
   const ui = window.chromeUI;
   if (ui !== undefined) {
     const choice = await ui.showAlert({
-      title: isDir ? 'Delete Folder' : 'Delete File',
-      message: `Are you sure you want to delete "${name}"${isDir ? ' and its contents' : ''}?`,
-      buttons: ['Delete', 'Cancel'],
+      title: isDir ? t('Delete Folder') : t('Delete File'),
+      message: isDir
+        ? tf('Are you sure you want to delete "{name}" and its contents?', { name })
+        : tf('Are you sure you want to delete "{name}"?', { name }),
+      buttons: [t('Delete'), t('Cancel')],
     });
     if (choice !== 0) {
       return;
@@ -1688,9 +1726,9 @@ async function deleteTreeEntry(targetPath: string, isDir: boolean): Promise<void
     await refreshFolder();
   } else {
     await ui?.showAlert({
-      title: 'Delete Failed',
-      message: `Could not delete "${name}".`,
-      buttons: ['OK'],
+      title: t('Delete Failed'),
+      message: tf('Could not delete "{name}".', { name }),
+      buttons: [t('OK')],
     });
   }
 }
@@ -1987,7 +2025,7 @@ export function showFileTreeContextMenu(
     row.className = `markedit-chrome-context-item${enabled ? '' : ' markedit-chrome-disabled'}`;
     const labelEl = document.createElement('span');
     labelEl.className = 'markedit-chrome-context-label';
-    labelEl.textContent = entry.label;
+    labelEl.textContent = t(entry.label);
     row.appendChild(labelEl);
     if (entry.shortcut !== undefined) {
       const sc = document.createElement('span');
@@ -2057,10 +2095,10 @@ function clearGitExplorerIndicators(): void {
 
 function classifyExplorerGitChange(change: GitChange, isUnpushed: boolean, alsoAhead: boolean): ExplorerGitIndicator {
   if (change.conflicted === true) {
-    return { symbol: '!', cssClass: 'C', tooltip: 'Merge conflict' };
+    return { symbol: '!', cssClass: 'C', tooltip: t('Merge conflict') };
   }
   if (change.untracked) {
-    return { symbol: 'A', cssClass: 'A', tooltip: 'New local file (untracked)' };
+    return { symbol: 'A', cssClass: 'A', tooltip: t('New local file (untracked)') };
   }
   const wt = change.worktree_status.toUpperCase();
   const idx = change.index_status.toUpperCase();
@@ -2070,27 +2108,27 @@ function classifyExplorerGitChange(change: GitChange, isUnpushed: boolean, alsoA
       symbol: 'A',
       cssClass: 'A',
       tooltip: isUnpushed
-        ? 'Added locally (not pushed to remote)'
+        ? t('Added locally (not pushed to remote)')
         : alsoAhead
-          ? 'Added locally (uncommitted & ahead of remote)'
-          : 'Added locally (uncommitted)',
+          ? t('Added locally (uncommitted & ahead of remote)')
+          : t('Added locally (uncommitted)'),
     };
   }
   if (raw === 'D') {
     return {
       symbol: 'D',
       cssClass: 'D',
-      tooltip: isUnpushed ? 'Deleted locally (not pushed to remote)' : 'Deleted locally (uncommitted)',
+      tooltip: isUnpushed ? t('Deleted locally (not pushed to remote)') : t('Deleted locally (uncommitted)'),
     };
   }
   return {
     symbol: 'M',
     cssClass: 'M',
     tooltip: isUnpushed
-      ? 'Modified locally (not pushed to remote)'
+      ? t('Modified locally (not pushed to remote)')
       : alsoAhead
-        ? 'Modified locally (uncommitted & ahead of remote)'
-        : 'Modified locally (uncommitted)',
+        ? t('Modified locally (uncommitted & ahead of remote)')
+        : t('Modified locally (uncommitted)'),
   };
 }
 
@@ -2435,7 +2473,7 @@ function renderFileNode(node: FolderNode, parentEl: HTMLElement, depth: number):
   fileItem.className = `markedit-filetree-item markedit-filetree-file${isActive ? ' is-active' : ''}${supported ? '' : ' is-unsupported'}`;
   fileItem.dataset.path = node.path;
   fileItem.style.paddingLeft = `${depth * 14 + 12}px`;
-  fileItem.title = supported ? node.path : `${node.path} (Unsupported file type)`;
+  fileItem.title = supported ? node.path : tf('{path} (Unsupported file type)', { path: node.path });
   if (!supported) {
     fileItem.setAttribute('aria-disabled', 'true');
   }
@@ -2722,7 +2760,7 @@ function renderOutline(container: HTMLElement): void {
   if (!isMarkdownFilePath(getDocumentPath())) {
     const empty = document.createElement('div');
     empty.className = 'markedit-sidebar-empty';
-    empty.textContent = 'No headings found in document';
+    empty.textContent = t('No headings found in document');
     container.appendChild(empty);
     return;
   }
@@ -2737,13 +2775,13 @@ function renderOutline(container: HTMLElement): void {
   const toolbar = document.createElement('div');
   toolbar.className = 'markedit-outline-toolbar';
   toolbar.setAttribute('role', 'toolbar');
-  toolbar.setAttribute('aria-label', 'Outline editing actions');
+  toolbar.setAttribute('aria-label', t('Outline editing actions'));
 
   const toolDefs: { action: string; label: string; title: string; onClick: (e: MouseEvent) => void }[] = [
     {
       action: 'add',
       label: '+',
-      title: 'Add Heading',
+      title: t('Add Heading'),
       onClick: () => {
         const edit = addOutlineHeading(getEditorContentText(), selectedOutlineIndex);
         applyOutlineEdit(edit, { startRename: true, navigate: true });
@@ -2752,7 +2790,7 @@ function renderOutline(container: HTMLElement): void {
     {
       action: 'rename',
       label: '✎',
-      title: 'Rename Heading (F2 / Double-click)',
+      title: t('Rename Heading (F2 / Double-click)'),
       onClick: () => {
         if (selectedOutlineIndex === null) return;
         const targetEl = container.querySelector<HTMLElement>(`.markedit-outline-item[data-outline-index="${selectedOutlineIndex}"]`);
@@ -2766,7 +2804,7 @@ function renderOutline(container: HTMLElement): void {
     {
       action: 'promote',
       label: '←',
-      title: 'Promote Level (Shift+Click for subtree)',
+      title: t('Promote Level (Shift+Click for subtree)'),
       onClick: (e) => {
         if (selectedOutlineIndex === null) return;
         const edit = changeOutlineHeadingLevel(getEditorContentText(), selectedOutlineIndex, -1, e.shiftKey);
@@ -2776,7 +2814,7 @@ function renderOutline(container: HTMLElement): void {
     {
       action: 'demote',
       label: '→',
-      title: 'Demote Level (Shift+Click for subtree)',
+      title: t('Demote Level (Shift+Click for subtree)'),
       onClick: (e) => {
         if (selectedOutlineIndex === null) return;
         const edit = changeOutlineHeadingLevel(getEditorContentText(), selectedOutlineIndex, 1, e.shiftKey);
@@ -2786,7 +2824,7 @@ function renderOutline(container: HTMLElement): void {
     {
       action: 'move-up',
       label: '↑',
-      title: 'Move Section Up (Alt+Up)',
+      title: t('Move Section Up (Alt+Up)'),
       onClick: () => {
         if (selectedOutlineIndex === null) return;
         const edit = moveOutlineSection(getEditorContentText(), selectedOutlineIndex, 'up');
@@ -2796,7 +2834,7 @@ function renderOutline(container: HTMLElement): void {
     {
       action: 'move-down',
       label: '↓',
-      title: 'Move Section Down (Alt+Down)',
+      title: t('Move Section Down (Alt+Down)'),
       onClick: () => {
         if (selectedOutlineIndex === null) return;
         const edit = moveOutlineSection(getEditorContentText(), selectedOutlineIndex, 'down');
@@ -2806,7 +2844,7 @@ function renderOutline(container: HTMLElement): void {
     {
       action: 'delete',
       label: '🗑',
-      title: 'Remove Heading Line (Undoable)',
+      title: t('Remove Heading Line (Undoable)'),
       onClick: () => {
         if (selectedOutlineIndex === null) return;
         const edit = deleteOutlineHeading(getEditorContentText(), selectedOutlineIndex);
@@ -2835,11 +2873,11 @@ function renderOutline(container: HTMLElement): void {
     emptyWrap.className = 'markedit-outline-empty-wrap';
     const empty = document.createElement('div');
     empty.className = 'markedit-sidebar-empty';
-    empty.textContent = 'No headings found in document';
+    empty.textContent = t('No headings found in document');
     const addEmptyBtn = document.createElement('button');
     addEmptyBtn.type = 'button';
     addEmptyBtn.className = 'markedit-sidebar-action-btn secondary markedit-outline-add-empty-btn';
-    addEmptyBtn.textContent = '+ Add Heading';
+    addEmptyBtn.textContent = t('+ Add Heading');
     addEmptyBtn.addEventListener('click', () => {
       const edit = addOutlineHeading(getEditorContentText(), null);
       applyOutlineEdit(edit, { startRename: true, navigate: true });

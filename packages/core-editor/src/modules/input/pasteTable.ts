@@ -12,6 +12,14 @@ export function markShiftPasteBypassWindow(): void {
   rawPasteRequestedUntil = Date.now() + 250;
 }
 
+export function isShiftPasteBypassActive(): boolean {
+  if (Date.now() <= rawPasteRequestedUntil) {
+    rawPasteRequestedUntil = 0;
+    return true;
+  }
+  return false;
+}
+
 function escapeCellContent(text: string): string {
   return text
     .replace(/\r?\n+/g, ' ')
@@ -146,8 +154,7 @@ export const pasteTableHandler = EditorView.domEventHandlers({
     if (view.state.readOnly) {
       return false;
     }
-    if (Date.now() <= rawPasteRequestedUntil) {
-      rawPasteRequestedUntil = 0;
+    if (isShiftPasteBypassActive()) {
       return false;
     }
     if (!isMarkdownFilePath(getDocumentPath())) {

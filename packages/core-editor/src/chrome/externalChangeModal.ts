@@ -1,4 +1,5 @@
 import { createButton, createElement } from './utils';
+import { t, tf } from './i18n';
 import {
   ConflictResolution,
   resolveThreeWayMerge,
@@ -65,29 +66,29 @@ export function createExternalChangeModal(
   dialog.setAttribute('aria-modal', 'true');
 
   const fileName = options.filePath.split(/[\\/]/).pop() ?? options.filePath;
-  createElement('div', 'markedit-chrome-modal-title', dialog, `External Change Detected — ${fileName}`);
+  createElement('div', 'markedit-chrome-modal-title', dialog, tf('External Change Detected — {file}', { file: fileName }));
 
   const summaryText = mergeResult.conflictCount === 0
-    ? 'Your unsaved edits and the changes on disk do not overlap and can be merged automatically.'
-    : `${mergeResult.conflictCount} overlapping section(s) found between your unsaved edits and disk. Choose how to resolve each chunk.`;
+    ? t('Your unsaved edits and the changes on disk do not overlap and can be merged automatically.')
+    : tf('{count} overlapping section(s) found between your unsaved edits and disk. Choose how to resolve each chunk.', { count: mergeResult.conflictCount });
   createElement('div', 'markedit-chrome-modal-message', dialog, summaryText);
 
   const chunksContainer = createElement('div', 'markedit-merge-chunks', dialog);
   const changedChunks = mergeResult.chunks.filter(c => c.kind !== 'equal');
 
   if (changedChunks.length === 0) {
-    createElement('div', 'markedit-merge-empty', chunksContainer, 'Both versions match after line normalization.');
+    createElement('div', 'markedit-merge-empty', chunksContainer, t('Both versions match after line normalization.'));
   } else {
     for (const chunk of changedChunks) {
       const card = createElement('div', `markedit-merge-chunk is-${chunk.kind}`, chunksContainer);
       const header = createElement('div', 'markedit-merge-chunk-header', card);
       const badgeLabel = chunk.kind === 'conflict'
-        ? `Conflict near line ${chunk.baseStartLine}`
+        ? tf('Conflict near line {line}', { line: chunk.baseStartLine })
         : chunk.kind === 'disk'
-          ? `Disk edit near line ${chunk.baseStartLine} (auto-merged)`
+          ? tf('Disk edit near line {line} (auto-merged)', { line: chunk.baseStartLine })
           : chunk.kind === 'mine'
-            ? `Your edit near line ${chunk.baseStartLine} (auto-kept)`
-            : `Identical edit near line ${chunk.baseStartLine}`;
+            ? tf('Your edit near line {line} (auto-kept)', { line: chunk.baseStartLine })
+            : tf('Identical edit near line {line}', { line: chunk.baseStartLine });
       createElement('span', 'markedit-merge-chunk-title', header, badgeLabel);
 
       if (chunk.kind === 'conflict') {
@@ -101,9 +102,9 @@ export function createExternalChangeModal(
         };
 
         const optionsList: Array<[ConflictResolution, string]> = [
-          ['mine', 'Use Mine'],
-          ['disk', 'Use Disk'],
-          ['both', 'Keep Both'],
+          ['mine', t('Use Mine')],
+          ['disk', t('Use Disk')],
+          ['both', t('Keep Both')],
         ];
         for (const [choice, label] of optionsList) {
           const btn = createButton(label, () => {
@@ -119,30 +120,30 @@ export function createExternalChangeModal(
       const columns = createElement('div', 'markedit-merge-columns', card);
       if (chunk.kind === 'conflict' || chunk.kind === 'mine' || chunk.kind === 'both') {
         const mineCol = createElement('div', 'markedit-merge-side is-mine', columns);
-        createElement('div', 'markedit-merge-side-label', mineCol, 'Yours');
-        createElement('pre', 'markedit-merge-code', mineCol, chunk.mineLines.join('\n') || '(empty)');
+        createElement('div', 'markedit-merge-side-label', mineCol, t('Yours'));
+        createElement('pre', 'markedit-merge-code', mineCol, chunk.mineLines.join('\n') || t('(empty)'));
       }
       if (chunk.kind === 'conflict' || chunk.kind === 'disk' || chunk.kind === 'both') {
         const diskCol = createElement('div', 'markedit-merge-side is-disk', columns);
-        createElement('div', 'markedit-merge-side-label', diskCol, 'Disk');
-        createElement('pre', 'markedit-merge-code', diskCol, chunk.diskLines.join('\n') || '(empty)');
+        createElement('div', 'markedit-merge-side-label', diskCol, t('Disk'));
+        createElement('pre', 'markedit-merge-code', diskCol, chunk.diskLines.join('\n') || t('(empty)'));
       }
     }
   }
 
   const footer = createElement('div', 'markedit-chrome-modal-footer', dialog);
   const applyButton = createButton(
-    mergeResult.conflictCount === 0 ? 'Auto-Merge & Apply' : 'Apply Merge',
+    mergeResult.conflictCount === 0 ? t('Auto-Merge & Apply') : t('Apply Merge'),
     () => close({ type: 'apply-merge', text: resolveThreeWayMerge(mergeResult, resolutions) }),
     'markedit-chrome-button markedit-chrome-action-button',
   );
   const reloadButton = createButton(
-    'Reload Disk (Backup Mine)',
+    t('Reload Disk (Backup Mine)'),
     () => close({ type: 'reload-disk' }),
     'markedit-chrome-button',
   );
   const keepButton = createButton(
-    'Keep Mine',
+    t('Keep Mine'),
     () => close({ type: 'keep-mine' }),
     'markedit-chrome-button',
   );

@@ -140,6 +140,13 @@
   --git-code-bg: var(--supermark-theme-bg, var(--chrome-bg-solid));
 }
 
+:root[data-reduce-transparency="true"],
+:root[data-reduce-transparency="true"] .markedit-chrome-root,
+body.markedit-reduce-transparency,
+body.markedit-reduce-transparency .markedit-chrome-root {
+  --chrome-bg: var(--chrome-bg-solid);
+}
+
 :root[data-reduce-transparency="true"] .markedit-chrome-panel,
 body.markedit-reduce-transparency .markedit-chrome-panel,
 :root[data-reduce-transparency="true"] .markedit-chrome-modal-dialog,
@@ -4937,6 +4944,58 @@ li.markedit-preview-task-item > p {
   font-size: 11px;
 }
 
+.markedit-table-toolbar {
+  flex-wrap: wrap;
+  max-width: calc(100vw - 16px);
+  gap: 3px;
+  padding: 4px 6px;
+}
+
+.markedit-table-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.markedit-table-toolbar-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--chrome-border, rgba(128, 128, 128, 0.3));
+  flex-shrink: 0;
+}
+
+.markedit-table-toolbar-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+  color: var(--chrome-text-secondary, rgba(100, 100, 100, 0.9));
+  white-space: nowrap;
+}
+
+.markedit-table-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.markedit-table-toolbar-btn.is-active {
+  background: var(--supermark-active-blue, #007aff);
+  color: #ffffff;
+}
+
+.markedit-table-toolbar-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  pointer-events: none;
+}
+
 /* -------------------------------------------------------------------------- */
 /* YAML Frontmatter Properties Modal & Word Goal (M8.5)                       */
 /* -------------------------------------------------------------------------- */
@@ -5747,8 +5806,37 @@ li.markedit-preview-task-item > p {
 
 .markedit-reference-body {
   flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 12px 16px;
+}
+
+.markedit-reference-body.is-dual-edit {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.markedit-dual-editor {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 16px;
+  background: transparent;
+  color: inherit;
+  font-family: 'D2Coding', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  line-height: 1.65;
 }
 
 .markedit-reference-source {

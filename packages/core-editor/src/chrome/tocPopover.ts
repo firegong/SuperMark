@@ -1,5 +1,6 @@
 import { HeadingInfo } from '../modules/toc/types';
 import { createElement } from './utils';
+import { t } from './i18n';
 
 interface TocModule {
   getTableOfContents: () => HeadingInfo[];
@@ -10,11 +11,11 @@ export function createTocPopover(onClose: () => void): HTMLElement {
   const toc = window.webModules.toc as unknown as TocModule;
 
   const root = createElement('div', 'markedit-chrome-panel markedit-chrome-popover markedit-chrome-toc');
-  createElement('div', 'markedit-chrome-popover-header', root, 'Table of Contents');
+  createElement('div', 'markedit-chrome-popover-header', root, t('Table of Contents'));
 
   const filterInput = createElement('input', 'markedit-chrome-input markedit-chrome-filter');
   filterInput.type = 'text';
-  filterInput.placeholder = 'Filter headings';
+  filterInput.placeholder = t('Filter headings');
   root.appendChild(filterInput);
 
   const list = createElement('div', 'markedit-chrome-popover-body', root);
@@ -26,7 +27,7 @@ export function createTocPopover(onClose: () => void): HTMLElement {
     }
 
     if (items.length === 0) {
-      createElement('div', 'markedit-chrome-statistics-label', list, 'No headings found');
+      createElement('div', 'markedit-chrome-statistics-label', list, t('No headings found'));
       return;
     }
 

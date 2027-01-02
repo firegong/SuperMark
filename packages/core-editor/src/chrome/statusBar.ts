@@ -1,4 +1,5 @@
 import { createElement } from './utils';
+import { t, tf } from './i18n';
 import { tryGetEditor } from '../common/utils';
 import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
 import { previewCodeLanguageForPath } from '../common/documentKind';
@@ -28,6 +29,8 @@ let encodingItem: HTMLSpanElement | null = null;
 let wordCountButton: HTMLButtonElement | null = null;
 let readingTimeItem: HTMLSpanElement | null = null;
 let wordGoalButton: HTMLButtonElement | null = null;
+let authoringPillButton: HTMLButtonElement | null = null;
+let authoringSummaryLoader: (() => { todayWords: number; docPercent: number | null; sprintRunning: boolean; sprintClock: string }) | null = null;
 let listenersAttached = false;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -118,7 +121,7 @@ export function setStatusBarGitBranch(branchLabel: string | null, title?: string
   gitBranchButton.hidden = false;
   gitBranchButton.title = title !== undefined && title.trim().length > 0
     ? title
-    : 'Open Source Control (Git)';
+    : t('Open Source Control (Git)');
 }
 
 export function updateStatusBar(): void {
@@ -135,25 +138,28 @@ export function updateStatusBar(): void {
     const selectedLength = selection.to - selection.from;
 
     cursorButton.textContent = selectedLength > 0
-      ? `Ln ${line.number}, Col ${column} (${selectedLength} selected)`
-      : `Ln ${line.number}, Col ${column}`;
+      ? tf('Ln {line}, Col {col} ({selected} selected)', { line: line.number, col: column, selected: selectedLength })
+      : tf('Ln {line}, Col {col}', { line: line.number, col: column });
+    cursorButton.title = t('Go to Line/Column');
 
     const docLength = state.doc.length;
     let docWords = 0;
     if (selectedLength > 0 && selectedLength <= MAX_WORD_COUNT_CHARS) {
       const words = countWordsQuick(state.sliceDoc(selection.from, selection.to));
-      wordCountButton.textContent = `${words} ${words === 1 ? 'word' : 'words'} selected`;
+      wordCountButton.textContent = tf(words === 1 ? '{count} word selected' : '{count} words selected', { count: words });
       docWords = docLength <= MAX_WORD_COUNT_CHARS ? countWordsQuick(state.doc.toString()) : words;
     } else if (docLength <= MAX_WORD_COUNT_CHARS) {
       docWords = countWordsQuick(state.doc.toString());
-      wordCountButton.textContent = `${docWords} ${docWords === 1 ? 'word' : 'words'}`;
+      wordCountButton.textContent = tf(docWords === 1 ? '{count} word' : '{count} words', { count: docWords });
     } else {
-      wordCountButton.textContent = `${docLength.toLocaleString()} chars`;
+      wordCountButton.textContent = tf('{count} chars', { count: docLength.toLocaleString() });
     }
+    wordCountButton.title = t('Toggle Document Statistics');
 
     if (readingTimeItem !== null) {
       const minutes = estimateReadingMinutes(docWords);
-      readingTimeItem.textContent = minutes > 0 ? `~${minutes} min read` : '';
+      readingTimeItem.textContent = minutes > 0 ? tf('~{min} min read', { min: minutes }) : '';
+      readingTimeItem.title = t('Estimated reading time (~225 WPM)');
       readingTimeItem.hidden = minutes <= 0;
     }
 
@@ -161,24 +167,38 @@ export function updateStatusBar(): void {
       const target = getWordTarget();
       if (target !== null) {
         const pct = Math.min(999, Math.round((docWords / target) * 100));
-        wordGoalButton.textContent = `Goal ${docWords}/${target} (${pct}%)`;
+        wordGoalButton.textContent = tf('Goal {current}/{target} ({pct}%)', { current: docWords, target, pct });
         wordGoalButton.classList.toggle('is-goal-reached', docWords >= target);
-        wordGoalButton.title = `Word goal: ${docWords} of ${target} words (${pct}%). Click to edit.`;
+        wordGoalButton.title = tf('Goal {current}/{target} ({pct}%)', { current: docWords, target, pct });
       } else {
-        wordGoalButton.textContent = 'Set Goal';
+        wordGoalButton.textContent = t('Set Goal');
         wordGoalButton.classList.remove('is-goal-reached');
-        wordGoalButton.title = 'Set target word count for this document';
+        wordGoalButton.title = t('Set target word count for this document');
       }
+    }
+
+    if (__ENABLE_MANUSCRIPT_COMPILE__ && authoringPillButton !== null && authoringSummaryLoader !== null) {
+      const info = authoringSummaryLoader();
+      const parts = [tf('Today +{count}', { count: info.todayWords.toLocaleString() })];
+      if (info.docPercent !== null) {
+        parts.push(`${info.docPercent}%`);
+      }
+      if (info.sprintRunning) {
+        parts.push(`⏱ ${info.sprintClock}`);
+      }
+      authoringPillButton.textContent = parts.join(' · ');
+      authoringPillButton.title = t('Open writing targets & sprint timer');
+      authoringPillButton.classList.toggle('is-sprinting', info.sprintRunning);
     }
   }
 
   if (lineEndingButton !== null) {
     lineEndingButton.textContent = currentMeta.lineEndings;
-    lineEndingButton.title = `Select End of Line Sequence (${currentMeta.lineEndings})`;
+    lineEndingButton.title = tf('Select End of Line Sequence ({eol})', { eol: currentMeta.lineEndings });
   }
   if (encodingItem !== null) {
     encodingItem.textContent = currentMeta.encoding;
-    encodingItem.title = `Encoding: ${currentMeta.encoding}`;
+    encodingItem.title = tf('Encoding: {enc}', { enc: currentMeta.encoding });
   }
   if (languageItem !== null) {
     const codeLang = previewCodeLanguageForPath(getDocumentPath());
@@ -246,51 +266,51 @@ export function initStatusBar(container?: HTMLElement | null): HTMLElement {
 
   const bar = createElement('footer', 'markedit-status-bar');
   bar.id = STATUS_BAR_ID;
-  bar.setAttribute('aria-label', 'Editor Status Bar');
+  bar.setAttribute('aria-label', t('Editor Status Bar'));
 
   const left = createElement('div', 'markedit-status-bar-left', bar);
   languageItem = createElement('span', 'markedit-status-bar-item', left, 'Markdown');
   gitBranchButton = createElement('button', 'markedit-status-bar-button markedit-status-bar-git', left, '');
   gitBranchButton.type = 'button';
   gitBranchButton.hidden = true;
-  gitBranchButton.title = 'Open Source Control (Git)';
+  gitBranchButton.title = t('Open Source Control (Git)');
   gitBranchButton.addEventListener('click', () => {
     window.dispatchEvent(new CustomEvent('markedit-open-git-panel'));
   });
 
   const right = createElement('div', 'markedit-status-bar-right', bar);
 
-  cursorButton = createElement('button', 'markedit-status-bar-button', right, 'Ln 1, Col 1');
+  cursorButton = createElement('button', 'markedit-status-bar-button', right, tf('Ln {line}, Col {col}', { line: 1, col: 1 }));
   cursorButton.type = 'button';
-  cursorButton.title = 'Go to Line/Column';
+  cursorButton.title = t('Go to Line/Column');
   cursorButton.addEventListener('click', () => {
     window.chromeUI?.openGotoLine();
   });
 
   lineEndingButton = createElement('button', 'markedit-status-bar-button', right, currentMeta.lineEndings);
   lineEndingButton.type = 'button';
-  lineEndingButton.title = `Select End of Line Sequence (${currentMeta.lineEndings})`;
+  lineEndingButton.title = tf('Select End of Line Sequence ({eol})', { eol: currentMeta.lineEndings });
   lineEndingButton.addEventListener('click', () => {
     void cycleLineEndings();
   });
 
   encodingItem = createElement('span', 'markedit-status-bar-item', right, currentMeta.encoding);
-  encodingItem.title = `Encoding: ${currentMeta.encoding}`;
+  encodingItem.title = tf('Encoding: {enc}', { enc: currentMeta.encoding });
 
-  wordCountButton = createElement('button', 'markedit-status-bar-button', right, '0 words');
+  wordCountButton = createElement('button', 'markedit-status-bar-button', right, tf('{count} words', { count: 0 }));
   wordCountButton.type = 'button';
-  wordCountButton.title = 'Toggle Document Statistics';
+  wordCountButton.title = t('Toggle Document Statistics');
   wordCountButton.addEventListener('click', () => {
     window.chromeUI?.toggleStatistics();
   });
 
   readingTimeItem = createElement('span', 'markedit-status-bar-item', right, '');
   readingTimeItem.hidden = true;
-  readingTimeItem.title = 'Estimated reading time (~225 WPM)';
+  readingTimeItem.title = t('Estimated reading time (~225 WPM)');
 
-  wordGoalButton = createElement('button', 'markedit-status-bar-button', right, 'Set Goal');
+  wordGoalButton = createElement('button', 'markedit-status-bar-button', right, t('Set Goal'));
   wordGoalButton.type = 'button';
-  wordGoalButton.title = 'Set target word count for this document';
+  wordGoalButton.title = t('Set target word count for this document');
   wordGoalButton.addEventListener('click', () => {
     void (async () => {
       const current = getWordTarget();
@@ -299,7 +319,7 @@ export function initStatusBar(container?: HTMLElement | null): HTMLElement {
         return;
       }
       const reply = await ui.showTextBox({
-        title: 'Target Word Count (0 or empty to clear)',
+        title: t('Target Word Count (0 or empty to clear)'),
         defaultValue: current === null ? '' : String(current),
         placeholder: 'e.g. 1500',
       });
@@ -314,10 +334,36 @@ export function initStatusBar(container?: HTMLElement | null): HTMLElement {
   statusBarEl = bar;
   host.appendChild(bar);
 
+  if (__ENABLE_MANUSCRIPT_COMPILE__) {
+    authoringPillButton = createElement('button', 'markedit-status-bar-button sm-status-authoring-btn', right, tf('Today +{count}', { count: 0 }));
+    authoringPillButton.type = 'button';
+    authoringPillButton.title = t('Open writing targets & sprint timer');
+    authoringPillButton.addEventListener('click', () => {
+      (window.chromeUI as unknown as { openTargetsModal?: () => void } | undefined)?.openTargetsModal?.();
+    });
+    void (async () => {
+      try {
+        const mod = await import('./authoring/targetsAndSprint');
+        authoringSummaryLoader = mod.getAuthoringStatusSummary;
+        updateStatusBar();
+      } catch {
+        // ignore if module unavailable
+      }
+    })();
+  }
+
   if (!listenersAttached) {
     listenersAttached = true;
     window.addEventListener('markedit-selection-change', scheduleStatusBarRefresh);
     window.addEventListener('markedit-editor-reset', () => updateStatusBar());
+    window.addEventListener('markedit-language-changed', () => {
+      statusBarEl?.setAttribute('aria-label', t('Editor Status Bar'));
+      updateStatusBar();
+    });
+    if (__ENABLE_MANUSCRIPT_COMPILE__) {
+      window.addEventListener('markedit-authoring-sprint-tick', () => updateStatusBar());
+      window.addEventListener('markedit-authoring-state-changed', () => updateStatusBar());
+    }
     onDocumentPathChange(() => updateStatusBar());
   }
 

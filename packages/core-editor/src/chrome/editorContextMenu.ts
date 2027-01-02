@@ -10,6 +10,7 @@ import {
   toggleTodo,
 } from '../modules/commands';
 import { insertHyperLink } from '../modules/snippets';
+import { t } from './i18n';
 
 export function setupEditorContextMenu(): void {
   const editorEl = document.getElementById('editor');
@@ -28,28 +29,28 @@ export function setupEditorContextMenu(): void {
     }
 
     const items = [
-      { title: 'Cut', action: () => document.execCommand('cut') },
-      { title: 'Copy', action: () => document.execCommand('copy') },
-      { title: 'Paste', action: () => document.execCommand('paste') },
-      { title: 'Select All', action: () => {
+      { title: t('Cut'), action: () => document.execCommand('cut') },
+      { title: t('Copy'), action: () => document.execCommand('copy') },
+      { title: t('Paste'), action: () => document.execCommand('paste') },
+      { title: t('Select All'), action: () => {
         const v = view();
         v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } });
       } },
       { title: '', separator: true },
-      { title: 'Bold', key: 'B', modifiers: ['CmdOrCtrl'], action: () => toggleBold() },
-      { title: 'Italic', key: 'I', modifiers: ['CmdOrCtrl'], action: () => toggleItalic() },
-      { title: 'Strikethrough', action: () => toggleStrikethrough() },
-      { title: 'Highlight', action: () => toggleHighlight() },
-      { title: 'Code', action: () => toggleInlineCode() },
-      { title: 'Link', key: 'K', modifiers: ['CmdOrCtrl'], action: () => insertHyperLink('Link', 'https://') },
+      { title: t('Bold'), key: 'B', modifiers: ['CmdOrCtrl'], action: () => toggleBold() },
+      { title: t('Italic'), key: 'I', modifiers: ['CmdOrCtrl'], action: () => toggleItalic() },
+      { title: t('Strikethrough'), action: () => toggleStrikethrough() },
+      { title: t('Highlight'), action: () => toggleHighlight() },
+      { title: t('Code'), action: () => toggleInlineCode() },
+      { title: t('Link'), key: 'K', modifiers: ['CmdOrCtrl'], action: () => insertHyperLink('Link', 'https://') },
       { title: '', separator: true },
-      { title: 'Heading', action: () => toggleHeading(1) },
-      { title: 'Bullet List', action: () => toggleBullet() },
-      { title: 'Task List', action: () => toggleTodo() },
-      { title: 'Quote', action: () => toggleBlockquote() },
+      { title: t('Heading'), action: () => toggleHeading(1) },
+      { title: t('Bullet List'), action: () => toggleBullet() },
+      { title: t('Task List'), action: () => toggleTodo() },
+      { title: t('Quote'), action: () => toggleBlockquote() },
       { title: '', separator: true },
-      { title: 'Mark as Next Read (다음 읽을 곳)', action: () => { void window.chromeUI?.markReadingPosition?.(); } },
-      { title: 'Bookmark / Tag…', action: () => window.chromeUI?.openBookmarkPicker?.() },
+      { title: t('Mark as Next Read'), action: () => { void window.chromeUI?.markReadingPosition?.(); } },
+      { title: t('Bookmark / Tag…'), action: () => window.chromeUI?.openBookmarkPicker?.() },
     ];
 
     show(items, { x: event.clientX, y: event.clientY });

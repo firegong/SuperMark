@@ -1,5 +1,6 @@
 import { imageMimeTypeForPath } from '../common/documentKind';
 import { createButton, createElement } from './utils';
+import { t, tf } from './i18n';
 
 const blobUrlCache = new Map<string, string>();
 const ZOOM_STEPS = [0.1, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
@@ -51,7 +52,7 @@ function base64ToUint8Array(base64: string): Uint8Array {
 
 function applyZoomLayout(): void {
   if (zoomLabelEl !== null) {
-    zoomLabelEl.textContent = zoomMode === 'fit' ? 'Fit' : `${Math.round(activeZoom * 100)}%`;
+    zoomLabelEl.textContent = zoomMode === 'fit' ? t('Fit') : `${Math.round(activeZoom * 100)}%`;
   }
   if (stageEl !== null) {
     stageEl.classList.toggle('is-fit', zoomMode === 'fit');
@@ -121,12 +122,12 @@ function ensurePaneMounted(): HTMLElement {
 
   const host = document.getElementById('markedit-main-area') ?? document.body;
   paneEl = createElement('section', 'markedit-image-viewer-pane', host);
-  paneEl.setAttribute('aria-label', 'Image Viewer');
+  paneEl.setAttribute('aria-label', t('Image Viewer'));
 
   const toolbar = createElement('div', 'markedit-image-viewer-toolbar', paneEl);
   const left = createElement('div', 'markedit-image-viewer-toolbar-left', toolbar);
   createElement('span', 'markedit-image-viewer-badge', left, 'IMG');
-  titleEl = createElement('span', 'markedit-image-viewer-title', left, 'Image');
+  titleEl = createElement('span', 'markedit-image-viewer-title', left, t('Image'));
   metaEl = createElement('span', 'markedit-image-viewer-meta', left, '');
 
   const addToolbarBtn = (
@@ -144,29 +145,29 @@ function ensurePaneMounted(): HTMLElement {
   };
 
   const center = createElement('div', 'markedit-image-viewer-toolbar-center', toolbar);
-  addToolbarBtn(center, '−', 'Zoom out', 'zoom-out', () => stepZoom(-1));
-  zoomLabelEl = createElement('span', 'markedit-image-viewer-zoom-label', center, 'Fit');
-  addToolbarBtn(center, '+', 'Zoom in', 'zoom-in', () => stepZoom(1));
-  addToolbarBtn(center, 'Fit', 'Fit image to window', 'zoom-fit', () => {
+  const zoomOutBtn = addToolbarBtn(center, '−', t('Zoom out'), 'zoom-out', () => stepZoom(-1));
+  zoomLabelEl = createElement('span', 'markedit-image-viewer-zoom-label', center, t('Fit'));
+  const zoomInBtn = addToolbarBtn(center, '+', t('Zoom in'), 'zoom-in', () => stepZoom(1));
+  const fitBtn = addToolbarBtn(center, t('Fit'), t('Fit image to window'), 'zoom-fit', () => {
     zoomMode = 'fit';
     activeZoom = 1;
     applyZoomLayout();
   });
-  addToolbarBtn(center, '100%', 'Actual size (100%)', 'zoom-100', () => {
+  const actualBtn = addToolbarBtn(center, '100%', t('Actual size (100%)'), 'zoom-100', () => {
     zoomMode = 'custom';
     activeZoom = 1;
     applyZoomLayout();
   });
 
   const right = createElement('div', 'markedit-image-viewer-toolbar-right', toolbar);
-  addToolbarBtn(right, 'Reload', 'Reload image from disk', 'reload', () => {
+  const reloadBtn = addToolbarBtn(right, t('Reload'), t('Reload image from disk'), 'reload', () => {
     if (activePath !== null) {
       const target = activePath;
       releaseImageViewerPath(target);
       void showImageViewerForPath(target);
     }
   });
-  addToolbarBtn(right, 'Open Externally', 'Open in default image viewer', 'open-external', () => {
+  const openExtBtn = addToolbarBtn(right, t('Open Externally'), t('Open in default image viewer'), 'open-external', () => {
     const path = activePath;
     if (path !== null) {
       void invokeHost()?.('compile_open_output', { path, action: 'open' });
@@ -175,7 +176,7 @@ function ensurePaneMounted(): HTMLElement {
 
   const body = createElement('div', 'markedit-image-viewer-body', paneEl);
   stageEl = createElement('div', 'markedit-image-viewer-stage is-fit', body);
-  statusEl = createElement('div', 'markedit-image-viewer-status', stageEl, 'Loading image...');
+  statusEl = createElement('div', 'markedit-image-viewer-status', stageEl, t('Loading image...'));
   imgEl = document.createElement('img');
   imgEl.className = 'markedit-image-viewer-img';
   imgEl.draggable = false;
@@ -190,9 +191,28 @@ function ensurePaneMounted(): HTMLElement {
   imgEl.addEventListener('error', () => {
     const src = imgEl?.getAttribute('src');
     if (src !== null && src !== undefined && src !== '') {
-      setStatusMessage('Failed to display image. Try Open Externally.');
+      setStatusMessage(t('Failed to display image. Try Open Externally.'));
     }
   });
+
+  const onLangChange = () => {
+    if (paneEl?.isConnected !== true) {
+      window.removeEventListener('markedit-language-changed', onLangChange);
+      return;
+    }
+    paneEl.setAttribute('aria-label', t('Image Viewer'));
+    zoomOutBtn.title = t('Zoom out');
+    zoomInBtn.title = t('Zoom in');
+    fitBtn.textContent = t('Fit');
+    fitBtn.title = t('Fit image to window');
+    actualBtn.title = t('Actual size (100%)');
+    reloadBtn.textContent = t('Reload');
+    reloadBtn.title = t('Reload image from disk');
+    openExtBtn.textContent = t('Open Externally');
+    openExtBtn.title = t('Open in default image viewer');
+    applyZoomLayout();
+  };
+  window.addEventListener('markedit-language-changed', onLangChange);
   imgEl.addEventListener('dblclick', () => {
     zoomMode = zoomMode === 'fit' ? 'custom' : 'fit';
     activeZoom = 1;
@@ -249,7 +269,7 @@ export async function showImageViewerForPath(filePath: string): Promise<void> {
   }
   updateImageMetadata(filePath);
   applyZoomLayout();
-  setStatusMessage('Loading image...');
+  setStatusMessage(t('Loading image...'));
   if (imgEl !== null) {
     imgEl.removeAttribute('src');
     imgEl.alt = fileNameForPath(filePath);
@@ -269,7 +289,7 @@ export async function showImageViewerForPath(filePath: string): Promise<void> {
       return;
     }
     const reason = error instanceof Error ? error.message : String(error);
-    setStatusMessage(`Unable to load image (${reason}). Try Open Externally.`);
+    setStatusMessage(tf('Unable to load image ({reason}). Try Open Externally.', { reason }));
   }
 }
 

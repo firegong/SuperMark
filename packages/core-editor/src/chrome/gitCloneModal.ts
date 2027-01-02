@@ -1,4 +1,5 @@
 import { createElement } from './utils';
+import { t, tf } from './i18n';
 
 export type GitProviderId = 'github' | 'gitlab' | 'bitbucket' | 'codeberg' | 'custom';
 
@@ -132,18 +133,18 @@ export function parseAndNormalizeGitRepoInput(
 ): NormalizedGitInput {
   const trimmed = rawInput.trim();
   if (trimmed.length === 0) {
-    throw new Error('Enter a repository URL or owner/repo.');
+    throw new Error(t('Enter a repository URL or owner/repo.'));
   }
   if (trimmed.startsWith('-')) {
-    throw new Error('Repository URL cannot start with "-".');
+    throw new Error(t('Repository URL cannot start with "-".'));
   }
   if (/\s/.test(trimmed)) {
-    throw new Error('Repository URL cannot contain whitespace.');
+    throw new Error(t('Repository URL cannot contain whitespace.'));
   }
 
   const lower = trimmed.toLowerCase();
   if (lower.startsWith('file:') || lower.startsWith('ext:')) {
-    throw new Error('Only HTTPS, HTTP, and SSH Git URLs are supported.');
+    throw new Error(t('Only HTTPS, HTTP, and SSH Git URLs are supported.'));
   }
 
   // SSH scp-like form: git@host:owner/repo.git
@@ -152,7 +153,7 @@ export function parseAndNormalizeGitRepoInput(
     const host = scpMatch[1].toLowerCase();
     const repoPath = stripTrailingGit(scpMatch[2].replace(/^\/+/, ''));
     if (repoPath.length === 0 || !repoPath.includes('/') || hasUnsafePathSegments(repoPath)) {
-      throw new Error('Invalid SSH repository path.');
+      throw new Error(t('Invalid SSH repository path.'));
     }
     const provider = detectProviderFromHost(host);
     return {
@@ -169,20 +170,20 @@ export function parseAndNormalizeGitRepoInput(
     try {
       parsed = new URL(trimmed);
     } catch {
-      throw new Error('Invalid Git repository URL.');
+      throw new Error(t('Invalid Git repository URL.'));
     }
     const protocol = parsed.protocol.toLowerCase();
     if (protocol !== 'https:' && protocol !== 'http:' && protocol !== 'ssh:') {
-      throw new Error(`Unsupported protocol "${parsed.protocol}". Use https://, http://, or ssh://.`);
+      throw new Error(tf('Unsupported protocol "{protocol}". Use https://, http://, or ssh://.', { protocol: parsed.protocol }));
     }
     const host = parsed.host.toLowerCase();
     if (host.length === 0) {
-      throw new Error('Repository URL is missing a host name.');
+      throw new Error(t('Repository URL is missing a host name.'));
     }
     const provider = detectProviderFromHost(parsed.hostname);
     const { repoPath, branch } = extractTreeBranch(parsed.pathname, provider);
     if (repoPath.length === 0 || !repoPath.includes('/') || hasUnsafePathSegments(repoPath)) {
-      throw new Error('Repository URL must include owner/repository path.');
+      throw new Error(t('Repository URL must include owner/repository path.'));
     }
     if (protocol === 'ssh:') {
       const userPrefix = parsed.username.length > 0 ? `${parsed.username}@` : '';
@@ -205,15 +206,15 @@ export function parseAndNormalizeGitRepoInput(
 
   // Shorthand: owner/repo (or group/subgroup/repo for GitLab)
   if (selectedProvider === 'custom') {
-    throw new Error('For Custom URL, enter a full URL starting with https://, http://, or git@.');
+    throw new Error(t('For Custom URL, enter a full URL starting with https://, http://, or git@.'));
   }
   const cleanShorthand = stripTrailingGit(trimmed.replace(/^\/+/, ''));
   const segments = cleanShorthand.split('/').filter(s => s.length > 0);
   if (segments.length < 2 || hasUnsafePathSegments(cleanShorthand)) {
-    throw new Error(`Enter "owner/repo" or a full ${PROVIDER_META[selectedProvider].label} URL.`);
+    throw new Error(tf('Enter "owner/repo" or a full {provider} URL.', { provider: PROVIDER_META[selectedProvider].label }));
   }
   if (selectedProvider !== 'gitlab' && segments.length > 2) {
-    throw new Error(`Enter "owner/repo" or a full ${PROVIDER_META[selectedProvider].label} URL.`);
+    throw new Error(tf('Enter "owner/repo" or a full {provider} URL.', { provider: PROVIDER_META[selectedProvider].label }));
   }
   const host = PROVIDER_META[selectedProvider].host;
   const repoPath = segments.join('/');
@@ -396,7 +397,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
   const dialog = createElement('div', 'markedit-chrome-panel markedit-chrome-modal markedit-git-clone-modal', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', 'Open from Git Server');
+  dialog.setAttribute('aria-label', t('Open from Git Server'));
 
   const close = () => {
     document.removeEventListener('keydown', onKeyDown, true);
@@ -418,14 +419,14 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
     }
   });
 
-  createElement('div', 'markedit-chrome-modal-title', dialog, 'Open from Git Server');
+  createElement('div', 'markedit-chrome-modal-title', dialog, t('Open from Git Server'));
   createElement(
     'div',
     'markedit-git-clone-subtitle',
     dialog,
     isIPadHost()
-      ? 'Clone a Git repository over HTTPS into your local SuperMark folder (supports Commit, Pull, and Push).'
-      : 'Clone a repository from GitHub, GitLab, Bitbucket, Codeberg, or any Git server.',
+      ? t('Clone a Git repository over HTTPS into your local SuperMark folder (supports Commit, Pull, and Push).')
+      : t('Clone a repository from GitHub, GitLab, Bitbucket, Codeberg, or any Git server.'),
   );
 
   // Provider pills
@@ -434,56 +435,61 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
 
   const form = createElement('form', 'markedit-git-clone-form', dialog) as HTMLFormElement;
 
-  const urlLabel = createElement('label', 'markedit-git-clone-label', form, 'Repository URL or shorthand');
+  const urlLabel = createElement('label', 'markedit-git-clone-label', form, t('Repository URL or shorthand'));
   const urlInput = createElement('input', 'markedit-chrome-input markedit-git-clone-input', urlLabel) as HTMLInputElement;
   urlInput.type = 'text';
   urlInput.autocomplete = 'off';
   urlInput.spellcheck = false;
-  urlInput.placeholder = PROVIDER_META[selectedProvider].placeholder;
+  urlInput.placeholder = t(PROVIDER_META[selectedProvider].placeholder);
 
-  const branchLabel = createElement('label', 'markedit-git-clone-label', form, 'Branch / Tag (optional)');
+  const branchLabel = createElement('label', 'markedit-git-clone-label', form, t('Branch / Tag (optional)'));
   const branchInput = createElement('input', 'markedit-chrome-input markedit-git-clone-input', branchLabel) as HTMLInputElement;
   branchInput.type = 'text';
   branchInput.autocomplete = 'off';
   branchInput.spellcheck = false;
-  branchInput.placeholder = 'Default branch (e.g. main)';
+  branchInput.placeholder = t('Default branch (e.g. main)');
 
-  const tokenLabel = createElement('label', 'markedit-git-clone-label', form, 'Access Token (optional, for private repos)');
+  const tokenLabel = createElement('label', 'markedit-git-clone-label', form, t('Access Token (optional, for private repos)'));
   const tokenRow = createElement('div', 'markedit-git-clone-inline-row', tokenLabel);
   const tokenInput = createElement('input', 'markedit-chrome-input markedit-git-clone-input', tokenRow) as HTMLInputElement;
   tokenInput.type = 'password';
   tokenInput.autocomplete = 'off';
   tokenInput.spellcheck = false;
-  tokenInput.placeholder = 'Personal Access Token';
+  tokenInput.placeholder = t('Personal Access Token');
 
-  const tokenToggleBtn = createElement('button', 'markedit-chrome-button', tokenRow, 'Show') as HTMLButtonElement;
+  const tokenToggleBtn = createElement('button', 'markedit-chrome-button', tokenRow, t('Show')) as HTMLButtonElement;
   tokenToggleBtn.type = 'button';
   tokenToggleBtn.addEventListener('click', () => {
     const showing = tokenInput.type === 'text';
     tokenInput.type = showing ? 'password' : 'text';
-    tokenToggleBtn.textContent = showing ? 'Show' : 'Hide';
+    tokenToggleBtn.textContent = showing ? t('Show') : t('Hide');
   });
 
   const rememberRow = createElement('label', 'markedit-git-clone-checkbox-row', form);
   const rememberCheckbox = createElement('input', '', rememberRow) as HTMLInputElement;
   rememberCheckbox.type = 'checkbox';
   rememberCheckbox.checked = true;
-  const rememberText = createElement('span', '', rememberRow, 'Remember token in secure storage');
+  const rememberText = createElement('span', '', rememberRow, t('Remember token in secure storage'));
 
   const savedTokenHint = createElement('div', 'markedit-git-clone-hint', form);
   savedTokenHint.hidden = true;
 
   // Destination folder
-  const destLabel = createElement('label', 'markedit-git-clone-label', form, isIPadHost() ? 'Local Storage Folder' : 'Destination Folder');
+  const destLabel = createElement(
+    'label',
+    'markedit-git-clone-label',
+    form,
+    isIPadHost() ? t('Local Storage Folder') : t('Destination Folder'),
+  );
   const destRow = createElement('div', 'markedit-git-clone-inline-row', destLabel);
   const destInput = createElement('input', 'markedit-chrome-input markedit-git-clone-input', destRow) as HTMLInputElement;
   destInput.type = 'text';
   destInput.readOnly = isIPadHost();
-  destInput.placeholder = isIPadHost() ? 'On My iPad / SuperMark / GitRepos' : 'Choose destination folder…';
+  destInput.placeholder = isIPadHost() ? 'On My iPad / SuperMark / GitRepos' : t('Choose destination folder…');
 
   let chooseDestBtn: HTMLButtonElement | null = null;
   if (!isIPadHost()) {
-    chooseDestBtn = createElement('button', 'markedit-chrome-button', destRow, 'Choose…') as HTMLButtonElement;
+    chooseDestBtn = createElement('button', 'markedit-chrome-button', destRow, t('Choose…')) as HTMLButtonElement;
     chooseDestBtn.type = 'button';
     chooseDestBtn.addEventListener('click', () => {
       void (async () => {
@@ -505,7 +511,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
   statusLine.hidden = true;
 
   const footer = createElement('div', 'markedit-chrome-modal-actions markedit-git-clone-actions', form);
-  const cancelBtn = createElement('button', 'markedit-chrome-button', footer, 'Cancel') as HTMLButtonElement;
+  const cancelBtn = createElement('button', 'markedit-chrome-button', footer, t('Cancel')) as HTMLButtonElement;
   cancelBtn.type = 'button';
   cancelBtn.addEventListener('click', () => {
     if (!busy) close();
@@ -515,7 +521,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
     'button',
     'markedit-chrome-button markedit-chrome-action-button',
     footer,
-    'Clone & Open',
+    t('Clone & Open'),
   ) as HTMLButtonElement;
   submitBtn.type = 'submit';
 
@@ -526,11 +532,12 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
-    urlInput.placeholder = PROVIDER_META[provider].placeholder;
+    urlInput.placeholder = t(PROVIDER_META[provider].placeholder);
   };
 
   for (const id of ['github', 'gitlab', 'bitbucket', 'codeberg', 'custom'] as GitProviderId[]) {
-    const btn = createElement('button', 'markedit-git-provider-pill', pillsRow, PROVIDER_META[id].label) as HTMLButtonElement;
+    const providerLabel = id === 'custom' ? t(PROVIDER_META[id].label) : PROVIDER_META[id].label;
+    const btn = createElement('button', 'markedit-git-provider-pill', pillsRow, providerLabel) as HTMLButtonElement;
     btn.type = 'button';
     btn.dataset.provider = id;
     btn.addEventListener('click', () => {
@@ -552,14 +559,14 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
     if (host.length === 0) {
       savedTokenHint.hidden = true;
       savedHostWithToken = null;
-      rememberText.textContent = 'Remember token in secure storage';
+      rememberText.textContent = t('Remember token in secure storage');
       return;
     }
-    rememberText.textContent = `Remember token for ${host}`;
+    rememberText.textContent = tf('Remember token for {host}', { host });
     const hasSaved = await hasSavedTokenForHost(host);
     if (hasSaved) {
       savedHostWithToken = host;
-      savedTokenHint.textContent = `Saved token found for ${host}. Leave blank to reuse it.`;
+      savedTokenHint.textContent = tf('Saved token found for {host}. Leave blank to reuse it.', { host });
       savedTokenHint.hidden = false;
     } else {
       savedHostWithToken = null;
@@ -588,7 +595,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
   // Recent & locally cloned repositories section
   const recentWrap = createElement('div', 'markedit-git-clone-recents', dialog);
   recentWrap.hidden = true;
-  createElement('div', 'markedit-git-clone-recents-title', recentWrap, 'Cloned & Recent Repositories');
+  createElement('div', 'markedit-git-clone-recents-title', recentWrap, t('Cloned & Recent Repositories'));
   const recentList = createElement('div', 'markedit-git-clone-recents-list', recentWrap);
 
   const renderRecents = (items: RecentGitRepo[]) => {
@@ -611,7 +618,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
       const info = createElement('div', 'markedit-git-clone-recent-info', row);
       createElement('div', 'markedit-git-clone-recent-label', info, item.label);
       createElement('div', 'markedit-git-clone-recent-path', info, item.path);
-      const openBtn = createElement('button', 'markedit-chrome-button', row, 'Open') as HTMLButtonElement;
+      const openBtn = createElement('button', 'markedit-chrome-button', row, t('Open')) as HTMLButtonElement;
       openBtn.type = 'button';
       openBtn.addEventListener('click', () => {
         if (busy) return;
@@ -657,13 +664,13 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
 
     const inv = invoke();
     if (inv === undefined) {
-      errorBanner.textContent = 'Host bridge unavailable.';
+      errorBanner.textContent = t('Host bridge unavailable.');
       errorBanner.hidden = false;
       return;
     }
 
     void (async () => {
-      setBusy(true, 'Cloning repository…');
+      setBusy(true, t('Cloning repository…'));
       try {
         const typedToken = tokenInput.value.trim();
         let effectiveToken: string | null = typedToken.length > 0 ? typedToken : null;
@@ -689,7 +696,7 @@ export function createGitCloneModal(options: GitCloneModalOptions = {}): GitClon
         }
 
         if (typeof result.path !== 'string' || result.path.length === 0) {
-          throw new Error('Clone succeeded but no repository path was returned.');
+          throw new Error(t('Clone succeeded but no repository path was returned.'));
         }
 
         saveRecentGitRepo({

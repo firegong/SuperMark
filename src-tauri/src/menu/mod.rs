@@ -1,3 +1,5 @@
+pub mod i18n;
+
 use crate::bridge::generated::MenuItem as UserMenuItemSpec;
 use crate::bridge::WebBridge;
 use crate::create_editor_window;
@@ -265,36 +267,52 @@ fn format_user_accelerator(spec: &UserMenuItemSpec) -> Option<String> {
 }
 
 pub fn refresh_app_menu<R: Runtime>(app: &AppHandle<R>) {
-    if let Ok(menu) = build_app_menu(app) {
-        let _ = app.set_menu(menu);
-        apply_view_state(app, current_view_state());
-        crate::windows_theme::reattach_after_menu_refresh(app);
+    let app_handle = app.clone();
+    if let Err(err) = app.run_on_main_thread(move || {
+        match build_app_menu(&app_handle) {
+            Ok(menu) => {
+                if let Err(err) = app_handle.set_menu(menu) {
+                    crate::diagnostics::log(&format!("refresh_app_menu set_menu failed: {err}"));
+                } else {
+                    apply_view_state(&app_handle, current_view_state());
+                    crate::windows_theme::reattach_after_menu_refresh(&app_handle);
+                }
+            }
+            Err(err) => {
+                crate::diagnostics::log(&format!("refresh_app_menu build_app_menu failed: {err}"));
+            }
+        }
+    }) {
+        crate::diagnostics::log(&format!("refresh_app_menu run_on_main_thread failed: {err}"));
     }
 }
 
 pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let lang = i18n::active_menu_language();
+    let mt = |key: &'static str| i18n::translate_menu(lang, key);
+
     let app_menu = SubmenuBuilder::new(app, "SuperMark")
-        .item(&MenuItemBuilder::with_id("app.about", "About SuperMark").build(app)?)
-        .item(&MenuItemBuilder::with_id("app.updates", "Check for Updates...").build(app)?)
+        .item(&MenuItemBuilder::with_id("app.about", mt("About SuperMark")).build(app)?)
+        .item(&MenuItemBuilder::with_id("app.updates", mt("Check for Updates...")).build(app)?)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("app.settings", "Settings...")
+            &MenuItemBuilder::with_id("app.settings", mt("Settings..."))
                 .accelerator("CmdOrCtrl+,")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("app.open_settings_file", "Open settings.json...")
+            &MenuItemBuilder::with_id("app.open_settings_file", mt("Open settings.json..."))
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("app.quit", "Quit SuperMark")
+            &MenuItemBuilder::with_id("app.quit", mt("Quit SuperMark"))
                 .accelerator("CmdOrCtrl+Q")
                 .build(app)?,
         )
         .build()?;
 
-    let mut recent_builder = SubmenuBuilder::new(app, "Open Recent");
+    let mut recent_builder = SubmenuBuilder::new(app, mt("Open Recent"));
     let recent_paths = app
         .try_state::<DocumentManager>()
         .map(|mgr| mgr.recent_paths_strings())
@@ -302,7 +320,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
 
     if recent_paths.is_empty() {
         recent_builder = recent_builder.item(
-            &MenuItemBuilder::with_id("file.recent_empty", "No Recent Documents")
+            &MenuItemBuilder::with_id("file.recent_empty", mt("No Recent Documents"))
                 .enabled(false)
                 .build(app)?,
         );
@@ -320,10 +338,10 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
     }
     let recent_submenu = recent_builder
         .separator()
-        .item(&MenuItemBuilder::with_id("file.clear_recents", "Clear Menu").build(app)?)
+        .item(&MenuItemBuilder::with_id("file.clear_recents", mt("Clear Menu")).build(app)?)
         .build()?;
 
-    let mut reopen_enc_builder = SubmenuBuilder::new(app, "Reopen with Encoding");
+    let mut reopen_enc_builder = SubmenuBuilder::new(app, mt("Reopen with Encoding"));
     for (enc_id, enc_label) in REOPEN_ENCODINGS {
         reopen_enc_builder = reopen_enc_builder.item(
             &MenuItemBuilder::with_id(format!("file.reopen_encoding.{enc_id}"), *enc_label)
@@ -332,24 +350,24 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
     }
     let reopen_encoding_submenu = reopen_enc_builder.build()?;
 
-    let versions_submenu = SubmenuBuilder::new(app, "Version History")
+    let versions_submenu = SubmenuBuilder::new(app, mt("Version History"))
         .item(
-            &MenuItemBuilder::with_id("file.versions.browse", "Browse Local Versions...")
+            &MenuItemBuilder::with_id("file.versions.browse", mt("Browse Local Versions..."))
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("file.versions.delete", "Delete Local Versions...")
+            &MenuItemBuilder::with_id("file.versions.delete", mt("Delete Local Versions..."))
                 .build(app)?,
         )
         .build()?;
 
-    let copy_path_submenu = SubmenuBuilder::new(app, "Copy Path")
-        .item(&MenuItemBuilder::with_id("file.copy_file_path", "Copy File Path").build(app)?)
-        .item(&MenuItemBuilder::with_id("file.copy_folder_path", "Copy Folder Path").build(app)?)
+    let copy_path_submenu = SubmenuBuilder::new(app, mt("Copy Path"))
+        .item(&MenuItemBuilder::with_id("file.copy_file_path", mt("Copy File Path")).build(app)?)
+        .item(&MenuItemBuilder::with_id("file.copy_folder_path", mt("Copy Folder Path")).build(app)?)
         .build()?;
 
-    let mut pandoc_builder = SubmenuBuilder::new(app, "Copy Pandoc Command");
+    let mut pandoc_builder = SubmenuBuilder::new(app, mt("Copy Pandoc Command"));
     for (fmt_id, fmt_label) in PANDOC_FORMATS {
         pandoc_builder = pandoc_builder.item(
             &MenuItemBuilder::with_id(format!("file.pandoc.{fmt_id}"), *fmt_label).build(app)?,
@@ -360,11 +378,11 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         // (MarkEdit wiki link removed)
         .build()?;
 
-    let mut export_builder = SubmenuBuilder::new(app, "Export")
-        .item(&MenuItemBuilder::with_id("file.exportPdf", "PDF...").build(app)?)
-        .item(&MenuItemBuilder::with_id("file.exportPng", "PNG...").build(app)?)
-        .item(&MenuItemBuilder::with_id("file.exportJpg", "JPG...").build(app)?)
-        .item(&MenuItemBuilder::with_id("file.exportHtml", "HTML...").build(app)?);
+    let mut export_builder = SubmenuBuilder::new(app, mt("Export"))
+        .item(&MenuItemBuilder::with_id("file.exportPdf", mt("PDF...")).build(app)?)
+        .item(&MenuItemBuilder::with_id("file.exportPng", mt("PNG...")).build(app)?)
+        .item(&MenuItemBuilder::with_id("file.exportJpg", mt("JPG...")).build(app)?)
+        .item(&MenuItemBuilder::with_id("file.exportHtml", mt("HTML...")).build(app)?);
 
     let exporter_items = app
         .try_state::<DocumentManager>()
@@ -381,42 +399,42 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
     }
     let export_submenu = export_builder.build()?;
 
-    let file_menu = SubmenuBuilder::new(app, "File")
+    let file_menu = SubmenuBuilder::new(app, mt("File"))
         .item(
-            &MenuItemBuilder::with_id("file.new", "New")
+            &MenuItemBuilder::with_id("file.new", mt("New"))
                 .accelerator("CmdOrCtrl+N")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("file.new_from_clipboard", "New File from Clipboard")
+            &MenuItemBuilder::with_id("file.new_from_clipboard", mt("New File from Clipboard"))
                 .accelerator("CmdOrCtrl+Shift+N")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("file.new_from_template", "New from Template...")
+            &MenuItemBuilder::with_id("file.new_from_template", mt("New from Template..."))
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("file.open", "Open...")
+            &MenuItemBuilder::with_id("file.open", mt("Open..."))
                 .accelerator("CmdOrCtrl+O")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("file.open_folder", "Open Folder...")
+            &MenuItemBuilder::with_id("file.open_folder", mt("Open Folder..."))
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("file.open_git_repo", "Open from Git Server...")
+            &MenuItemBuilder::with_id("file.open_git_repo", mt("Open from Git Server..."))
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("file.open_textbundle", "Open TextBundle...")
+            &MenuItemBuilder::with_id("file.open_textbundle", mt("Open TextBundle..."))
                 .build(app)?,
         )
         .item(
             &CheckMenuItemBuilder::with_id(
                 "file.autosave",
-                "Auto Save",
+                mt("Auto Save"),
             )
             .checked(crate::settings::SettingsManager::new().load_user_settings().autosave)
             .build(app)?,
@@ -425,28 +443,28 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&reopen_encoding_submenu)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("file.close", "Fold Close")
+            &MenuItemBuilder::with_id("file.close", mt("Fold Close"))
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("file.save", "Save")
+            &MenuItemBuilder::with_id("file.save", mt("Save"))
                 .accelerator("CmdOrCtrl+S")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("file.save_as", "Save As...")
+            &MenuItemBuilder::with_id("file.save_as", mt("Save As..."))
                 .accelerator("CmdOrCtrl+Shift+S")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("file.save_all", "Save All")
+            &MenuItemBuilder::with_id("file.save_all", mt("Save All"))
                 .build(app)?,
         )
-        .item(&MenuItemBuilder::with_id("file.revert", "Revert to Saved").build(app)?)
+        .item(&MenuItemBuilder::with_id("file.revert", mt("Revert to Saved")).build(app)?)
         .item(&versions_submenu)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("file.reveal_in_folder", "Reveal in File Manager")
+            &MenuItemBuilder::with_id("file.reveal_in_folder", mt("Reveal in File Manager"))
                 .build(app)?,
         )
         .item(&copy_path_submenu)
@@ -454,154 +472,154 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&export_submenu)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("file.print", "Print...")
+            &MenuItemBuilder::with_id("file.print", mt("Print..."))
                 .accelerator("CmdOrCtrl+P")
                 .build(app)?,
         )
         .separator()
-        .item(&MenuItemBuilder::with_id("file.exit", "Exit").build(app)?)
+        .item(&MenuItemBuilder::with_id("file.exit", mt("Exit")).build(app)?)
         .build()?;
 
-    let find_submenu = SubmenuBuilder::new(app, "Find")
+    let find_submenu = SubmenuBuilder::new(app, mt("Find"))
         .item(
-            &shortcut_item("edit.find", "Find...", "Ctrl+F")
+            &shortcut_item("edit.find", mt("Find..."), "Ctrl+F")
                 .build(app)?,
         )
         .item(
-            &shortcut_item("edit.replace", "Find and Replace...", "Ctrl+H")
+            &shortcut_item("edit.replace", mt("Find and Replace..."), "Ctrl+H")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.find_next", "Find Next")
+            &MenuItemBuilder::with_id("edit.find_next", mt("Find Next"))
                 .accelerator("F3")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.find_previous", "Find Previous")
+            &MenuItemBuilder::with_id("edit.find_previous", mt("Find Previous"))
                 .accelerator("Shift+F3")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.find_selection", "Use Selection for Find")
+            &MenuItemBuilder::with_id("edit.find_selection", mt("Use Selection for Find"))
                 .accelerator("CmdOrCtrl+E")
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("edit.select_next_occurrence", "Select Next Occurrence")
+            &MenuItemBuilder::with_id("edit.select_next_occurrence", mt("Select Next Occurrence"))
                 .accelerator("CmdOrCtrl+D")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.select_all_occurrences", "Select All Occurrences")
+            &MenuItemBuilder::with_id("edit.select_all_occurrences", mt("Select All Occurrences"))
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("edit.scroll_to_selection", "Scroll to Selection")
+            &MenuItemBuilder::with_id("edit.scroll_to_selection", mt("Scroll to Selection"))
                 .accelerator("CmdOrCtrl+J")
                 .build(app)?,
         )
         .build()?;
 
-    let selection_lines_submenu = SubmenuBuilder::new(app, "Selection & Lines")
+    let selection_lines_submenu = SubmenuBuilder::new(app, mt("Selection & Lines"))
         .item(
-            &MenuItemBuilder::with_id("edit.expand_selection", "Expand Selection")
+            &MenuItemBuilder::with_id("edit.expand_selection", mt("Expand Selection"))
                 .accelerator("CmdOrCtrl+Shift+Up")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.shrink_selection", "Shrink Selection")
+            &MenuItemBuilder::with_id("edit.shrink_selection", mt("Shrink Selection"))
                 .accelerator("CmdOrCtrl+Shift+Down")
                 .build(app)?,
         )
-        .item(&MenuItemBuilder::with_id("edit.select_line", "Select Line").build(app)?)
+        .item(&MenuItemBuilder::with_id("edit.select_line", mt("Select Line")).build(app)?)
         .separator()
         .item(
-            &shortcut_item("edit.move_line_up", "Move Line Up", "Alt+Up")
+            &shortcut_item("edit.move_line_up", mt("Move Line Up"), "Alt+Up")
                 .build(app)?,
         )
         .item(
-            &shortcut_item("edit.move_line_down", "Move Line Down", "Alt+Down")
+            &shortcut_item("edit.move_line_down", mt("Move Line Down"), "Alt+Down")
                 .build(app)?,
         )
         .item(
-            &shortcut_item("edit.copy_line_up", "Copy Line Up", "Shift+Alt+Up")
+            &shortcut_item("edit.copy_line_up", mt("Copy Line Up"), "Shift+Alt+Up")
                 .build(app)?,
         )
         .item(
-            &shortcut_item("edit.copy_line_down", "Copy Line Down", "Shift+Alt+Down")
+            &shortcut_item("edit.copy_line_down", mt("Copy Line Down"), "Shift+Alt+Down")
                 .build(app)?,
         )
-        .item(&shortcut_item("edit.delete_line", "Delete Line", "Ctrl+Shift+K").build(app)?)
-        .item(&MenuItemBuilder::with_id("edit.insert_blank_line", "Insert Blank Line").build(app)?)
-        .item(&shortcut_item("edit.split_line", "Split Line", "Ctrl+Enter").build(app)?)
+        .item(&shortcut_item("edit.delete_line", mt("Delete Line"), "Ctrl+Shift+K").build(app)?)
+        .item(&MenuItemBuilder::with_id("edit.insert_blank_line", mt("Insert Blank Line")).build(app)?)
+        .item(&shortcut_item("edit.split_line", mt("Split Line"), "Ctrl+Enter").build(app)?)
         .separator()
         .item(
-            &shortcut_item("edit.indent_more", "Indent More", "Ctrl+]")
+            &shortcut_item("edit.indent_more", mt("Indent More"), "Ctrl+]")
                 .build(app)?,
         )
         .item(
-            &shortcut_item("edit.indent_less", "Indent Less", "Ctrl+[")
-                .build(app)?,
-        )
-        .separator()
-        .item(
-            &shortcut_item("edit.toggle_comment", "Toggle Line Comment", "Ctrl+/")
-                .build(app)?,
-        )
-        .item(
-            &shortcut_item("edit.toggle_block_comment", "Toggle Block Comment", "Shift+Alt+A")
+            &shortcut_item("edit.indent_less", mt("Indent Less"), "Ctrl+[")
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("edit.format_document", "Format Document")
+            &shortcut_item("edit.toggle_comment", mt("Toggle Line Comment"), "Ctrl+/")
+                .build(app)?,
+        )
+        .item(
+            &shortcut_item("edit.toggle_block_comment", mt("Toggle Block Comment"), "Shift+Alt+A")
+                .build(app)?,
+        )
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id("edit.format_document", mt("Format Document"))
                 .accelerator("Shift+Alt+F")
                 .build(app)?,
         )
         .build()?;
 
-    let font_submenu = SubmenuBuilder::new(app, "Font")
-        .item(&MenuItemBuilder::with_id("edit.font.customize", "Customize Font...").build(app)?)
+    let font_submenu = SubmenuBuilder::new(app, mt("Font"))
+        .item(&MenuItemBuilder::with_id("edit.font.customize", mt("Customize Font...")).build(app)?)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("edit.font.bigger", "Bigger")
+            &MenuItemBuilder::with_id("edit.font.bigger", mt("Bigger"))
                 .accelerator("CmdOrCtrl+Shift+=")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.font.smaller", "Smaller")
+            &MenuItemBuilder::with_id("edit.font.smaller", mt("Smaller"))
                 .accelerator("CmdOrCtrl+Shift+-")
                 .build(app)?,
         )
-        .item(&MenuItemBuilder::with_id("edit.font.reset", "Reset Font Size").build(app)?)
+        .item(&MenuItemBuilder::with_id("edit.font.reset", mt("Reset Font Size")).build(app)?)
         .build()?;
 
-    let toc_submenu = SubmenuBuilder::new(app, "Table of Contents")
+    let toc_submenu = SubmenuBuilder::new(app, mt("Table of Contents"))
         .item(
-            &shortcut_item("view.toc", "Show Table of Contents", "Ctrl+Shift+O")
+            &shortcut_item("view.toc", mt("Show Table of Contents"), "Ctrl+Shift+O")
                 .build(app)?,
         )
         .separator()
         .item(
-            &shortcut_item("go.prev_section", "Select Previous Section", "Ctrl+Up")
+            &shortcut_item("go.prev_section", mt("Select Previous Section"), "Ctrl+Up")
                 .build(app)?,
         )
         .item(
-            &shortcut_item("go.next_section", "Select Next Section", "Ctrl+Down")
+            &shortcut_item("go.next_section", mt("Select Next Section"), "Ctrl+Down")
                 .build(app)?,
         )
         .build()?;
 
-    let edit_menu = SubmenuBuilder::new(app, "Edit")
+    let edit_menu = SubmenuBuilder::new(app, mt("Edit"))
         .item(
-            &MenuItemBuilder::with_id("edit.undo", "Undo")
+            &MenuItemBuilder::with_id("edit.undo", mt("Undo"))
                 .accelerator("CmdOrCtrl+Z")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("edit.redo", "Redo")
+            &MenuItemBuilder::with_id("edit.redo", mt("Redo"))
                 .accelerator("CmdOrCtrl+Y")
                 .build(app)?,
         )
@@ -616,148 +634,148 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&font_submenu)
         .item(&toc_submenu)
         .separator()
-        .item(&MenuItemBuilder::with_id("edit.read_only", "Toggle Read Only Mode").build(app)?)
+        .item(&MenuItemBuilder::with_id("edit.read_only", mt("Toggle Read Only Mode")).build(app)?)
         .separator()
         .item(
-            &shortcut_item("view.stats", "Statistics...", "Ctrl+Shift+I")
+            &shortcut_item("view.stats", mt("Statistics..."), "Ctrl+Shift+I")
                 .build(app)?,
         )
         .build()?;
 
-    let headers_submenu = SubmenuBuilder::new(app, "Headings")
+    let headers_submenu = SubmenuBuilder::new(app, mt("Headings"))
         .item(
-            &MenuItemBuilder::with_id("format.h1", "Heading 1")
+            &MenuItemBuilder::with_id("format.h1", mt("Heading 1"))
                 .accelerator("CmdOrCtrl+1")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.h2", "Heading 2")
+            &MenuItemBuilder::with_id("format.h2", mt("Heading 2"))
                 .accelerator("CmdOrCtrl+2")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.h3", "Heading 3")
+            &MenuItemBuilder::with_id("format.h3", mt("Heading 3"))
                 .accelerator("CmdOrCtrl+3")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.h4", "Heading 4")
+            &MenuItemBuilder::with_id("format.h4", mt("Heading 4"))
                 .accelerator("CmdOrCtrl+4")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.h5", "Heading 5")
+            &MenuItemBuilder::with_id("format.h5", mt("Heading 5"))
                 .accelerator("CmdOrCtrl+5")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.h6", "Heading 6")
+            &MenuItemBuilder::with_id("format.h6", mt("Heading 6"))
                 .accelerator("CmdOrCtrl+6")
                 .build(app)?,
         )
         .build()?;
 
     // SuperMark Format categorized submenus
-    let text_format_submenu = SubmenuBuilder::new(app, "Text")
-        .item(&MenuItemBuilder::with_id("format.subscript", "Subscript").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.superscript", "Superscript").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.highlight", "Highlight").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.underline", "Underline").build(app)?)
+    let text_format_submenu = SubmenuBuilder::new(app, mt("Text"))
+        .item(&MenuItemBuilder::with_id("format.subscript", mt("Subscript")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.superscript", mt("Superscript")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.highlight", mt("Highlight")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.underline", mt("Underline")).build(app)?)
         .build()?;
 
-    let blocks_submenu = SubmenuBuilder::new(app, "Blocks")
-        .item(&MenuItemBuilder::with_id("format.callout", "Callout").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.fenced_div", "Fenced Div").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.tabset", "Tab Set").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.page_break", "Page Break").build(app)?)
+    let blocks_submenu = SubmenuBuilder::new(app, mt("Blocks"))
+        .item(&MenuItemBuilder::with_id("format.callout", mt("Callout")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.fenced_div", mt("Fenced Div")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.tabset", mt("Tab Set")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.page_break", mt("Page Break")).build(app)?)
         .build()?;
 
-    let links_submenu = SubmenuBuilder::new(app, "Links")
-        .item(&MenuItemBuilder::with_id("format.wikilink", "Wikilink").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.footnote", "Footnote").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.toc", "Table of Contents").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.crossref", "Cross Reference").build(app)?)
+    let links_submenu = SubmenuBuilder::new(app, mt("Links"))
+        .item(&MenuItemBuilder::with_id("format.wikilink", mt("Wikilink")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.footnote", mt("Footnote")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.toc", mt("Table of Contents")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.crossref", mt("Cross Reference")).build(app)?)
         .build()?;
 
-    let advanced_submenu = SubmenuBuilder::new(app, "Advanced")
-        .item(&MenuItemBuilder::with_id("format.variable", "Variable Substitution").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.include", "File Inclusion").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.keyboard", "Keyboard Key").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.exec_chunk", "Execution Chunk").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.render_chunk", "Diagram Chunk").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.math_number", "Math Numbering").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.def_list", "Definition List").build(app)?)
+    let advanced_submenu = SubmenuBuilder::new(app, mt("Advanced"))
+        .item(&MenuItemBuilder::with_id("format.variable", mt("Variable Substitution")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.include", mt("File Inclusion")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.keyboard", mt("Keyboard Key")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.exec_chunk", mt("Execution Chunk")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.render_chunk", mt("Diagram Chunk")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.math_number", mt("Math Numbering")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.def_list", mt("Definition List")).build(app)?)
         .build()?;
 
-    let format_menu = SubmenuBuilder::new(app, "Format")
+    let format_menu = SubmenuBuilder::new(app, mt("Format"))
         .item(&headers_submenu)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("format.bold", "Bold")
+            &MenuItemBuilder::with_id("format.bold", mt("Bold"))
                 .accelerator("CmdOrCtrl+B")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.italic", "Italic")
+            &MenuItemBuilder::with_id("format.italic", mt("Italic"))
                 .accelerator("CmdOrCtrl+I")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.strikethrough", "Strikethrough")
+            &MenuItemBuilder::with_id("format.strikethrough", mt("Strikethrough"))
                 .accelerator("CmdOrCtrl+Shift+X")
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("format.bullet", "Bullet List")
+            &MenuItemBuilder::with_id("format.bullet", mt("Bullet List"))
                 .accelerator("CmdOrCtrl+L")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.numbering", "Numbered List")
+            &MenuItemBuilder::with_id("format.numbering", mt("Numbered List"))
                 .accelerator("CmdOrCtrl+Shift+L")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.todo", "Todo List")
+            &MenuItemBuilder::with_id("format.todo", mt("Todo List"))
                 .accelerator("CmdOrCtrl+Shift+T")
                 .build(app)?,
         )
         .separator()
-        .item(&MenuItemBuilder::with_id("format.inline_code", "Inline Code").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.inline_code", mt("Inline Code")).build(app)?)
         .item(
-            &MenuItemBuilder::with_id("format.code_block", "Code Block")
+            &MenuItemBuilder::with_id("format.code_block", mt("Code Block"))
                 .accelerator("CmdOrCtrl+Shift+C")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.inline_math", "Inline Math")
+            &MenuItemBuilder::with_id("format.inline_math", mt("Inline Math"))
                 .accelerator("CmdOrCtrl+Shift+E")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.math_block", "Math Block")
+            &MenuItemBuilder::with_id("format.math_block", mt("Math Block"))
                 .accelerator("CmdOrCtrl+Shift+M")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.blockquote", "Blockquote")
+            &MenuItemBuilder::with_id("format.blockquote", mt("Blockquote"))
                 .accelerator("CmdOrCtrl+Shift+Q")
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("format.link", "Insert Hyperlink")
+            &MenuItemBuilder::with_id("format.link", mt("Insert Hyperlink"))
                 .accelerator("CmdOrCtrl+K")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("format.image", "Insert Image")
+            &MenuItemBuilder::with_id("format.image", mt("Insert Image"))
                 .accelerator("CmdOrCtrl+Shift+G")
                 .build(app)?,
         )
-        .item(&MenuItemBuilder::with_id("format.table", "Insert Table").build(app)?)
-        .item(&MenuItemBuilder::with_id("format.hr", "Horizontal Rule").build(app)?)
+        .item(&MenuItemBuilder::with_id("format.table", mt("Insert Table")).build(app)?)
+        .item(&MenuItemBuilder::with_id("format.hr", mt("Horizontal Rule")).build(app)?)
         .separator()
         .item(&text_format_submenu)
         .item(&blocks_submenu)
@@ -765,7 +783,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&advanced_submenu)
         .build()?;
 
-    let line_endings_submenu = SubmenuBuilder::new(app, "Line Endings")
+    let line_endings_submenu = SubmenuBuilder::new(app, mt("Line Endings"))
         .item(&MenuItemBuilder::with_id("view.le_crlf", "Windows (CRLF)").build(app)?)
         .item(&MenuItemBuilder::with_id("view.le_lf", "Unix / macOS (LF)").build(app)?)
         .item(&MenuItemBuilder::with_id("view.le_cr", "Classic Mac (CR)").build(app)?)
@@ -774,7 +792,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
     // View controls that used to be floating buttons in the page live here as native check
     // items, so the window shows only the editor and preview.
     let view_state = current_view_state();
-    let mut parser_builder = SubmenuBuilder::new(app, "Markdown Parser");
+    let mut parser_builder = SubmenuBuilder::new(app, mt("Markdown Parser"));
     let extensions = app.try_state::<DocumentManager>().map(|mgr| mgr.extensions().clone());
     for (id, label) in MARKDOWN_PARSERS {
         // Parsers from built-in or installed extensions are listed only while those are enabled.
@@ -789,20 +807,20 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
     }
     let parser_submenu = parser_builder.build()?;
 
-    let view_menu = SubmenuBuilder::new(app, "View")
+    let view_menu = SubmenuBuilder::new(app, mt("View"))
         .item(
-            &CheckMenuItemBuilder::with_id("view.mode.editor", "Edit")
+            &CheckMenuItemBuilder::with_id("view.mode.editor", mt("Edit"))
                 .checked(view_state.mode == "editor")
                 .build(app)?,
         )
         .item(
-            &CheckMenuItemBuilder::with_id("view.mode.preview", "Preview")
+            &CheckMenuItemBuilder::with_id("view.mode.preview", mt("Preview"))
                 .accelerator("CmdOrCtrl+Shift+V")
                 .checked(view_state.mode == "preview")
                 .build(app)?,
         )
         .item(
-            &CheckMenuItemBuilder::with_id("view.mode.split", "Split View")
+            &CheckMenuItemBuilder::with_id("view.mode.split", mt("Split View"))
                 .accelerator("CmdOrCtrl+Shift+P")
                 .checked(view_state.mode == "split")
                 .build(app)?,
@@ -810,57 +828,57 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .separator()
         .item(&parser_submenu)
         .item(
-            &CheckMenuItemBuilder::with_id("view.preview_sync", "Sync Preview Scroll")
+            &CheckMenuItemBuilder::with_id("view.preview_sync", mt("Sync Preview Scroll"))
                 .checked(view_state.sync_scroll)
                 .build(app)?,
         )
-        .item(&MenuItemBuilder::with_id("view.preview_copy_html", "Copy Preview HTML").build(app)?)
+        .item(&MenuItemBuilder::with_id("view.preview_copy_html", mt("Copy Preview HTML")).build(app)?)
         .item(
-            &CheckMenuItemBuilder::with_id("view.slide_preview", "Slide Preview")
+            &CheckMenuItemBuilder::with_id("view.slide_preview", mt("Slide Preview"))
                 .checked(false)
                 .build(app)?,
         )
         .separator()
-        .item(&MenuItemBuilder::with_id("view.toc", "Table of Contents").build(app)?)
-        .item(&MenuItemBuilder::with_id("view.stats", "Document Statistics").build(app)?)
-        .item(&MenuItemBuilder::with_id("view.knowledge_graph", "Knowledge Graph...").build(app)?)
-        .item(&MenuItemBuilder::with_id("view.reference_pane", "Toggle Reference Note Pane").build(app)?)
-        .item(&MenuItemBuilder::with_id("view.diagnostics", "Workspace Link & Asset Check...").build(app)?)
+        .item(&MenuItemBuilder::with_id("view.toc", mt("Table of Contents")).build(app)?)
+        .item(&MenuItemBuilder::with_id("view.stats", mt("Document Statistics")).build(app)?)
+        .item(&MenuItemBuilder::with_id("view.knowledge_graph", mt("Knowledge Graph...")).build(app)?)
+        .item(&MenuItemBuilder::with_id("view.reference_pane", mt("Toggle Reference Note Pane")).build(app)?)
+        .item(&MenuItemBuilder::with_id("view.diagnostics", mt("Workspace Link & Asset Check...")).build(app)?)
         .separator()
-        .item(&CheckMenuItemBuilder::with_id("view.line_numbers", "Toggle Line Numbers").checked(crate::settings::SettingsManager::new().load_user_settings().show_line_numbers).build(app)?)
-        .item(&CheckMenuItemBuilder::with_id("view.active_line", "Toggle Active Line Indicator").checked(crate::settings::SettingsManager::new().load_user_settings().show_active_line_indicator).build(app)?)
-        .item(&CheckMenuItemBuilder::with_id("view.line_wrapping", "Toggle Line Wrapping").checked(crate::settings::SettingsManager::new().load_user_settings().line_wrapping).build(app)?)
-        .item(&CheckMenuItemBuilder::with_id("view.invisibles", "Toggle Invisible Characters").checked(crate::settings::SettingsManager::new().load_user_settings().invisibles_behavior != "never").build(app)?)
-        .item(&CheckMenuItemBuilder::with_id("view.typewriter", "Toggle Typewriter Mode").checked(crate::settings::SettingsManager::new().load_user_settings().typewriter_mode).build(app)?)
-        .item(&CheckMenuItemBuilder::with_id("view.focus", "Toggle Focus Mode").checked(crate::settings::SettingsManager::new().load_user_settings().focus_mode).build(app)?)
+        .item(&CheckMenuItemBuilder::with_id("view.line_numbers", mt("Toggle Line Numbers")).checked(crate::settings::SettingsManager::new().load_user_settings().show_line_numbers).build(app)?)
+        .item(&CheckMenuItemBuilder::with_id("view.active_line", mt("Toggle Active Line Indicator")).checked(crate::settings::SettingsManager::new().load_user_settings().show_active_line_indicator).build(app)?)
+        .item(&CheckMenuItemBuilder::with_id("view.line_wrapping", mt("Toggle Line Wrapping")).checked(crate::settings::SettingsManager::new().load_user_settings().line_wrapping).build(app)?)
+        .item(&CheckMenuItemBuilder::with_id("view.invisibles", mt("Toggle Invisible Characters")).checked(crate::settings::SettingsManager::new().load_user_settings().invisibles_behavior != "never").build(app)?)
+        .item(&CheckMenuItemBuilder::with_id("view.typewriter", mt("Toggle Typewriter Mode")).checked(crate::settings::SettingsManager::new().load_user_settings().typewriter_mode).build(app)?)
+        .item(&CheckMenuItemBuilder::with_id("view.focus", mt("Toggle Focus Mode")).checked(crate::settings::SettingsManager::new().load_user_settings().focus_mode).build(app)?)
         .separator()
-        .item(&CheckMenuItemBuilder::with_id("view.theme.light", "Light Mode").checked(crate::settings::SettingsManager::new().load_user_settings().appearance != "dark").build(app)?)
-        .item(&CheckMenuItemBuilder::with_id("view.theme.dark", "Dark Mode").checked(crate::settings::SettingsManager::new().load_user_settings().appearance == "dark").build(app)?)
+        .item(&CheckMenuItemBuilder::with_id("view.theme.light", mt("Light Mode")).checked(crate::settings::SettingsManager::new().load_user_settings().appearance != "dark").build(app)?)
+        .item(&CheckMenuItemBuilder::with_id("view.theme.dark", mt("Dark Mode")).checked(crate::settings::SettingsManager::new().load_user_settings().appearance == "dark").build(app)?)
         .separator()
         .item(
-            &MenuItemBuilder::with_id("view.zoom_in", "Zoom In")
+            &MenuItemBuilder::with_id("view.zoom_in", mt("Zoom In"))
                 .accelerator("CmdOrCtrl+=")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("view.zoom_out", "Zoom Out")
+            &MenuItemBuilder::with_id("view.zoom_out", mt("Zoom Out"))
                 .accelerator("CmdOrCtrl+-")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("view.zoom_reset", "Actual Size")
+            &MenuItemBuilder::with_id("view.zoom_reset", mt("Actual Size"))
                 .accelerator("CmdOrCtrl+0")
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("view.fullscreen", "Toggle Full Screen")
+            &MenuItemBuilder::with_id("view.fullscreen", mt("Toggle Full Screen"))
                 .accelerator("F11")
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("view.toggle_sidebar", "Toggle Sidebar")
+            &MenuItemBuilder::with_id("view.toggle_sidebar", mt("Toggle Sidebar"))
                 .accelerator("CmdOrCtrl+Shift+B")
                 .build(app)?,
         )
@@ -868,43 +886,43 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         .item(&line_endings_submenu)
         .build()?;
 
-    let go_menu = SubmenuBuilder::new(app, "Go")
-        .item(&MenuItemBuilder::with_id("go.back", "Go Back").build(app)?)
+    let go_menu = SubmenuBuilder::new(app, mt("Go"))
+        .item(&MenuItemBuilder::with_id("go.back", mt("Go Back")).build(app)?)
         .item(
-            &shortcut_item("edit.goto_line", "Go to Line...", "Ctrl+G")
+            &shortcut_item("edit.goto_line", mt("Go to Line..."), "Ctrl+G")
                 .build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("go.header", "Go to Header...")
+            &MenuItemBuilder::with_id("go.header", mt("Go to Header..."))
                 .accelerator("CmdOrCtrl+Shift+H")
                 .build(app)?,
         )
         .separator()
-        .item(&MenuItemBuilder::with_id("go.prev_section", "Previous Section").build(app)?)
-        .item(&MenuItemBuilder::with_id("go.next_section", "Next Section").build(app)?)
+        .item(&MenuItemBuilder::with_id("go.prev_section", mt("Previous Section")).build(app)?)
+        .item(&MenuItemBuilder::with_id("go.next_section", mt("Next Section")).build(app)?)
         .build()?;
 
-    let mut extensions_builder = SubmenuBuilder::new(app, "Extensions")
+    let mut extensions_builder = SubmenuBuilder::new(app, mt("Extensions"))
         .item(
-            &MenuItemBuilder::with_id("extensions.manage", "Manage Theme...").build(app)?,
+            &MenuItemBuilder::with_id("extensions.manage", mt("Manage Theme...")).build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("extensions.manage_parsers", "Manage Parsers...").build(app)?,
+            &MenuItemBuilder::with_id("extensions.manage_parsers", mt("Manage Parsers...")).build(app)?,
         )
         .item(
-            &MenuItemBuilder::with_id("extensions.manage_exporters", "Manage Exporters...").build(app)?,
+            &MenuItemBuilder::with_id("extensions.manage_exporters", mt("Manage Exporters...")).build(app)?,
         )
-        .item(&MenuItemBuilder::with_id("extensions.check_updates", "Check for Updates...").build(app)?)
+        .item(&MenuItemBuilder::with_id("extensions.check_updates", mt("Check for Updates...")).build(app)?)
         .item(
-            &MenuItemBuilder::with_id("extensions.install_url", "Install Extension from URL...")
+            &MenuItemBuilder::with_id("extensions.install_url", mt("Install Extension from URL..."))
                 .build(app)?,
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("extensions.open_folder", "Open Extensions Folder")
+            &MenuItemBuilder::with_id("extensions.open_folder", mt("Open Extensions Folder"))
                 .build(app)?,
         )
-        .item(&MenuItemBuilder::with_id("extensions.reload", "Reload Extensions").build(app)?);
+        .item(&MenuItemBuilder::with_id("extensions.reload", mt("Reload Extensions")).build(app)?);
 
     let user_items = app
         .try_state::<DocumentManager>()
@@ -936,24 +954,25 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
     }
     let extensions_menu = extensions_builder.build()?;
 
-    let window_menu = SubmenuBuilder::new(app, "Window")
+    let window_menu = SubmenuBuilder::new(app, mt("Window"))
         .item(
-            &MenuItemBuilder::with_id("window.minimize", "Minimize")
+            &MenuItemBuilder::with_id("window.minimize", mt("Minimize"))
                 .build(app)?,
         )
-        .item(&MenuItemBuilder::with_id("window.zoom", "Zoom").build(app)?)
+        .item(&MenuItemBuilder::with_id("window.zoom", mt("Zoom")).build(app)?)
         .separator()
-        .item(&MenuItemBuilder::with_id("window.float_on_top", "Toggle Float on Top").build(app)?)
+        .item(&MenuItemBuilder::with_id("window.float_on_top", mt("Toggle Float on Top")).build(app)?)
         .separator()
-        .item(&MenuItemBuilder::with_id("window.front", "Bring All to Front").build(app)?)
+        .item(&MenuItemBuilder::with_id("window.front", mt("Bring All to Front")).build(app)?)
         .build()?;
 
-    let help_menu = SubmenuBuilder::new(app, "Help")
-        .item(&MenuItemBuilder::with_id("help.homepage", "SuperMark Home Page").build(app)?)
-        .item(&MenuItemBuilder::with_id("help.releases", "Version History & Releases").build(app)?)
-        .item(&MenuItemBuilder::with_id("help.issue", "Report an Issue...").build(app)?)
+    let help_menu = SubmenuBuilder::new(app, mt("Help"))
+        .item(&MenuItemBuilder::with_id("help.manual", mt("User Manual...")).build(app)?)
+        .item(&MenuItemBuilder::with_id("help.homepage", mt("SuperMark Home Page")).build(app)?)
+        .item(&MenuItemBuilder::with_id("help.releases", mt("Version History & Releases")).build(app)?)
+        .item(&MenuItemBuilder::with_id("help.issue", mt("Report an Issue...")).build(app)?)
         .separator()
-        .item(&MenuItemBuilder::with_id("help.licenses", "Licenses...").build(app)?)
+        .item(&MenuItemBuilder::with_id("help.licenses", mt("Licenses...")).build(app)?)
         .build()?;
 
     MenuBuilder::new(app)
@@ -969,6 +988,37 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
             &help_menu,
         ])
         .build()
+}
+
+/// Resolves Help menu external URLs according to the active UI language (`en`, `ko`, `ja`,
+/// `zh-Hans`, `zh-Hant`, `es`, `fr`, `de`, or `system`).
+pub fn help_url_for_language(menu_id: &str, lang: &str) -> Option<&'static str> {
+    let resolved = crate::settings::resolve_ui_language(lang);
+    match menu_id {
+        "help.manual" => Some(match resolved {
+            "ko" => "https://github.com/firegong/SuperMark/blob/main/manual/ko/README.md",
+            "ja" => "https://github.com/firegong/SuperMark/blob/main/manual/ja/README.md",
+            "zh-Hans" => "https://github.com/firegong/SuperMark/blob/main/manual/zh-CN/README.md",
+            "zh-Hant" => "https://github.com/firegong/SuperMark/blob/main/manual/zh-TW/README.md",
+            "es" => "https://github.com/firegong/SuperMark/blob/main/manual/es/README.md",
+            "fr" => "https://github.com/firegong/SuperMark/blob/main/manual/fr/README.md",
+            "de" => "https://github.com/firegong/SuperMark/blob/main/manual/de/README.md",
+            _ => "https://github.com/firegong/SuperMark/blob/main/manual/README.md",
+        }),
+        "help.homepage" => Some(match resolved {
+            "ko" => "https://github.com/firegong/SuperMark/blob/main/README.ko.md",
+            "ja" => "https://github.com/firegong/SuperMark/blob/main/README.ja.md",
+            "zh-Hans" => "https://github.com/firegong/SuperMark/blob/main/README.zh-CN.md",
+            "zh-Hant" => "https://github.com/firegong/SuperMark/blob/main/README.zh-TW.md",
+            "es" => "https://github.com/firegong/SuperMark/blob/main/README.es.md",
+            "fr" => "https://github.com/firegong/SuperMark/blob/main/README.fr.md",
+            "de" => "https://github.com/firegong/SuperMark/blob/main/README.de.md",
+            _ => "https://github.com/firegong/SuperMark",
+        }),
+        "help.releases" => Some(crate::updates::RELEASES_PAGE),
+        "help.issue" => Some("https://github.com/firegong/SuperMark/issues"),
+        _ => None,
+    }
 }
 
 pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
@@ -999,7 +1049,11 @@ pub fn menu_id_to_web_script(menu_id: &str) -> Option<String> {
                 "licensesText": crate::licenses::all_licenses_text(),
             })),
         )),
-        "app.settings" | "edit.font.customize" => Some(WebBridge::format_chrome_call(
+        "app.settings" => Some(WebBridge::format_chrome_call(
+            "openSettings",
+            Some(json!("general")),
+        )),
+        "edit.font.customize" => Some(WebBridge::format_chrome_call(
             "openSettings",
             Some(json!("editor")),
         )),
@@ -1788,8 +1842,8 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         return;
     }
 
-    if menu_id == "help.releases" {
-        open_in_shell(crate::updates::RELEASES_PAGE);
+    if let Some(url) = help_url_for_language(menu_id, i18n::active_menu_language()) {
+        open_in_shell(url);
         return;
     }
 
@@ -1803,16 +1857,6 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
             let _ = mgr.save(&mgr.load_or_default());
         }
         open_in_shell(&path.to_string_lossy());
-        return;
-    }
-
-    if menu_id == "help.homepage" {
-        open_in_shell("https://github.com/firegong/SuperMark");
-        return;
-    }
-
-    if menu_id == "help.issue" {
-        open_in_shell("https://github.com/firegong/SuperMark/issues");
         return;
     }
 
@@ -2406,6 +2450,7 @@ mod tests {
 
         let settings = menu_id_to_web_script("app.settings").expect("app.settings");
         assert!(settings.contains("openSettings"));
+        assert!(settings.contains("\"general\""));
 
         let about = menu_id_to_web_script("app.about").expect("app.about");
         assert!(about.contains("openAbout"));
@@ -2672,6 +2717,7 @@ mod tests {
             "window.zoom",
             "window.float_on_top",
             "window.front",
+            "help.manual",
             "help.homepage",
             "help.releases",
             "help.issue",
@@ -2793,5 +2839,86 @@ mod tests {
         assert!(install_url.contains("install_extension_from_url"));
         assert!(install_url.contains(".trim()"));
         assert!(install_url.contains("showAlert"));
+    }
+
+    #[test]
+    fn every_mt_key_in_menu_builder_has_8_language_translations() {
+        let source = include_str!("mod.rs");
+        let build_end = source
+            .find("pub fn menu_id_to_web_script")
+            .expect("menu_id_to_web_script marker");
+        let build_src = &source[..build_end];
+        let mut rest = build_src;
+        let mut keys = Vec::new();
+        while let Some(pos) = rest.find("mt(\"") {
+            let after = &rest[pos + 4..];
+            if let Some(end) = after.find('"') {
+                keys.push(&after[..end]);
+                rest = &after[end + 1..];
+            } else {
+                break;
+            }
+        }
+        assert!(keys.len() >= 100, "expected >=100 mt() calls, got {}", keys.len());
+        for key in keys {
+            assert!(
+                i18n::has_menu_translation(key),
+                "menu key '{key}' is missing from MENU_TRANSLATIONS"
+            );
+            for lang in i18n::MENU_LANGUAGES {
+                let translated = i18n::translate_menu(lang, key);
+                assert!(!translated.trim().is_empty(), "empty translation for '{key}' in {lang}");
+            }
+        }
+    }
+
+    #[test]
+    fn help_menu_urls_follow_active_language_across_all_8_locales() {
+        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("workspace root")
+            .to_path_buf();
+
+        let expected = [
+            ("en", "https://github.com/firegong/SuperMark", "README.md", "manual/README.md"),
+            ("ko", "https://github.com/firegong/SuperMark/blob/main/README.ko.md", "README.ko.md", "manual/ko/README.md"),
+            ("ja", "https://github.com/firegong/SuperMark/blob/main/README.ja.md", "README.ja.md", "manual/ja/README.md"),
+            ("zh-Hans", "https://github.com/firegong/SuperMark/blob/main/README.zh-CN.md", "README.zh-CN.md", "manual/zh-CN/README.md"),
+            ("zh-Hant", "https://github.com/firegong/SuperMark/blob/main/README.zh-TW.md", "README.zh-TW.md", "manual/zh-TW/README.md"),
+            ("es", "https://github.com/firegong/SuperMark/blob/main/README.es.md", "README.es.md", "manual/es/README.md"),
+            ("fr", "https://github.com/firegong/SuperMark/blob/main/README.fr.md", "README.fr.md", "manual/fr/README.md"),
+            ("de", "https://github.com/firegong/SuperMark/blob/main/README.de.md", "README.de.md", "manual/de/README.md"),
+        ];
+
+        for (lang, home_url, home_rel, manual_rel) in expected {
+            assert_eq!(help_url_for_language("help.homepage", lang), Some(home_url));
+            assert!(repo_root.join(home_rel).is_file(), "missing {home_rel}");
+
+            let manual_url = help_url_for_language("help.manual", lang).expect("help.manual url");
+            assert!(
+                manual_url.ends_with(manual_rel),
+                "unexpected manual URL for {lang}: {manual_url}"
+            );
+            assert!(repo_root.join(manual_rel).is_file(), "missing {manual_rel}");
+        }
+
+        // Locale variants resolve cleanly via settings::resolve_ui_language
+        assert_eq!(
+            help_url_for_language("help.manual", "ko-KR"),
+            Some("https://github.com/firegong/SuperMark/blob/main/manual/ko/README.md")
+        );
+        assert_eq!(
+            help_url_for_language("help.homepage", "zh-TW"),
+            Some("https://github.com/firegong/SuperMark/blob/main/README.zh-TW.md")
+        );
+        assert_eq!(
+            help_url_for_language("help.releases", "ko"),
+            Some(crate::updates::RELEASES_PAGE)
+        );
+        assert_eq!(
+            help_url_for_language("help.issue", "en"),
+            Some("https://github.com/firegong/SuperMark/issues")
+        );
+        assert_eq!(help_url_for_language("help.unknown", "en"), None);
     }
 }

@@ -1,4 +1,5 @@
 import { createButton, createElement, setupModalTitleBar } from './utils';
+import { t, tf } from './i18n';
 
 export type ExtensionsManagerTab = 'discover' | 'installed' | 'updates';
 export type ExtensionsManagerMode = 'theme' | 'parser' | 'exporter';
@@ -316,14 +317,14 @@ export function createExtensionsModal(
 
   const header = createElement('div', 'markedit-chrome-extensions-header', dialog);
   const titleRow = createElement('div', 'markedit-chrome-extensions-title-row', header);
-  const titleEl = createElement('div', 'markedit-chrome-extensions-title', titleRow, meta.title);
+  const titleEl = createElement('div', 'markedit-chrome-extensions-title', titleRow, t(meta.title));
   const headerActions = createElement('div', 'markedit-chrome-extensions-header-actions');
 
   const refreshButton = createButton('↻', () => { void refreshState(true); }, 'markedit-chrome-button markedit-chrome-icon-button');
-  refreshButton.title = 'Refresh';
+  refreshButton.title = t('Refresh');
   headerActions.appendChild(refreshButton);
 
-  const installUrlButton = createButton('Install from URL...', () => {
+  const installUrlButton = createButton(t('Install from URL...'), () => {
     showUrlBar = !showUrlBar;
     if (!showUrlBar) {
       urlInputValue = '';
@@ -336,14 +337,15 @@ export function createExtensionsModal(
   headerActions.appendChild(installUrlButton);
 
   if (mode === 'theme') {
-    const sampleThemeButton = createButton('Sample Theme', () => {
+    const sampleThemeButton = createButton(t('Sample Theme'), () => {
       void createSampleTheme();
     }, 'markedit-chrome-button');
-    sampleThemeButton.title = 'Create or restore a Light & Dark sample theme extension';
+    sampleThemeButton.title = t('Create or restore a Light & Dark sample theme extension');
+    sampleThemeButton.dataset.action = 'sample-theme';
     headerActions.appendChild(sampleThemeButton);
   }
 
-  const openFolderButton = createButton('Open Folder', () => {
+  const openFolderButton = createButton(t('Open Folder'), () => {
     void invokeTauri<void>('extensions_open_folder', {});
   }, 'markedit-chrome-button');
   headerActions.appendChild(openFolderButton);
@@ -352,9 +354,9 @@ export function createExtensionsModal(
 
   const tabsRow = createElement('div', 'markedit-chrome-extensions-tabs', header);
   const tabs: Record<ExtensionsManagerTab, { label: string; icon: () => SVGSVGElement; count: () => number }> = {
-    discover: { label: 'Discover', icon: () => createSparklesIcon(), count: () => getFilteredCatalog().length },
-    installed: { label: 'Installed', icon: () => createBoxIcon(), count: () => getInstalledRecords().length },
-    updates: { label: 'Updates', icon: () => createUpdateIcon(), count: () => getFilteredUpdates().length },
+    discover: { label: t('Discover'), icon: () => createSparklesIcon(), count: () => getFilteredCatalog().length },
+    installed: { label: t('Installed'), icon: () => createBoxIcon(), count: () => getInstalledRecords().length },
+    updates: { label: t('Updates'), icon: () => createUpdateIcon(), count: () => getFilteredUpdates().length },
   };
 
   const tabButtons = new Map<ExtensionsManagerTab, HTMLButtonElement>();
@@ -387,7 +389,7 @@ export function createExtensionsModal(
   });
   urlBar.appendChild(urlInput);
 
-  const urlInstallButton = createButton('Install', () => {
+  const urlInstallButton = createButton(t('Install'), () => {
     if (urlInputValue.trim().length > 0) {
       void installFromUrl(urlInputValue);
     }
@@ -397,7 +399,7 @@ export function createExtensionsModal(
   const subToolbar = createElement('div', 'markedit-chrome-extensions-subtoolbar', dialog);
   const searchInput = createElement('input', 'markedit-chrome-input markedit-chrome-extensions-search');
   searchInput.type = 'text';
-  searchInput.placeholder = meta.searchPlaceholder;
+  searchInput.placeholder = t(meta.searchPlaceholder);
   searchInput.addEventListener('input', event => {
     searchQuery = (event.target as HTMLInputElement).value;
     render();
@@ -408,7 +410,7 @@ export function createExtensionsModal(
     'div',
     'markedit-chrome-extensions-notice',
     dialog,
-    meta.notice,
+    t(meta.notice),
   );
 
   const updateAllButton = createButton('', () => { void updateAll(); }, 'markedit-chrome-button markedit-chrome-action-button');
@@ -426,13 +428,21 @@ export function createExtensionsModal(
   const body = createElement('div', 'markedit-chrome-extensions-body', dialog);
 
   const footer = createElement('div', 'markedit-chrome-extensions-footer', dialog);
-  createElement('label', 'markedit-chrome-extensions-behavior-label', footer, 'Auto-update:');
+  const behaviorLabel = createElement('label', 'markedit-chrome-extensions-behavior-label', footer, t('Auto-update:'));
   const behaviorSelect = createElement('select', 'markedit-chrome-input markedit-chrome-extensions-behavior-select');
   behaviorSelect.dataset.action = 'update-behavior';
-  for (const value of Object.keys(behaviorLabels) as ExtensionUpdateBehavior[]) {
-    const option = createElement('option', '', behaviorSelect, behaviorLabels[value]);
-    option.value = value;
-  }
+  const renderBehaviorOptions = () => {
+    const prevValue = behaviorSelect.value;
+    behaviorSelect.innerHTML = '';
+    for (const value of Object.keys(behaviorLabels) as ExtensionUpdateBehavior[]) {
+      const option = createElement('option', '', behaviorSelect, t(behaviorLabels[value]));
+      option.value = value;
+    }
+    if (prevValue.length > 0) {
+      behaviorSelect.value = prevValue;
+    }
+  };
+  renderBehaviorOptions();
   behaviorSelect.addEventListener('change', event => {
     const value = (event.target as HTMLSelectElement).value as ExtensionUpdateBehavior;
     void setUpdateBehavior(value);
@@ -471,7 +481,7 @@ export function createExtensionsModal(
   async function installFromUrl(url: string): Promise<void> {
     const trimmed = url.trim();
     if (trimmed.length === 0) {
-      errorMessage = 'Please enter an https:// extension URL.';
+      errorMessage = t('Please enter an https:// extension URL.');
       render();
       return;
     }
@@ -650,7 +660,7 @@ export function createExtensionsModal(
     if (activeTab === 'updates') {
       const updates = getFilteredUpdates();
       if (updates.length > 0) {
-        updateAllButton.textContent = `Update All (${updates.length})`;
+        updateAllButton.textContent = tf('Update All ({count})', { count: updates.length });
         updateAllButton.classList.remove('markedit-chrome-hidden');
       }
     }
@@ -686,18 +696,18 @@ export function createExtensionsModal(
     if (entry.featured === true) {
       const featuredBadge = createElement('span', 'markedit-chrome-extensions-badge markedit-ext-badge-featured', meta);
       featuredBadge.appendChild(createLaurelIcon());
-      createElement('span', '', featuredBadge, 'Featured');
+      createElement('span', '', featuredBadge, t('Featured'));
       featuredBadge.appendChild(createLaurelIcon());
     }
 
-    createElement('span', 'markedit-chrome-extensions-category', meta, entry.category === 'theme' ? 'Theme' : 'Extension');
+    createElement('span', 'markedit-chrome-extensions-category', meta, t(entry.category === 'theme' ? 'Theme' : 'Extension'));
     createElement('span', 'markedit-chrome-extensions-version', meta, `v${entry.latest.version}`);
     if (entry.author !== undefined && entry.author.length > 0) {
-      createElement('span', 'markedit-chrome-extensions-author', meta, `by ${entry.author}`);
+      createElement('span', 'markedit-chrome-extensions-author', meta, tf('by {author}', { author: entry.author }));
       if (entry.author.toLowerCase() === 'markedit-app') {
         const seal = createVerifiedSeal();
         seal.classList.add('markedit-ext-verified-seal');
-        seal.setAttribute('title', 'Official MarkEdit Extension');
+        seal.setAttribute('title', t('Official MarkEdit Extension'));
         meta.appendChild(seal);
       }
     }
@@ -712,34 +722,34 @@ export function createExtensionsModal(
     const actions = createElement('div', 'markedit-chrome-extensions-card-actions', content);
 
     if (entry.homepage !== undefined && entry.homepage.length > 0) {
-      const homepageButton = createButton('Homepage', () => {
+      const homepageButton = createButton(t('Homepage'), () => {
         void invokeTauri<void>('extensions_open_homepage', { url: entry.homepage as string });
       }, 'markedit-chrome-button');
       actions.appendChild(homepageButton);
     }
 
     if (!isInstalled) {
-      const installButton = createButton('Install', () => { void installExtension(entry.id); }, 'markedit-chrome-button markedit-chrome-action-button');
+      const installButton = createButton(t('Install'), () => { void installExtension(entry.id); }, 'markedit-chrome-button markedit-chrome-action-button');
       installButton.dataset.action = 'install';
       installButton.dataset.extensionId = entry.id;
       installButton.disabled = inFlight;
       actions.appendChild(installButton);
     } else if (needsUpdate) {
-      const updateButton = createButton('Update', () => { void updateExtension(entry.id); }, 'markedit-chrome-button markedit-chrome-action-button');
+      const updateButton = createButton(t('Update'), () => { void updateExtension(entry.id); }, 'markedit-chrome-button markedit-chrome-action-button');
       updateButton.dataset.action = 'update';
       updateButton.dataset.extensionId = entry.id;
       updateButton.disabled = inFlight;
       actions.appendChild(updateButton);
 
-      const uninstallButton = createButton('Uninstall', () => { void uninstallExtension(entry.id); }, 'markedit-chrome-button');
+      const uninstallButton = createButton(t('Uninstall'), () => { void uninstallExtension(entry.id); }, 'markedit-chrome-button');
       uninstallButton.dataset.action = 'uninstall';
       uninstallButton.dataset.extensionId = entry.id;
       uninstallButton.disabled = inFlight;
       actions.appendChild(uninstallButton);
     } else {
-      createElement('span', 'markedit-chrome-extensions-status', actions, 'Installed');
+      createElement('span', 'markedit-chrome-extensions-status', actions, t('Installed'));
 
-      const uninstallButton = createButton('Uninstall', () => { void uninstallExtension(entry.id); }, 'markedit-chrome-button');
+      const uninstallButton = createButton(t('Uninstall'), () => { void uninstallExtension(entry.id); }, 'markedit-chrome-button');
       uninstallButton.dataset.action = 'uninstall';
       uninstallButton.dataset.extensionId = entry.id;
       uninstallButton.disabled = inFlight;
@@ -764,16 +774,16 @@ export function createExtensionsModal(
     if (catalog?.author?.toLowerCase() === 'markedit-app') {
       const seal = createVerifiedSeal();
       seal.classList.add('markedit-ext-verified-seal');
-      seal.setAttribute('title', 'Official MarkEdit Extension');
+      seal.setAttribute('title', t('Official MarkEdit Extension'));
       nameRow.appendChild(seal);
     }
 
     createElement('div', 'markedit-chrome-extensions-row-description', info, catalog?.description ?? record.file);
 
     const meta = createElement('div', 'markedit-chrome-extensions-row-meta', info);
-    createElement('span', 'markedit-chrome-extensions-version', meta, record.version ?? 'Local');
+    createElement('span', 'markedit-chrome-extensions-version', meta, record.version ?? t('Local'));
     if (catalog?.category !== undefined) {
-      createElement('span', 'markedit-chrome-extensions-category', meta, catalog.category === 'theme' ? 'Theme' : 'Extension');
+      createElement('span', 'markedit-chrome-extensions-category', meta, t(catalog.category === 'theme' ? 'Theme' : 'Extension'));
     }
 
     const actions = createElement('div', 'markedit-chrome-extensions-row-actions', row);
@@ -793,7 +803,7 @@ export function createExtensionsModal(
     createElement('span', 'markedit-chrome-extensions-toggle-slider', toggle);
     actions.appendChild(toggle);
 
-    const uninstallButton = createButton('Uninstall', () => { void uninstallExtension(record.id); }, 'markedit-chrome-button');
+    const uninstallButton = createButton(t('Uninstall'), () => { void uninstallExtension(record.id); }, 'markedit-chrome-button');
     uninstallButton.dataset.action = 'uninstall';
     uninstallButton.dataset.extensionId = record.id;
     uninstallButton.disabled = inFlight;
@@ -817,12 +827,12 @@ export function createExtensionsModal(
     if (catalog?.author?.toLowerCase() === 'markedit-app') {
       const seal = createVerifiedSeal();
       seal.classList.add('markedit-ext-verified-seal');
-      seal.setAttribute('title', 'Official MarkEdit Extension');
+      seal.setAttribute('title', t('Official MarkEdit Extension'));
       nameRow.appendChild(seal);
     }
 
     const meta = createElement('div', 'markedit-chrome-extensions-row-meta', info);
-    createElement('span', 'markedit-chrome-extensions-version', meta, `v${update.installedVersion ?? 'unknown'}`);
+    createElement('span', 'markedit-chrome-extensions-version', meta, `v${update.installedVersion ?? t('unknown')}`);
     createElement('span', '', meta, '→');
     createElement('span', 'markedit-chrome-extensions-version markedit-chrome-extensions-version-latest', meta, `v${update.latestVersion}`);
 
@@ -831,7 +841,7 @@ export function createExtensionsModal(
     }
 
     const actions = createElement('div', 'markedit-chrome-extensions-row-actions', row);
-    const updateButton = createButton('Update', () => { void updateExtension(update.id); }, 'markedit-chrome-button markedit-chrome-action-button');
+    const updateButton = createButton(t('Update'), () => { void updateExtension(update.id); }, 'markedit-chrome-button markedit-chrome-action-button');
     updateButton.dataset.action = 'update';
     updateButton.dataset.extensionId = update.id;
     updateButton.disabled = inFlight;
@@ -846,7 +856,7 @@ export function createExtensionsModal(
     if (activeTab === 'discover') {
       const items = getFilteredCatalog();
       if (items.length === 0) {
-        createElement('div', 'markedit-chrome-extensions-empty', body, meta.emptyDiscover);
+        createElement('div', 'markedit-chrome-extensions-empty', body, t(meta.emptyDiscover));
         return;
       }
 
@@ -856,7 +866,7 @@ export function createExtensionsModal(
     } else if (activeTab === 'installed') {
       const installedRecords = getInstalledRecords();
       if (installedRecords.length === 0) {
-        createElement('div', 'markedit-chrome-extensions-empty', body, meta.emptyInstalled);
+        createElement('div', 'markedit-chrome-extensions-empty', body, t(meta.emptyInstalled));
         return;
       }
 
@@ -866,7 +876,7 @@ export function createExtensionsModal(
     } else {
       const updates = getFilteredUpdates();
       if (updates.length === 0) {
-        createElement('div', 'markedit-chrome-extensions-empty', body, meta.emptyUpdates);
+        createElement('div', 'markedit-chrome-extensions-empty', body, t(meta.emptyUpdates));
         return;
       }
 
@@ -893,6 +903,32 @@ export function createExtensionsModal(
       }
     });
   }
+
+  const onLangChange = () => {
+    if (!backdrop.isConnected) {
+      window.removeEventListener('markedit-language-changed', onLangChange);
+      return;
+    }
+    titleEl.textContent = t(meta.title);
+    refreshButton.title = t('Refresh');
+    installUrlButton.textContent = t('Install from URL...');
+    openFolderButton.textContent = t('Open Folder');
+    urlInstallButton.textContent = t('Install');
+    searchInput.placeholder = t(meta.searchPlaceholder);
+    filterNotice.textContent = t(meta.notice);
+    behaviorLabel.textContent = t('Auto-update:');
+    renderBehaviorOptions();
+    tabs.discover.label = t('Discover');
+    tabs.installed.label = t('Installed');
+    tabs.updates.label = t('Updates');
+    const sampleBtn = headerActions.querySelector<HTMLButtonElement>('[data-action="sample-theme"]');
+    if (sampleBtn !== null) {
+      sampleBtn.textContent = t('Sample Theme');
+      sampleBtn.title = t('Create or restore a Light & Dark sample theme extension');
+    }
+    render();
+  };
+  window.addEventListener('markedit-language-changed', onLangChange);
 
   const focus = () => {
     searchInput.focus();

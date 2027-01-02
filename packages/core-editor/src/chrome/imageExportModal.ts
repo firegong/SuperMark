@@ -1,4 +1,5 @@
 import { createButton, createElement, setupModalTitleBar } from './utils';
+import { t, tf } from './i18n';
 
 export type ImageExportFormat = 'png' | 'jpg';
 
@@ -90,11 +91,11 @@ export function createImageExportModal(options: ImageExportModalOptions): ImageE
   const dialog = createElement('div', 'markedit-chrome-panel markedit-pdf-modal markedit-image-modal', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', 'Export as Image');
+  dialog.setAttribute('aria-label', t('Export as Image'));
 
   const header = createElement('div', 'markedit-chrome-versions-header', dialog);
   const titleRow = createElement('div', 'markedit-chrome-versions-title-row', header);
-  const titleEl = createElement('div', 'markedit-chrome-versions-title', titleRow, 'Export as Image');
+  const titleEl = createElement('div', 'markedit-chrome-versions-title', titleRow, t('Export as Image'));
   setupModalTitleBar(titleRow, titleEl, () => {
     if (!busy) {
       close();
@@ -107,7 +108,7 @@ export function createImageExportModal(options: ImageExportModalOptions): ImageE
   const previewPane = createElement('div', 'markedit-pdf-modal-gallery', body);
   const previewToolbar = createElement('div', 'markedit-pdf-gallery-toolbar', previewPane);
   const sizeBadge = createElement('span', 'markedit-pdf-gallery-summary', previewToolbar);
-  const paginatedBtn = createButton('Switch to Paginated Pages...', () => {
+  const paginatedBtn = createButton(t('Switch to Paginated Pages...'), () => {
     const selectedFormat = format;
     close();
     options.onSwitchToPaginated(selectedFormat);
@@ -120,62 +121,62 @@ export function createImageExportModal(options: ImageExportModalOptions): ImageE
   const sidebar = createElement('div', 'markedit-pdf-modal-sidebar', body);
 
   const formatGroup = createElement('div', 'markedit-pdf-option-group', sidebar);
-  createElement('div', 'markedit-pdf-option-title', formatGroup, 'Format');
+  createElement('div', 'markedit-pdf-option-title', formatGroup, t('Format'));
 
   const formatRow = createElement('label', 'markedit-pdf-select-row', formatGroup);
-  createElement('span', '', formatRow, 'Image type');
+  createElement('span', '', formatRow, t('Image type'));
   const formatSelect = createElement('select', 'markedit-pdf-select', formatRow) as HTMLSelectElement;
-  formatSelect.innerHTML = '<option value="png">PNG (.png)</option><option value="jpg">JPG (.jpg)</option>';
+  formatSelect.innerHTML = `<option value="png">${t('PNG (.png)')}</option><option value="jpg">${t('JPG (.jpg)')}</option>`;
   formatSelect.dataset.control = 'image-format';
 
   const qualityRow = createElement('label', 'markedit-pdf-select-row', formatGroup);
-  createElement('span', '', qualityRow, 'JPEG quality');
+  createElement('span', '', qualityRow, t('JPEG quality'));
   const qualitySelect = createElement('select', 'markedit-pdf-select', qualityRow) as HTMLSelectElement;
   qualitySelect.innerHTML = [
-    '<option value="1">100% (Maximum)</option>',
-    '<option value="0.9">90% (High)</option>',
-    '<option value="0.75">75% (Balanced)</option>',
-    '<option value="0.6">60% (Compact)</option>',
+    `<option value="1">${t('100% (Maximum)')}</option>`,
+    `<option value="0.9">${t('90% (High)')}</option>`,
+    `<option value="0.75">${t('75% (Balanced)')}</option>`,
+    `<option value="0.6">${t('60% (Compact)')}</option>`,
   ].join('');
   qualitySelect.value = '0.9';
   qualitySelect.dataset.control = 'image-quality';
 
   const layoutGroup = createElement('div', 'markedit-pdf-option-group', sidebar);
-  createElement('div', 'markedit-pdf-option-title', layoutGroup, 'Dimensions & Scale');
+  createElement('div', 'markedit-pdf-option-title', layoutGroup, t('Dimensions & Scale'));
 
   const widthRow = createElement('label', 'markedit-pdf-select-row', layoutGroup);
-  createElement('span', '', widthRow, 'Page width');
+  createElement('span', '', widthRow, t('Page width'));
   const widthSelect = createElement('select', 'markedit-pdf-select', widthRow) as HTMLSelectElement;
-  widthSelect.innerHTML = '<option value="800">800 px (Compact)</option><option value="900">900 px (Standard)</option><option value="1200">1200 px (Wide)</option>';
+  widthSelect.innerHTML = `<option value="800">${t('800 px (Compact)')}</option><option value="900">${t('900 px (Standard)')}</option><option value="1200">${t('1200 px (Wide)')}</option>`;
   widthSelect.value = String(width);
 
   const scaleRow = createElement('label', 'markedit-pdf-select-row', layoutGroup);
-  createElement('span', '', scaleRow, 'Resolution');
+  createElement('span', '', scaleRow, t('Resolution'));
   const scaleSelect = createElement('select', 'markedit-pdf-select', scaleRow) as HTMLSelectElement;
-  scaleSelect.innerHTML = '<option value="1">1x (Standard)</option><option value="2">2x (Retina)</option><option value="3">3x (Ultra)</option>';
+  scaleSelect.innerHTML = `<option value="1">${t('1x (Standard)')}</option><option value="2">${t('2x (Retina)')}</option><option value="3">${t('3x (Ultra)')}</option>`;
   scaleSelect.value = '2';
 
   const clampNotice = createElement('div', 'markedit-pdf-option-hint', layoutGroup);
 
   const destGroup = createElement('div', 'markedit-pdf-option-group', sidebar);
-  createElement('div', 'markedit-pdf-option-title', destGroup, 'Default Destination');
+  createElement('div', 'markedit-pdf-option-title', destGroup, t('Default Destination'));
   const destFileEl = createElement('div', 'markedit-pdf-dest-file', destGroup);
   createElement(
     'div',
     'markedit-pdf-dest-dir',
     destGroup,
-    options.defaultDirectory ?? 'Choose save location on export',
+    options.defaultDirectory ?? t('Choose save location on export'),
   );
 
   const errorBanner = createElement('div', 'markedit-pdf-modal-error', dialog);
 
   const footer = createElement('div', 'markedit-chrome-versions-footer', dialog);
-  const cancelButton = createButton('Cancel', () => {
+  const cancelButton = createButton(t('Cancel'), () => {
     if (!busy) {
       close();
     }
   }, 'markedit-chrome-button');
-  const exportButton = createButton('Export...', () => {
+  const exportButton = createButton(t('Export...'), () => {
     void handleSave();
   }, 'markedit-chrome-button markedit-chrome-action-button');
   exportButton.dataset.action = 'export-image-save';
@@ -236,7 +237,7 @@ export function createImageExportModal(options: ImageExportModalOptions): ImageE
 
     try {
       const defaultName = replaceExtension(options.baseFileName, format);
-      const filterName = format === 'jpg' ? 'JPEG Image' : 'PNG Image';
+      const filterName = format === 'jpg' ? t('JPEG Image') : t('PNG Image');
       const extensions = format === 'jpg' ? ['jpg', 'jpeg'] : ['png'];
       const target = await invokeTauri<string | null>('choose_export_path', {
         filterName,
@@ -276,7 +277,7 @@ export function createImageExportModal(options: ImageExportModalOptions): ImageE
     if (prepared.previewDataUrl !== null) {
       const img = createElement('img', 'markedit-image-preview-img', previewViewport) as HTMLImageElement;
       img.src = prepared.previewDataUrl;
-      img.alt = 'Document export preview';
+      img.alt = t('Document export preview');
       img.draggable = false;
     } else {
       const dims = computePixelSize(prepared.width, prepared.height, scale);
@@ -284,7 +285,11 @@ export function createImageExportModal(options: ImageExportModalOptions): ImageE
         'div',
         'markedit-image-preview-fallback',
         previewViewport,
-        `Full document ready (${dims.pxW} × ${dims.pxH} px ${format.toUpperCase()})`,
+        tf('Full document ready ({w} × {h} px {format})', {
+          w: dims.pxW,
+          h: dims.pxH,
+          format: format.toUpperCase(),
+        }),
       );
     }
   }
@@ -293,14 +298,20 @@ export function createImageExportModal(options: ImageExportModalOptions): ImageE
     const dims = computePixelSize(prepared.width, prepared.height, scale);
     formatSelect.value = format;
     qualityRow.style.display = format === 'jpg' ? 'flex' : 'none';
-    titleEl.textContent = format === 'jpg' ? 'Export as JPG' : 'Export as PNG';
+    titleEl.textContent = format === 'jpg' ? t('Export as JPG') : t('Export as PNG');
     destFileEl.textContent = replaceExtension(options.baseFileName, format);
-    sizeBadge.textContent = `Output: ${dims.pxW} × ${dims.pxH} px (${format.toUpperCase()})`;
+    sizeBadge.textContent = tf('Output: {w} × {h} px ({format})', {
+      w: dims.pxW,
+      h: dims.pxH,
+      format: format.toUpperCase(),
+    });
 
     if (dims.effective < scale - 0.05) {
-      clampNotice.textContent = `Tall document: scaled automatically to ${dims.effective.toFixed(2)}x to fit image limits. Try Paginated Pages for full 2x clarity.`;
+      clampNotice.textContent = tf('Tall document: scaled automatically to {scale}x to fit image limits. Try Paginated Pages for full 2x clarity.', {
+        scale: dims.effective.toFixed(2),
+      });
     } else {
-      clampNotice.textContent = 'Continuous full-document capture.';
+      clampNotice.textContent = t('Continuous full-document capture.');
     }
 
     formatSelect.disabled = busy;
@@ -310,7 +321,7 @@ export function createImageExportModal(options: ImageExportModalOptions): ImageE
     paginatedBtn.disabled = busy;
     cancelButton.disabled = busy;
     exportButton.disabled = busy;
-    exportButton.textContent = busy ? 'Working...' : `Export ${format.toUpperCase()}...`;
+    exportButton.textContent = busy ? t('Working...') : tf('Export {format}...', { format: format.toUpperCase() });
 
     errorBanner.textContent = errorMessage;
     errorBanner.style.display = errorMessage.length > 0 ? 'block' : 'none';

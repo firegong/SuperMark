@@ -1,4 +1,5 @@
 import { createElement } from './utils';
+import { t, tf } from './i18n';
 
 interface InvokeFn {
   (cmd: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -62,16 +63,16 @@ export function createDiagnosticsModal(onClose: () => void): DiagnosticsModalCon
   const backdrop = createElement('div', 'markedit-chrome-modal-backdrop markedit-diag-backdrop');
   const dialog = createElement('div', 'markedit-chrome-panel markedit-chrome-modal-dialog markedit-diag-dialog', backdrop);
   dialog.setAttribute('role', 'dialog');
-  dialog.setAttribute('aria-label', 'Workspace Link & Asset Check');
+  dialog.setAttribute('aria-label', t('Workspace Link & Asset Check'));
 
   const header = createElement('div', 'markedit-chrome-modal-header', dialog);
-  createElement('h2', 'markedit-chrome-modal-title', header, 'Workspace Link & Asset Check');
+  createElement('h2', 'markedit-chrome-modal-title', header, t('Workspace Link & Asset Check'));
 
   const closeBtn = createElement('button', 'markedit-chrome-close-button', header, '✕') as HTMLButtonElement;
   closeBtn.type = 'button';
-  closeBtn.setAttribute('aria-label', 'Close');
+  closeBtn.setAttribute('aria-label', t('Close'));
 
-  const summary = createElement('div', 'markedit-diag-summary', dialog, 'Scanning workspace…');
+  const summary = createElement('div', 'markedit-diag-summary', dialog, t('Scanning workspace…'));
   const body = createElement('div', 'markedit-diag-body', dialog);
 
   const close = () => {
@@ -90,14 +91,18 @@ export function createDiagnosticsModal(onClose: () => void): DiagnosticsModalCon
     body.innerHTML = '';
     const totalIssues = data.brokenLinks.length + data.missingImages.length + data.orphanAssets.length;
     summary.textContent = totalIssues === 0
-      ? 'No broken links, missing images, or unreferenced assets found.'
-      : `${data.brokenLinks.length} broken links · ${data.missingImages.length} missing images · ${data.orphanAssets.length} orphan assets`;
+      ? t('No broken links, missing images, or unreferenced assets found.')
+      : tf('{broken} broken links · {missing} missing images · {orphans} orphan assets', {
+        broken: data.brokenLinks.length,
+        missing: data.missingImages.length,
+        orphans: data.orphanAssets.length,
+      });
 
     const renderIssueList = (title: string, items: DiagnosticIssue[]) => {
       const section = createElement('div', 'markedit-diag-section', body);
-      createElement('div', 'markedit-diag-section-title', section, `${title} (${items.length})`);
+      createElement('div', 'markedit-diag-section-title', section, tf('{title} ({count})', { title, count: items.length }));
       if (items.length === 0) {
-        createElement('div', 'markedit-diag-empty', section, 'None.');
+        createElement('div', 'markedit-diag-empty', section, t('None.'));
         return;
       }
       const list = createElement('div', 'markedit-diag-list', section);
@@ -113,20 +118,20 @@ export function createDiagnosticsModal(onClose: () => void): DiagnosticsModalCon
       }
     };
 
-    renderIssueList('Broken Links', data.brokenLinks);
-    renderIssueList('Missing Images', data.missingImages);
+    renderIssueList(t('Broken Links'), data.brokenLinks);
+    renderIssueList(t('Missing Images'), data.missingImages);
 
     const orphanSection = createElement('div', 'markedit-diag-section', body);
     const orphanHeader = createElement('div', 'markedit-diag-section-head', orphanSection);
-    createElement('span', 'markedit-diag-section-title', orphanHeader, `Unreferenced Assets (${data.orphanAssets.length})`);
+    createElement('span', 'markedit-diag-section-title', orphanHeader, tf('Unreferenced Assets ({count})', { count: data.orphanAssets.length }));
 
     if (data.orphanAssets.length === 0) {
-      createElement('div', 'markedit-diag-empty', orphanSection, 'None.');
+      createElement('div', 'markedit-diag-empty', orphanSection, t('None.'));
       return;
     }
 
     const selected = new Set<string>(data.orphanAssets.map(a => a.path));
-    const deleteBtn = createElement('button', 'markedit-chrome-button', orphanHeader, `Delete Selected (${selected.size})`) as HTMLButtonElement;
+    const deleteBtn = createElement('button', 'markedit-chrome-button', orphanHeader, tf('Delete Selected ({count})', { count: selected.size })) as HTMLButtonElement;
     deleteBtn.type = 'button';
 
     const list = createElement('div', 'markedit-diag-list', orphanSection);
@@ -138,7 +143,7 @@ export function createDiagnosticsModal(onClose: () => void): DiagnosticsModalCon
       cb.addEventListener('change', () => {
         if (cb.checked) selected.add(asset.path);
         else selected.delete(asset.path);
-        deleteBtn.textContent = `Delete Selected (${selected.size})`;
+        deleteBtn.textContent = tf('Delete Selected ({count})', { count: selected.size });
         deleteBtn.disabled = selected.size === 0;
       });
       label.appendChild(cb);
@@ -161,7 +166,7 @@ export function createDiagnosticsModal(onClose: () => void): DiagnosticsModalCon
     const inv = invoke();
     const folder = currentFolderPath();
     if (inv === undefined || folder === null) {
-      summary.textContent = 'Open a workspace folder to inspect links and assets.';
+      summary.textContent = t('Open a workspace folder to inspect links and assets.');
       body.innerHTML = '';
       return;
     }
@@ -169,7 +174,7 @@ export function createDiagnosticsModal(onClose: () => void): DiagnosticsModalCon
       const result = await inv('workspace_diagnostics', { folder }) as WorkspaceDiagnostics;
       renderDiagnostics(result);
     } catch (error) {
-      summary.textContent = `Diagnostics failed: ${String(error)}`;
+      summary.textContent = tf('Diagnostics failed: {error}', { error: String(error) });
     }
   };
 

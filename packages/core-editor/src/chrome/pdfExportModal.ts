@@ -1,4 +1,5 @@
 import { createButton, createElement, setupModalTitleBar } from './utils';
+import { t, tf } from './i18n';
 
 export type PdfPaperSize = 'a4' | 'letter';
 export type PdfOrientation = 'portrait' | 'landscape';
@@ -167,7 +168,7 @@ function readBrowserImageAsDataUrl(file: File): Promise<string> {
     const mimeOk = file.type === 'image/png' || file.type === 'image/jpeg'
       || ext.endsWith('.png') || ext.endsWith('.jpg') || ext.endsWith('.jpeg');
     if (!mimeOk) {
-      reject(new Error('Only PNG and JPG images are supported.'));
+      reject(new Error(t('Only PNG and JPG images are supported.')));
       return;
     }
     const reader = new FileReader();
@@ -175,7 +176,7 @@ function readBrowserImageAsDataUrl(file: File): Promise<string> {
       if (typeof reader.result === 'string' && isSupportedPngOrJpgDataUrl(reader.result)) {
         resolve(reader.result);
       } else {
-        reject(new Error('Only PNG and JPG images are supported.'));
+        reject(new Error(t('Only PNG and JPG images are supported.')));
       }
     });
     reader.addEventListener('error', () => {
@@ -242,11 +243,11 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   const dialog = createElement('div', 'markedit-chrome-panel markedit-pdf-modal', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', 'Export as PDF');
+  dialog.setAttribute('aria-label', t('Export as PDF'));
 
   const header = createElement('div', 'markedit-chrome-versions-header', dialog);
   const titleRow = createElement('div', 'markedit-chrome-versions-title-row', header);
-  const titleEl = createElement('div', 'markedit-chrome-versions-title', titleRow, 'Export as PDF');
+  const titleEl = createElement('div', 'markedit-chrome-versions-title', titleRow, t('Export as PDF'));
   setupModalTitleBar(titleRow, titleEl, () => {
     if (!busy) {
       close();
@@ -260,18 +261,18 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   const galleryToolbar = createElement('div', 'markedit-pdf-gallery-toolbar', galleryPane);
   const summaryLabel = createElement('span', 'markedit-pdf-gallery-summary', galleryToolbar);
   const galleryActions = createElement('div', 'markedit-pdf-gallery-actions', galleryToolbar);
-  const selectAllBtn = createButton('Select All', () => {
+  const selectAllBtn = createButton(t('Select All'), () => {
     rangeMode = 'all';
     selectedPages = new Set(Array.from({ length: pageCount }, (_, i) => i + 1));
     rangeText = formatPageSelection(Array.from(selectedPages));
     rangeError = '';
     render();
   }, 'markedit-chrome-button');
-  const deselectAllBtn = createButton('Deselect All', () => {
+  const deselectAllBtn = createButton(t('Deselect All'), () => {
     rangeMode = 'custom';
     selectedPages.clear();
     rangeText = '';
-    rangeError = 'Select at least one page.';
+    rangeError = t('Select at least one page.');
     render();
   }, 'markedit-chrome-button');
   galleryActions.appendChild(selectAllBtn);
@@ -284,7 +285,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
 
   // Pages section
   const pagesSection = createElement('div', 'markedit-pdf-option-group', sidebar);
-  createElement('div', 'markedit-pdf-option-title', pagesSection, 'Pages');
+  createElement('div', 'markedit-pdf-option-title', pagesSection, t('Pages'));
 
   const allRadioRow = createElement('label', 'markedit-pdf-radio-row', pagesSection);
   const allRadio = createElement('input', '', allRadioRow) as HTMLInputElement;
@@ -299,63 +300,63 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   customRadio.type = 'radio';
   customRadio.name = 'markedit-pdf-page-mode';
   customRadio.value = 'custom';
-  createElement('span', '', customRadioRow, 'Selected pages');
+  createElement('span', '', customRadioRow, t('Selected pages'));
 
   const rangeInput = createElement('input', 'markedit-pdf-range-input', pagesSection) as HTMLInputElement;
   rangeInput.type = 'text';
-  rangeInput.placeholder = 'e.g. 1-3, 5';
-  rangeInput.setAttribute('aria-label', 'Page range');
+  rangeInput.placeholder = t('e.g. 1-3, 5');
+  rangeInput.setAttribute('aria-label', t('Page range'));
 
   const rangeHint = createElement('div', 'markedit-pdf-option-hint', pagesSection);
 
   // Format section (PDF vs per-page PNG / JPG)
   const formatSection = createElement('div', 'markedit-pdf-option-group', sidebar);
-  createElement('div', 'markedit-pdf-option-title', formatSection, 'Format');
+  createElement('div', 'markedit-pdf-option-title', formatSection, t('Format'));
 
   const formatRow = createElement('label', 'markedit-pdf-select-row', formatSection);
-  createElement('span', '', formatRow, 'Export as');
+  createElement('span', '', formatRow, t('Export as'));
   const formatSelect = createElement('select', 'markedit-pdf-select', formatRow) as HTMLSelectElement;
   formatSelect.innerHTML = [
-    '<option value="pdf">PDF Document (.pdf)</option>',
-    '<option value="png">PNG Pages (.png)</option>',
-    '<option value="jpg">JPG Pages (.jpg)</option>',
+    `<option value="pdf">${t('PDF Document (.pdf)')}</option>`,
+    `<option value="png">${t('PNG Pages (.png)')}</option>`,
+    `<option value="jpg">${t('JPG Pages (.jpg)')}</option>`,
   ].join('');
   formatSelect.dataset.control = 'pdf-output-format';
 
   const scaleRow = createElement('label', 'markedit-pdf-select-row', formatSection);
-  createElement('span', '', scaleRow, 'Resolution');
+  createElement('span', '', scaleRow, t('Resolution'));
   const scaleSelect = createElement('select', 'markedit-pdf-select', scaleRow) as HTMLSelectElement;
-  scaleSelect.innerHTML = '<option value="1">1x (72 DPI)</option><option value="2">2x (144 DPI)</option><option value="3">3x (216 DPI)</option>';
+  scaleSelect.innerHTML = `<option value="1">${t('1x (72 DPI)')}</option><option value="2">${t('2x (144 DPI)')}</option><option value="3">${t('3x (216 DPI)')}</option>`;
   scaleSelect.value = '2';
 
   const qualityRow = createElement('label', 'markedit-pdf-select-row', formatSection);
-  createElement('span', '', qualityRow, 'JPEG quality');
+  createElement('span', '', qualityRow, t('JPEG quality'));
   const qualitySelect = createElement('select', 'markedit-pdf-select', qualityRow) as HTMLSelectElement;
   qualitySelect.innerHTML = [
-    '<option value="1">100% (Maximum)</option>',
-    '<option value="0.9">90% (High)</option>',
-    '<option value="0.75">75% (Balanced)</option>',
-    '<option value="0.6">60% (Compact)</option>',
+    `<option value="1">${t('100% (Maximum)')}</option>`,
+    `<option value="0.9">${t('90% (High)')}</option>`,
+    `<option value="0.75">${t('75% (Balanced)')}</option>`,
+    `<option value="0.6">${t('60% (Compact)')}</option>`,
   ].join('');
   qualitySelect.value = '0.9';
 
   // Layout section (Paper Size & Orientation)
   const layoutSection = createElement('div', 'markedit-pdf-option-group', sidebar);
-  createElement('div', 'markedit-pdf-option-title', layoutSection, 'Layout');
+  createElement('div', 'markedit-pdf-option-title', layoutSection, t('Layout'));
 
   const paperRow = createElement('label', 'markedit-pdf-select-row', layoutSection);
-  createElement('span', '', paperRow, 'Paper size');
+  createElement('span', '', paperRow, t('Paper size'));
   const paperSelect = createElement('select', 'markedit-pdf-select', paperRow) as HTMLSelectElement;
-  paperSelect.innerHTML = '<option value="a4">A4</option><option value="letter">Letter</option>';
+  paperSelect.innerHTML = `<option value="a4">${t('A4')}</option><option value="letter">${t('Letter')}</option>`;
 
   const orientRow = createElement('label', 'markedit-pdf-select-row', layoutSection);
-  createElement('span', '', orientRow, 'Orientation');
+  createElement('span', '', orientRow, t('Orientation'));
   const orientSelect = createElement('select', 'markedit-pdf-select', orientRow) as HTMLSelectElement;
-  orientSelect.innerHTML = '<option value="portrait">Portrait</option><option value="landscape">Landscape</option>';
+  orientSelect.innerHTML = `<option value="portrait">${t('Portrait')}</option><option value="landscape">${t('Landscape')}</option>`;
 
   // Header / Footer / Watermark section (PDF only)
   const decoSection = createElement('div', 'markedit-pdf-option-group', sidebar);
-  createElement('div', 'markedit-pdf-option-title', decoSection, 'Header / Footer / Watermark');
+  createElement('div', 'markedit-pdf-option-title', decoSection, t('Header / Footer / Watermark'));
 
   const slotChipUpdaters: (() => void)[] = [];
 
@@ -371,7 +372,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
         );
         if (picked !== undefined && picked !== null) {
           if (!isSupportedPngOrJpgDataUrl(picked.dataUrl)) {
-            errorMessage = 'Only PNG and JPG images are supported.';
+            errorMessage = t('Only PNG and JPG images are supported.');
             render();
             return;
           }
@@ -433,11 +434,11 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
       const slot = slots[item.pos];
       const slotKey = `${band}-${item.pos}`;
       const row = createElement('div', 'markedit-pdf-slot-row', group);
-      createElement('span', 'markedit-pdf-slot-pos', row, item.label);
+      createElement('span', 'markedit-pdf-slot-pos', row, t(item.label));
 
       const input = createElement('input', 'markedit-pdf-range-input markedit-pdf-slot-input', row) as HTMLInputElement;
       input.type = 'text';
-      input.placeholder = item.placeholder;
+      input.placeholder = t(item.placeholder);
       input.value = slot.text;
       input.dataset.pdfSlot = slotKey;
       input.addEventListener('input', () => {
@@ -460,16 +461,16 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
             updateChip();
             updateThumbnailOverlays();
           }, 'markedit-pdf-slot-chip-clear') as HTMLButtonElement;
-          clearBtn.title = 'Remove image';
+          clearBtn.title = t('Remove image');
           clearBtn.dataset.pdfImageClear = slotKey;
           chip.appendChild(clearBtn);
         }
       };
 
-      const imgBtn = createButton('PNG/JPG', () => {
+      const imgBtn = createButton(t('PNG/JPG'), () => {
         void selectSlotImage(slot, updateChip);
       }, 'markedit-chrome-button markedit-pdf-slot-img-btn') as HTMLButtonElement;
-      imgBtn.title = 'Insert PNG or JPG image';
+      imgBtn.title = t('Insert PNG or JPG image');
       imgBtn.dataset.pdfImagePick = slotKey;
       row.appendChild(imgBtn);
 
@@ -478,8 +479,8 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     }
   }
 
-  renderBandControls('header', 'Header', headerSlots);
-  renderBandControls('footer', 'Footer', footerSlots);
+  renderBandControls('header', t('Header'), headerSlots);
+  renderBandControls('footer', t('Footer'), footerSlots);
 
   const skipFirstRow = createElement('label', 'markedit-pdf-radio-row', decoSection);
   const skipFirstCb = createElement('input', '', skipFirstRow) as HTMLInputElement;
@@ -489,11 +490,11 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     skipFirstPage = skipFirstCb.checked;
     updateThumbnailOverlays();
   });
-  createElement('span', '', skipFirstRow, 'Skip header/footer on page 1');
+  createElement('span', '', skipFirstRow, t('Skip header/footer on page 1'));
 
   const watermarkInput = createElement('input', 'markedit-pdf-range-input', decoSection) as HTMLInputElement;
   watermarkInput.type = 'text';
-  watermarkInput.placeholder = 'Watermark (e.g. DRAFT, 대외비)';
+  watermarkInput.placeholder = t('Watermark (e.g. DRAFT)');
   watermarkInput.value = watermarkText;
   watermarkInput.addEventListener('input', () => {
     watermarkText = watermarkInput.value;
@@ -501,7 +502,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   });
 
   const opacityRow = createElement('label', 'markedit-pdf-select-row', decoSection);
-  createElement('span', '', opacityRow, 'Opacity');
+  createElement('span', '', opacityRow, t('Opacity'));
   const opacitySelect = createElement('select', 'markedit-pdf-select', opacityRow) as HTMLSelectElement;
   opacitySelect.innerHTML = '<option value="0.08">8%</option><option value="0.14" selected>14%</option><option value="0.22">22%</option><option value="0.32">32%</option>';
   opacitySelect.addEventListener('change', () => {
@@ -509,29 +510,29 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     updateThumbnailOverlays();
   });
 
-  createElement('div', 'markedit-pdf-option-hint', decoSection, 'Tokens: {title}, {page}, {pages}, {date} · Images: PNG/JPG');
+  createElement('div', 'markedit-pdf-option-hint', decoSection, t('Tokens: {title}, {page}, {pages}, {date} · Images: PNG/JPG'));
 
   // Destination info section
   const destSection = createElement('div', 'markedit-pdf-option-group', sidebar);
-  createElement('div', 'markedit-pdf-option-title', destSection, 'Default Destination');
+  createElement('div', 'markedit-pdf-option-title', destSection, t('Default Destination'));
   const destFileEl = createElement('div', 'markedit-pdf-dest-file', destSection);
   createElement(
     'div',
     'markedit-pdf-dest-dir',
     destSection,
-    options.defaultDirectory ?? 'Choose save location on export',
+    options.defaultDirectory ?? t('Choose save location on export'),
   );
   const destNoteEl = createElement('div', 'markedit-pdf-option-hint', destSection);
 
   const errorBanner = createElement('div', 'markedit-pdf-modal-error', dialog);
 
   const footer = createElement('div', 'markedit-chrome-versions-footer', dialog);
-  const cancelButton = createButton('Cancel', () => {
+  const cancelButton = createButton(t('Cancel'), () => {
     if (!busy) {
       close();
     }
   }, 'markedit-chrome-button');
-  const exportButton = createButton('Export PDF...', () => {
+  const exportButton = createButton(t('Export PDF...'), () => {
     void handleSavePdf();
   }, 'markedit-chrome-button markedit-chrome-action-button');
   exportButton.dataset.action = 'export-pdf-save';
@@ -569,7 +570,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     rangeText = rangeInput.value;
     const parsed = parsePageSelection(rangeText, pageCount);
     if (parsed === null) {
-      rangeError = `Enter pages between 1 and ${pageCount} (e.g. 1-3, 5).`;
+      rangeError = tf('Enter pages between 1 and {count} (e.g. 1-3, 5).', { count: pageCount });
     } else {
       rangeError = '';
       selectedPages = new Set(parsed);
@@ -773,7 +774,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     }
     rangeMode = selectedPages.size === pageCount ? 'all' : 'custom';
     rangeText = formatPageSelection(Array.from(selectedPages));
-    rangeError = selectedPages.size === 0 ? 'Select at least one page.' : '';
+    rangeError = selectedPages.size === 0 ? t('Select at least one page.') : '';
     render();
   }
 
@@ -789,13 +790,14 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
 
       const preview = createElement('div', 'markedit-pdf-page-thumb', card);
       const thumb = thumbnails[page - 1] ?? null;
+      const pageLabel = tf('Page {page}', { page });
       if (thumb !== null) {
         const img = createElement('img', 'markedit-pdf-thumb-base', preview) as HTMLImageElement;
         img.src = thumb;
-        img.alt = `Page ${page}`;
+        img.alt = pageLabel;
         img.draggable = false;
       } else {
-        createElement('span', 'markedit-pdf-page-placeholder', preview, `Page ${page}`);
+        createElement('span', 'markedit-pdf-page-placeholder', preview, pageLabel);
       }
       const overlay = createElement('div', 'markedit-pdf-thumb-overlay', preview);
       overlay.dataset.overlayPage = String(page);
@@ -803,7 +805,7 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
       const meta = createElement('div', 'markedit-pdf-page-meta', card);
       const badge = createElement('span', 'markedit-pdf-page-check', meta, selectedPages.has(page) ? '✓' : '');
       badge.setAttribute('aria-hidden', 'true');
-      createElement('span', 'markedit-pdf-page-label', meta, `Page ${page}`);
+      createElement('span', 'markedit-pdf-page-label', meta, pageLabel);
     }
     updateThumbnailOverlays();
   }
@@ -870,14 +872,16 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   }
 
   function updateSelectionVisuals(): void {
-    summaryLabel.textContent = `${selectedPages.size} of ${pageCount} ${pageCount === 1 ? 'page' : 'pages'} selected`;
+    summaryLabel.textContent = pageCount === 1
+      ? tf('{selected} of {total} page selected', { selected: selectedPages.size, total: pageCount })
+      : tf('{selected} of {total} pages selected', { selected: selectedPages.size, total: pageCount });
     allRadio.checked = rangeMode === 'all';
     customRadio.checked = rangeMode === 'custom';
-    rangeHint.textContent = rangeError.length > 0 ? rangeError : 'Click pages or enter ranges like 1-3, 5.';
+    rangeHint.textContent = rangeError.length > 0 ? rangeError : t('Click pages or enter ranges like 1-3, 5.');
     rangeHint.classList.toggle('is-error', rangeError.length > 0);
     exportButton.disabled = busy || rangeError.length > 0 || selectedPages.size === 0;
     destNoteEl.textContent = outputFormat !== 'pdf' && selectedPages.size > 1
-      ? `Multiple pages save as <name>-page-N.${outputFormat}.`
+      ? tf('Multiple pages save as <name>-page-N.{ext}.', { ext: outputFormat })
       : '';
 
     pageGrid.querySelectorAll<HTMLButtonElement>('.markedit-pdf-page-card').forEach(card => {
@@ -893,7 +897,9 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
   }
 
   function render(): void {
-    allRadioText.textContent = pageCount === 1 ? 'All pages (1)' : `All pages (1–${pageCount})`;
+    allRadioText.textContent = pageCount === 1
+      ? t('All pages (1)')
+      : tf('All pages (1–{count})', { count: pageCount });
     formatSelect.value = outputFormat;
     scaleRow.style.display = outputFormat === 'pdf' ? 'none' : 'flex';
     qualityRow.style.display = outputFormat === 'jpg' ? 'flex' : 'none';
@@ -919,11 +925,11 @@ export function createPdfExportModal(options: PdfExportModalOptions): PdfExportM
     errorBanner.textContent = errorMessage;
     errorBanner.style.display = errorMessage.length > 0 ? 'block' : 'none';
     const labelMap: Record<PaginatedExportFormat, string> = {
-      pdf: 'Export PDF...',
-      png: 'Export PNG...',
-      jpg: 'Export JPG...',
+      pdf: t('Export PDF...'),
+      png: t('Export PNG...'),
+      jpg: t('Export JPG...'),
     };
-    exportButton.textContent = busy ? 'Working...' : labelMap[outputFormat];
+    exportButton.textContent = busy ? t('Working...') : labelMap[outputFormat];
 
     renderGrid();
     updateSelectionVisuals();

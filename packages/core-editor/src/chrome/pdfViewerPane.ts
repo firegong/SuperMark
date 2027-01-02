@@ -1,4 +1,5 @@
 import { createButton, createElement } from './utils';
+import { t } from './i18n';
 
 interface PdfPageSize {
   width: number;
@@ -232,23 +233,59 @@ function ensurePaneMounted(): HTMLElement {
   zoomLabelEl = createElement('span', 'markedit-pdf-viewer-zoom-label', undefined, '100%');
   const zoomInBtn = createButton('+', () => setZoom(activeZoom + 0.25), 'markedit-pdf-viewer-btn');
   zoomInBtn.title = 'Zoom In';
-  const fitBtn = createButton('Fit', () => setZoom(1.0), 'markedit-pdf-viewer-btn');
-  fitBtn.title = 'Fit Width';
+  const fitBtn = createButton(t('Fit'), () => setZoom(1.0), 'markedit-pdf-viewer-btn');
+  fitBtn.title = t('Fit Width');
 
   controlsEl.append(prevBtn, input, pageTotalEl, nextBtn, sep, zoomOutBtn, zoomLabelEl, zoomInBtn, fitBtn);
 
   const right = createElement('div', 'markedit-pdf-viewer-toolbar-right', toolbar);
-  const reloadBtn = createButton('Reload', () => {
+  let citeBtn: HTMLButtonElement | null = null;
+  if (__ENABLE_MANUSCRIPT_COMPILE__) {
+    const createdCiteBtn = createButton(t('Cite Selection'), () => {
+      const selected = window.getSelection()?.toString().trim() ?? '';
+      if (selected.length === 0) {
+        return;
+      }
+      const fileName = (activePath ?? 'document.pdf').split(/[\\/]/).pop() ?? 'document.pdf';
+      const citation = `> "${selected}"\n> — *${fileName}*, p.${activeCurrentPage}`;
+      void (async () => {
+        try {
+          await navigator.clipboard.writeText(citation);
+        } catch {
+          // ignore clipboard failures in headless environments
+        }
+      })();
+      window.dispatchEvent(new CustomEvent('markedit-pdf-citation', { detail: { citation, fileName, page: activeCurrentPage } }));
+      createdCiteBtn.textContent = t('Copied!');
+      setTimeout(() => {
+        createdCiteBtn.textContent = t('Cite Selection');
+      }, 1200);
+    }, 'markedit-pdf-viewer-btn');
+    createdCiteBtn.title = t('Copy selected PDF text as Markdown citation and add to Project Notes');
+    citeBtn = createdCiteBtn;
+    right.appendChild(createdCiteBtn);
+  }
+  const reloadBtn = createButton(t('Reload'), () => {
     if (activePath !== null) {
       releasePdfViewerPath(activePath);
       void showPdfViewerForPath(activePath);
     }
   }, 'markedit-pdf-viewer-btn');
-  const openBtn = createButton('Open Externally', () => {
+  const openBtn = createButton(t('Open Externally'), () => {
     if (activePath !== null) {
       openExternally(activePath);
     }
   }, 'markedit-pdf-viewer-btn');
+  window.addEventListener('markedit-language-changed', () => {
+    fitBtn.textContent = t('Fit');
+    fitBtn.title = t('Fit Width');
+    if (citeBtn !== null) {
+      citeBtn.textContent = t('Cite Selection');
+      citeBtn.title = t('Copy selected PDF text as Markdown citation and add to Project Notes');
+    }
+    reloadBtn.textContent = t('Reload');
+    openBtn.textContent = t('Open Externally');
+  });
   right.append(reloadBtn, openBtn);
 
   bodyEl = createElement('div', 'markedit-pdf-viewer-body', pane);

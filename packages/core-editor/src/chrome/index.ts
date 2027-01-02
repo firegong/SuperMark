@@ -1,4 +1,5 @@
 import { detectWindowControlsPlatform } from './utils';
+import { setUiLanguage as applyUiLanguageSetting } from './i18n';
 import type { WebModuleCore } from '../bridge/web/core';
 import type { WebModuleSelection } from '../bridge/web/selection';
 import type { WebModuleSearch } from '../bridge/web/search';
@@ -373,7 +374,7 @@ export function initChromeUI(): void {
       root.appendChild(activePanel);
       modal.focus();
     },
-    openSettings(initialTab = 'editor') {
+    openSettings(initialTab = 'general') {
       closeActive();
 
       const modal = createSettingsModal(initialTab as SettingsTab, () => {
@@ -511,6 +512,138 @@ export function initChromeUI(): void {
         void (async () => {
           const { quickCompileActiveProfile } = await import('./compileModal');
           await quickCompileActiveProfile();
+        })();
+      },
+      openCorkboardModal() {
+        closeActive();
+        void (async () => {
+          const { createCorkboardModal } = await import('./authoring/corkboardModal');
+          const modal = createCorkboardModal({
+            onClose: () => {
+              activePanel = null;
+              activeCloseHandler = null;
+            },
+          });
+          activePanel = modal.element;
+          activeCloseHandler = modal.close;
+          root.appendChild(activePanel);
+          modal.focus();
+        })();
+      },
+      openScriveningsModal() {
+        closeActive();
+        void (async () => {
+          const { createScriveningsModal } = await import('./authoring/scriveningsModal');
+          const modal = createScriveningsModal({
+            onClose: () => {
+              activePanel = null;
+              activeCloseHandler = null;
+            },
+          });
+          activePanel = modal.element;
+          activeCloseHandler = modal.close;
+          root.appendChild(activePanel);
+          modal.focus();
+        })();
+      },
+      openDualEditorPane(filePath?: string) {
+        void (async () => {
+          const { openDualEditorPane } = await import('./referencePane');
+          await openDualEditorPane(filePath);
+        })();
+      },
+      openSnapshotsModal() {
+        closeActive();
+        void (async () => {
+          const { createSnapshotsModal } = await import('./authoring/snapshotsModal');
+          const modal = createSnapshotsModal({
+            onClose: () => {
+              activePanel = null;
+              activeCloseHandler = null;
+            },
+          });
+          activePanel = modal.element;
+          activeCloseHandler = modal.close;
+          root.appendChild(activePanel);
+          modal.focus();
+        })();
+      },
+      toggleWritingInspector() {
+        void (async () => {
+          const { toggleWritingInspector } = await import('./authoring/inspectorPanel');
+          toggleWritingInspector();
+        })();
+      },
+      openTargetsModal() {
+        closeActive();
+        void (async () => {
+          const { createTargetsSprintModal } = await import('./authoring/targetsAndSprint');
+          const modal = createTargetsSprintModal({
+            onClose: () => {
+              activePanel = null;
+              activeCloseHandler = null;
+            },
+          });
+          activePanel = modal.element;
+          activeCloseHandler = modal.close;
+          root.appendChild(activePanel);
+          modal.focus();
+        })();
+      },
+      toggleStyleCheck() {
+        void (async () => {
+          const { toggleStyleCheck } = await import('./authoring/styleCheckExtension');
+          toggleStyleCheck();
+        })();
+      },
+      togglePosHighlight() {
+        void (async () => {
+          const { togglePosHighlight } = await import('./authoring/posHighlightExtension');
+          togglePosHighlight();
+        })();
+      },
+      openManuscriptReportModal() {
+        closeActive();
+        void (async () => {
+          const { createManuscriptReportModal } = await import('./authoring/manuscriptReportModal');
+          const modal = createManuscriptReportModal({
+            onClose: () => {
+              activePanel = null;
+              activeCloseHandler = null;
+            },
+          });
+          activePanel = modal.element;
+          activeCloseHandler = modal.close;
+          root.appendChild(activePanel);
+          modal.focus();
+        })();
+      },
+      toggleReadAloudBar() {
+        void (async () => {
+          const { toggleReadAloudBar } = await import('./authoring/readAloudBar');
+          toggleReadAloudBar();
+        })();
+      },
+      captureAlternateTake() {
+        void (async () => {
+          const { captureSelectionAsAlternateTake } = await import('./authoring/inspectorPanel');
+          await captureSelectionAsAlternateTake();
+        })();
+      },
+      openRevisionModal() {
+        closeActive();
+        void (async () => {
+          const { createRevisionModal } = await import('./authoring/revisionModal');
+          const modal = createRevisionModal({
+            onClose: () => {
+              activePanel = null;
+              activeCloseHandler = null;
+            },
+          });
+          activePanel = modal.element;
+          activeCloseHandler = modal.close;
+          root.appendChild(activePanel);
+          modal.focus();
         })();
       },
     } : {}),
@@ -770,6 +903,9 @@ export function initChromeUI(): void {
     setSidebarFontFamily(family) {
       applySidebarFontFamily(family);
     },
+    setUiLanguage(language) {
+      applyUiLanguageSetting(language);
+    },
   };
 
   window.chromeUI = chromeUI;
@@ -777,6 +913,8 @@ export function initChromeUI(): void {
 
   // Restore the saved parser choice (`preview.markdownRenderer`) injected with the user settings.
   const savedSettings = (MarkEdit as unknown as { userSettings?: Record<string, unknown> } | undefined)?.userSettings;
+  const savedLanguage = savedSettings?.language ?? savedSettings?.['general.language'];
+  applyUiLanguageSetting(savedLanguage);
   const savedRenderer = savedSettings?.markdownRenderer ?? savedSettings?.['preview.markdownRenderer'];
   const savedDiagramServer = savedSettings?.diagramServer ?? savedSettings?.['preview.diagramServer'];
   if (typeof savedDiagramServer === 'string') {

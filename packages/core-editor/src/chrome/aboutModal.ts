@@ -1,4 +1,5 @@
 import { createButton, createElement, setupModalTitleBar } from './utils';
+import { t, tf } from './i18n';
 
 export interface AboutModalOptions {
   version?: string;
@@ -70,10 +71,10 @@ export function createAboutModal(
   const dialog = createElement('div', 'markedit-chrome-panel markedit-chrome-modal-dialog markedit-about-dialog', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', 'About SuperMark');
+  dialog.setAttribute('aria-label', t('About SuperMark'));
 
   const header = createElement('div', 'markedit-chrome-modal-header', dialog);
-  const aboutTitleEl = createElement('h2', 'markedit-chrome-modal-title', header, 'About SuperMark');
+  const aboutTitleEl = createElement('h2', 'markedit-chrome-modal-title', header, t('About SuperMark'));
 
   const body = createElement('div', 'markedit-about-body', dialog);
 
@@ -85,25 +86,25 @@ export function createAboutModal(
     appMeta,
     options.version !== undefined && options.version.trim().length > 0 ? `v${options.version.trim()}` : 'v1.0.0',
   );
-  createElement(
+  const descEl = createElement(
     'p',
     'markedit-about-desc',
     body,
-    'Fast, lightweight Markdown editor powered by Tauri v2 (Rust) and CodeMirror 6 CoreEditor.',
+    t('Fast, lightweight Markdown editor powered by Tauri v2 (Rust) and CodeMirror 6 CoreEditor.'),
   );
 
   const figure = createElement('figure', 'markedit-about-figure', body);
   const imgWrap = createElement('div', 'markedit-about-art-frame', figure);
   const img = createElement('img', 'markedit-about-art', imgWrap) as HTMLImageElement;
   img.src = 'assets/about-author.jpg';
-  img.alt = `${options.author ?? 'firegong'} illustration`;
+  img.alt = tf('{author} illustration', { author: options.author ?? 'firegong' });
   img.decoding = 'async';
   img.addEventListener('error', () => {
     imgWrap.hidden = true;
   });
 
   const authorCaption = createElement('figcaption', 'markedit-about-author', figure);
-  createElement('span', 'markedit-about-author-label', authorCaption, 'Created by');
+  const createdByEl = createElement('span', 'markedit-about-author-label', authorCaption, t('Created by'));
   const authorName = createElement(
     'span',
     'markedit-about-author-name',
@@ -112,16 +113,28 @@ export function createAboutModal(
   );
 
   const footer = createElement('div', 'markedit-about-footer', dialog);
-  const licensesBtn = createButton('Licenses...', () => {
+  const licensesBtn = createButton(t('Licenses...'), () => {
     close();
     window.chromeUI?.openLicenses({
       version: versionBadge.textContent.replace(/^v/, ''),
     });
   }, 'markedit-chrome-button');
-  const okBtn = createButton('OK', () => close(), 'markedit-chrome-button is-primary');
+  const okBtn = createButton(t('OK'), () => close(), 'markedit-chrome-button is-primary');
   footer.append(licensesBtn, okBtn);
 
+  const onLangChange = () => {
+    dialog.setAttribute('aria-label', t('About SuperMark'));
+    aboutTitleEl.textContent = t('About SuperMark');
+    descEl.textContent = t('Fast, lightweight Markdown editor powered by Tauri v2 (Rust) and CodeMirror 6 CoreEditor.');
+    img.alt = tf('{author} illustration', { author: authorName.textContent.trim() || 'firegong' });
+    createdByEl.textContent = t('Created by');
+    licensesBtn.textContent = t('Licenses...');
+    okBtn.textContent = t('OK');
+  };
+  window.addEventListener('markedit-language-changed', onLangChange);
+
   const close = () => {
+    window.removeEventListener('markedit-language-changed', onLangChange);
     backdrop.remove();
     onClose();
   };
@@ -166,16 +179,23 @@ export function createLicensesModal(
   const dialog = createElement('div', 'markedit-chrome-panel markedit-chrome-modal-dialog markedit-licenses-dialog', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', 'Open Source Licenses');
+  dialog.setAttribute('aria-label', t('Open Source Licenses'));
+
+  let activeVersion = options.version !== undefined && options.version.trim().length > 0
+    ? options.version.trim()
+    : '';
+  const formatLicensesTitle = () => (
+    activeVersion.length > 0
+      ? tf('Open Source Licenses — SuperMark v{version}', { version: activeVersion })
+      : t('Open Source Licenses')
+  );
 
   const header = createElement('div', 'markedit-chrome-modal-header', dialog);
   const titleEl = createElement(
     'h2',
     'markedit-chrome-modal-title',
     header,
-    options.version !== undefined && options.version.trim().length > 0
-      ? `Open Source Licenses — SuperMark v${options.version.trim()}`
-      : 'Open Source Licenses',
+    formatLicensesTitle(),
   );
 
   const content = createElement('div', 'markedit-licenses-body', dialog);
@@ -189,10 +209,18 @@ export function createLicensesModal(
   );
 
   const footer = createElement('div', 'markedit-about-footer', dialog);
-  const okBtn = createButton('Close', () => close(), 'markedit-chrome-button is-primary');
+  const okBtn = createButton(t('Close'), () => close(), 'markedit-chrome-button is-primary');
   footer.appendChild(okBtn);
 
+  const onLangChange = () => {
+    dialog.setAttribute('aria-label', t('Open Source Licenses'));
+    titleEl.textContent = formatLicensesTitle();
+    okBtn.textContent = t('Close');
+  };
+  window.addEventListener('markedit-language-changed', onLangChange);
+
   const close = () => {
+    window.removeEventListener('markedit-language-changed', onLangChange);
     backdrop.remove();
     onClose();
   };
@@ -211,7 +239,8 @@ export function createLicensesModal(
         return;
       }
       if (typeof info.version === 'string' && info.version.trim().length > 0) {
-        titleEl.textContent = `Open Source Licenses — SuperMark v${info.version.trim()}`;
+        activeVersion = info.version.trim();
+        titleEl.textContent = formatLicensesTitle();
       }
       if (typeof info.licensesText === 'string' && info.licensesText.trim().length > 0) {
         pre.textContent = info.licensesText;

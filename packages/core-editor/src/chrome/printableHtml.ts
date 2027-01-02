@@ -1,5 +1,5 @@
 import { getDocumentPath } from '../common/documentPath';
-import { superMarkdownEngine } from '../modules/markdown-renderer';
+import { getActiveMarkdownRenderer } from '../modules/markdown-renderer';
 import type { MarkdownRendererEngine } from '../modules/markdown-renderer';
 
 function getEditorText(): string {
@@ -50,7 +50,7 @@ export async function buildActiveDocumentPrintHtml(
     ? stemName(docPath)
     : 'Untitled';
   const body = stripFrontmatter(getEditorText());
-  const engine: MarkdownRendererEngine = superMarkdownEngine;
+  const engine: MarkdownRendererEngine = getActiveMarkdownRenderer();
   const renderedHtml = engine.renderAsync !== undefined
     ? await engine.renderAsync(body)
     : engine.render(body);

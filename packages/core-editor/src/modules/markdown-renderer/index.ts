@@ -1,5 +1,5 @@
 import { builtInFormats, builtInParsers, defaultParser, defaultPreviewFor, superMarkdownEngine } from './formats';
-import type { MarkdownFormat, MarkdownRendererEngine, MarkdownRenderOptions, MarkdownSyntaxStandard, MarkdownBlockPlugin, MarkdownInlinePlugin, PreviewHost, PreviewRenderer } from './types';
+import type { MarkdownFormat, MarkdownRendererEngine, MarkdownRenderOptions, MarkdownSyntaxStandard, PreviewHost, PreviewRenderer } from './types';
 
 // Formats live in formats/, one folder each (parser + preview); this module keeps the list and
 // the active one.
@@ -19,10 +19,6 @@ export function setMarkdownRendererAvailable(id: string, available: boolean): bo
 
   unavailableEngines.add(id);
   return activeEngine.id === id;
-}
-
-export function isMarkdownRendererAvailable(id: string): boolean {
-  return engines.has(id) && !unavailableEngines.has(id);
 }
 
 /**
@@ -96,23 +92,6 @@ export function getMarkdownSyntaxStandard(): MarkdownSyntaxStandard {
   return activeEngine.standard;
 }
 
-export function registerMarkdownPlugin(plugin: MarkdownBlockPlugin | MarkdownInlinePlugin): void {
-  if ('tryRender' in plugin && typeof plugin.tryRender === 'function') {
-    if (plugin.tryRender.length === 2) {
-      const blockPlugin = plugin as MarkdownBlockPlugin;
-      if ('registerBlockPlugin' in activeEngine && typeof activeEngine.registerBlockPlugin === 'function') {
-        activeEngine.registerBlockPlugin(blockPlugin);
-      }
-      return;
-    }
-  }
-
-  const inlinePlugin = plugin as MarkdownInlinePlugin;
-  if ('registerInlinePlugin' in activeEngine && typeof activeEngine.registerInlinePlugin === 'function') {
-    activeEngine.registerInlinePlugin(inlinePlugin);
-  }
-}
-
 export function renderMarkdown(markdown: string, options?: MarkdownRenderOptions): string {
   return activeEngine.render(markdown, options);
 }
@@ -124,10 +103,6 @@ export async function renderMarkdownAsync(markdown: string, options?: MarkdownRe
     return engine.render(markdown, options);
   }
   return engine.renderAsync(markdown);
-}
-
-export function renderMarkdownInline(markdown: string, options?: MarkdownRenderOptions): string {
-  return activeEngine.renderInline?.(markdown, options) ?? activeEngine.render(markdown, options);
 }
 
 export function renderMath(latex: string, displayMode: boolean): string {

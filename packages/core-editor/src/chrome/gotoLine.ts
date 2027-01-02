@@ -1,4 +1,5 @@
 import { createElement } from './utils';
+import { t } from './i18n';
 
 interface SelectionModule {
   gotoLine: (args: { lineNumber: CodeGen_Int }) => void;
@@ -12,7 +13,7 @@ export function createGotoLinePrompt(onClose: () => void): HTMLElement {
   input.type = 'number';
   input.min = '1';
   input.max = String(window.editor.state.doc.lines);
-  input.placeholder = 'Go to line';
+  input.placeholder = t('Go to line');
   root.appendChild(input);
 
   input.addEventListener('keydown', event => {

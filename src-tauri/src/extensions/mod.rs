@@ -195,24 +195,47 @@ impl ExtensionManager {
         Ok(())
     }
 
-    /// Rewrites older `MarkEdit-app/extensions` registry URLs in `extensions.json` to
-    /// `DEFAULT_REGISTRY_URL` (`firegong/SuperMark-extensions`) and clears any cached MarkEdit index.
+    /// Rewrites older `MarkEdit-app/extensions` or split `SuperMark-export-extensions` registry
+    /// URLs in `extensions.json` to `DEFAULT_REGISTRY_URL` (`firegong/SuperMark-extensions`)
+    /// and clears any stale cached indices.
     pub fn migrate_legacy_registry_if_needed(&self) {
         let cfg = self.config();
         let current = cfg.read();
-        let is_legacy = current
+        let legacy_main = current
             .registry_url
             .as_deref()
-            .is_some_and(config::is_legacy_markedit_registry_url);
-        if !is_legacy {
+            .is_some_and(config::is_legacy_consolidated_registry_url);
+        let legacy_export = current
+            .export_registry_url
+            .as_deref()
+            .is_some_and(config::is_legacy_consolidated_registry_url);
+        if !legacy_main && !legacy_export {
             return;
         }
         let _ = cfg.update(|c| {
-            c.registry_url = Some(config::DEFAULT_REGISTRY_URL.to_string());
+            if c.registry_url
+                .as_deref()
+                .is_some_and(config::is_legacy_consolidated_registry_url)
+            {
+                c.registry_url = Some(config::DEFAULT_REGISTRY_URL.to_string());
+            }
+            if c.export_registry_url
+                .as_deref()
+                .is_some_and(config::is_legacy_consolidated_registry_url)
+            {
+                c.export_registry_url = None;
+            }
         });
-        let cache_dir = self.registry_cache_dir();
-        let _ = fs::remove_file(cache_dir.join("index.json"));
-        let _ = fs::remove_file(cache_dir.join("metadata.json"));
+        if legacy_main {
+            let cache_dir = self.registry_cache_dir();
+            let _ = fs::remove_file(cache_dir.join("index.json"));
+            let _ = fs::remove_file(cache_dir.join("metadata.json"));
+        }
+        if legacy_export {
+            let export_cache_dir = self.export_registry_cache_dir();
+            let _ = fs::remove_file(export_cache_dir.join("index.json"));
+            let _ = fs::remove_file(export_cache_dir.join("metadata.json"));
+        }
     }
 
     pub fn list_sorted_files(dir: &Path, extension: &str) -> Vec<PathBuf> {
@@ -402,16 +425,18 @@ impl ExtensionManager {
     pub fn registry_for_mode(&self, mode: Option<&str>, app_version: &str) -> ExtensionRegistry {
         self.migrate_legacy_registry_if_needed();
         let cfg = self.config().read();
-        if mode == Some("exporter") {
+        let default_url = cfg.registry_url();
+        let export_url = cfg.export_registry_url();
+        if mode == Some("exporter") && export_url != default_url {
             return ExtensionRegistry::new(
                 self.export_registry_cache_dir(),
-                cfg.export_registry_url().to_string(),
+                export_url.to_string(),
                 app_version.to_string(),
             );
         }
         ExtensionRegistry::new(
             self.registry_cache_dir(),
-            cfg.registry_url().to_string(),
+            default_url.to_string(),
             app_version.to_string(),
         )
     }
@@ -642,8 +667,8 @@ impl ExtensionManager {
         updates
     }
 
-    /// Refreshes all configured registries (`SuperMark-extensions` and
-    /// `SuperMark-export-extensions`) and collects deduplicated pending updates.
+    /// Refreshes all configured registries (`SuperMark-extensions`, plus any custom
+    /// `export.registry.url` override if different) and collects deduplicated pending updates.
     pub fn refresh_and_collect_all_updates(
         &self,
         force: bool,
@@ -1034,14 +1059,16 @@ mod tests {
     }
 
     #[test]
-    fn migrates_legacy_markedit_registry_url_and_clears_stale_cache() {
+    fn migrates_legacy_markedit_and_split_export_registry_urls_and_clears_stale_cache() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let mgr = ExtensionManager::new(tmp.path());
         fs::create_dir_all(mgr.registry_cache_dir()).expect("cache dir");
+        fs::create_dir_all(mgr.export_registry_cache_dir()).expect("export cache dir");
         fs::write(
             mgr.config().path(),
             r#"{
               "registry.url": "https://raw.githubusercontent.com/MarkEdit-app/extensions/main/index.json",
+              "export.registry.url": "https://raw.githubusercontent.com/firegong/SuperMark-export-extensions/main/index.json",
               "installed": []
             }"#,
         )
@@ -1050,22 +1077,26 @@ mod tests {
             .expect("write stale index");
         fs::write(mgr.registry_cache_dir().join("metadata.json"), r#"{"etag":"old"}"#)
             .expect("write stale metadata");
+        fs::write(mgr.export_registry_cache_dir().join("index.json"), r#"{"schemaVersion":1,"extensions":[]}"#)
+            .expect("write stale export index");
 
         mgr.ensure_directories().expect("ensure dirs and migrate");
 
         assert_eq!(mgr.config().read().registry_url(), config::DEFAULT_REGISTRY_URL);
         assert_eq!(mgr.config().read().export_registry_url(), config::DEFAULT_EXPORT_REGISTRY_URL);
+        assert_eq!(config::DEFAULT_EXPORT_REGISTRY_URL, config::DEFAULT_REGISTRY_URL);
         assert!(!mgr.registry_cache_dir().join("index.json").exists());
         assert!(!mgr.registry_cache_dir().join("metadata.json").exists());
+        assert!(!mgr.export_registry_cache_dir().join("index.json").exists());
     }
 
     #[test]
-    fn exporter_mode_uses_dedicated_export_registry_cache_and_url() {
+    fn exporter_mode_shares_unified_registry_cache_by_default_and_isolates_custom_override() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let mgr = ExtensionManager::new(tmp.path());
-        fs::create_dir_all(mgr.export_registry_cache_dir()).expect("export cache dir");
+        fs::create_dir_all(mgr.registry_cache_dir()).expect("cache dir");
         fs::write(
-            mgr.export_registry_cache_dir().join("index.json"),
+            mgr.registry_cache_dir().join("index.json"),
             r#"{
               "schemaVersion": 1,
               "extensions": [
@@ -1076,21 +1107,51 @@ mod tests {
                   "category": "extension",
                   "latest": {
                     "version": "1.0.0",
-                    "url": "https://raw.githubusercontent.com/firegong/SuperMark-export-extensions/main/exporters/supermark-export-hwpx.js",
+                    "url": "https://raw.githubusercontent.com/firegong/SuperMark-extensions/main/exporters/supermark-export-hwpx.js",
                     "sha256": "7db9f36d980f042bc29a84c872d5c981878234bca3c10ce2e6adb2acd6d37515"
                   }
                 }
               ]
             }"#,
         )
-        .expect("write export cache index");
+        .expect("write unified cache index");
 
-        let default_state = mgr.get_manager_state_for_mode(false, None, "1.0.0");
-        assert!(default_state.catalog.is_empty(), "default theme/parser registry has separate cache");
-
+        // By default, theme/parser/exporter modes share the consolidated SuperMark-extensions cache
         let exporter_state = mgr.get_manager_state_for_mode(false, Some("exporter"), "1.0.0");
         assert_eq!(exporter_state.catalog.len(), 1);
         assert_eq!(exporter_state.catalog[0].id, "supermark-export-hwpx");
+
+        // When a custom export.registry.url override is set, exporter mode uses dedicated cache
+        mgr.config()
+            .update(|cfg| {
+                cfg.export_registry_url = Some("https://custom.example.test/exporters.json".to_string());
+            })
+            .expect("override export url");
+        fs::create_dir_all(mgr.export_registry_cache_dir()).expect("export cache dir");
+        fs::write(
+            mgr.export_registry_cache_dir().join("index.json"),
+            r#"{
+              "schemaVersion": 1,
+              "extensions": [
+                {
+                  "id": "supermark-export-custom",
+                  "name": "Custom",
+                  "description": "Custom exporter",
+                  "category": "extension",
+                  "latest": {
+                    "version": "1.0.0",
+                    "url": "https://custom.example.test/supermark-export-custom.js",
+                    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                  }
+                }
+              ]
+            }"#,
+        )
+        .expect("write custom export cache index");
+
+        let custom_state = mgr.get_manager_state_for_mode(false, Some("exporter"), "1.0.0");
+        assert_eq!(custom_state.catalog.len(), 1);
+        assert_eq!(custom_state.catalog[0].id, "supermark-export-custom");
     }
 
     #[test]

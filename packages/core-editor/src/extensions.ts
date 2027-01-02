@@ -36,6 +36,11 @@ import { getDocumentPath, onDocumentPathChange } from './common/documentPath';
 import { editingState } from './common/store';
 import { playSystemBeep } from './common/utils';
 import { livePreviewExtension, reconfigureLivePreviewForDocument } from './chrome/liveEditorPreview';
+import { glossaryCompletion } from './chrome/authoring/glossaryCompletion';
+import { readAloudHighlightExtension } from './chrome/authoring/readAloudBar';
+import { revisionModeExtension } from './chrome/authoring/revisionModeExtension';
+import { styleCheckExtension } from './chrome/authoring/styleCheckExtension';
+import { posHighlightExtension } from './chrome/authoring/posHighlightExtension';
 
 import { isActive as isWritingToolsActive } from './modules/writingTools';
 import { localizePhrases } from './modules/localization';
@@ -45,6 +50,7 @@ import { smartQuotesHandler } from './modules/smartQuotes';
 import { autoArrowsHandler } from './modules/autoArrows';
 import { pasteImageHandler } from './modules/input/pasteImage';
 import { pasteTableHandler } from './modules/input/pasteTable';
+import { smartPasteHandler } from './modules/input/smartPaste';
 import { customizedCommandsKeymap, emojiDeletionKeymap } from './modules/commands';
 import { tableKeymap } from './modules/commands/tableCommands';
 import { autocompleteExtensions, standardLinkCompletion, referenceLinkCompletion, wordCompletion } from './modules/completion';
@@ -119,6 +125,7 @@ export function extensions(options: { lineBreak?: string }) {
     lineEndings.of(options.lineBreak !== undefined ? EditorState.lineSeparator.of(options.lineBreak) : []),
     gutters.of(window.config.showLineNumbers ? gutterExtensions : []),
     gitDiffGutterExtension(),
+    ...(__ENABLE_MANUSCRIPT_COMPILE__ ? [revisionModeExtension(), readAloudHighlightExtension(), styleCheckExtension(), posHighlightExtension()] : []),
     lineWrapping.of(window.config.lineWrapping ? EditorView.lineWrapping : []),
     indentBehaviorExtension(),
 
@@ -169,6 +176,7 @@ export function extensions(options: { lineBreak?: string }) {
     // Enable autocomplete from language data
     autocompleteExtensions,
     EditorState.languageData.of(() => [wordCompletion]),
+    ...(__ENABLE_MANUSCRIPT_COMPILE__ ? [EditorState.languageData.of(() => [glossaryCompletion])] : []),
 
     // Styling
     classHighlighters,
@@ -186,6 +194,7 @@ export function extensions(options: { lineBreak?: string }) {
     observeChanges(),
     pasteTableHandler,
     pasteImageHandler,
+    smartPasteHandler,
     smartQuotesHandler,
     autoArrowsHandler,
 

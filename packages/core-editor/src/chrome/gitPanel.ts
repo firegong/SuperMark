@@ -6,6 +6,7 @@ import { isContentDirty, markContentClean } from '../modules/history';
 import { setStatusBarGitBranch } from './statusBar';
 import { openGitSettingsModal, type GitSettingsSection } from './gitSettingsModal';
 import { notifyGitStateChanged } from './gitDiffGutter';
+import { t, tf } from './i18n';
 import {
   applyConflictResolutions,
   parseConflictBlocks,
@@ -107,25 +108,25 @@ export function simplifyGitStatus(
   mode: 'staged' | 'changes' | 'merge',
 ): SimplifiedGitStatus {
   if (mode === 'merge' || change.conflicted === true) {
-    return { symbol: '!', cssClass: 'C', label: 'Merge Conflict' };
+    return { symbol: '!', cssClass: 'C', label: t('Merge Conflict') };
   }
   if (mode === 'changes' && change.untracked) {
-    return { symbol: 'A', cssClass: 'A', label: 'New (Untracked)' };
+    return { symbol: 'A', cssClass: 'A', label: t('New (Untracked)') };
   }
   const raw = (mode === 'staged' ? change.index_status : change.worktree_status).toUpperCase();
   if (raw === 'A' || raw === '?' || raw === 'U') {
-    return { symbol: 'A', cssClass: 'A', label: raw === 'A' ? 'Added' : 'New (Untracked)' };
+    return { symbol: 'A', cssClass: 'A', label: raw === 'A' ? t('Added') : t('New (Untracked)') };
   }
   if (raw === 'D') {
-    return { symbol: 'D', cssClass: 'D', label: 'Deleted' };
+    return { symbol: 'D', cssClass: 'D', label: t('Deleted') };
   }
   if (raw === 'R') {
-    return { symbol: 'M', cssClass: 'M', label: 'Renamed' };
+    return { symbol: 'M', cssClass: 'M', label: t('Renamed') };
   }
   if (raw === 'C') {
-    return { symbol: 'A', cssClass: 'A', label: 'Copied' };
+    return { symbol: 'A', cssClass: 'A', label: t('Copied') };
   }
-  return { symbol: 'M', cssClass: 'M', label: 'Modified' };
+  return { symbol: 'M', cssClass: 'M', label: t('Modified') };
 }
 
 let activeRowMenuCleanup: (() => void) | null = null;
@@ -266,11 +267,15 @@ function updateStatusBarFromGit(st: GitStatus | null, folderOverride?: string | 
   const changeCount = st.changes.length;
   const unpushedCount = st.unpushed_changes?.length ?? 0;
   const summarySuffix = unpushedCount > 0 && changeCount === 0
-    ? `${unpushedCount} unpushed file(s)`
-    : `${changeCount} change(s)`;
+    ? tf('{count} unpushed file(s)', { count: unpushedCount })
+    : tf('{count} change(s)', { count: changeCount });
   setStatusBarGitBranch(
     branchText,
-    `Git Branch: ${st.branch}${upstreamInfo} — ${summarySuffix}. Click to open Source Control.`,
+    tf('Git Branch: {branch}{upstream} — {summary}. Click to open Source Control.', {
+      branch: st.branch,
+      upstream: upstreamInfo,
+      summary: summarySuffix,
+    }),
   );
   publishGitStatusUpdated(folder, st);
 }
@@ -286,7 +291,7 @@ async function confirmDialog(title: string, message: string, okLabel: string): P
     const idx = await ui.showAlert({
       title,
       message,
-      buttons: [okLabel, 'Cancel'],
+      buttons: [okLabel, t('Cancel')],
     });
     return idx === 0;
   }
@@ -320,7 +325,7 @@ function renderDiffLines(container: HTMLElement, diffText: string): void {
   container.innerHTML = '';
   const trimmed = diffText.trimEnd();
   if (trimmed.length === 0) {
-    createElement('div', 'markedit-git-diff-empty', container, '(No differences to display)');
+    createElement('div', 'markedit-git-diff-empty', container, t('(No differences to display)'));
     return;
   }
   const lines = trimmed.split(/\r?\n/);
@@ -394,8 +399,8 @@ function openDiffModal(options: DiffModalOptions): void {
     'markedit-git-diff-badge',
     titleWrap,
     options.commitHash !== undefined
-      ? 'Commit'
-      : (currentStaged ? 'Staged' : 'Working Tree'),
+      ? t('Commit')
+      : (currentStaged ? t('Staged') : t('Working Tree')),
   );
 
   const controls = createElement('div', 'markedit-git-diff-controls', header);
@@ -406,7 +411,7 @@ function openDiffModal(options: DiffModalOptions): void {
     const inv = invoke();
     if (inv === undefined || options.path === undefined) return;
     currentStaged = stagedFlag;
-    modeBadge.textContent = currentStaged ? 'Staged' : 'Working Tree';
+    modeBadge.textContent = currentStaged ? t('Staged') : t('Working Tree');
     try {
       const nextDiff = (await inv('git_diff', {
         folder: options.folder,
@@ -415,7 +420,7 @@ function openDiffModal(options: DiffModalOptions): void {
       })) as string;
       renderDiffLines(body, nextDiff);
     } catch (err) {
-      renderDiffLines(body, `Failed to load diff: ${String(err)}`);
+      renderDiffLines(body, tf('Failed to load diff: {error}', { error: String(err) }));
     }
   };
 
@@ -425,12 +430,12 @@ function openDiffModal(options: DiffModalOptions): void {
       'button',
       'markedit-chrome-button',
       controls,
-      currentStaged ? 'View Working' : 'View Staged',
+      currentStaged ? t('View Working') : t('View Staged'),
     ) as HTMLButtonElement;
     toggleBtn.type = 'button';
     toggleBtn.addEventListener('click', () => {
       const nextStaged = !currentStaged;
-      toggleBtn.textContent = nextStaged ? 'View Working' : 'View Staged';
+      toggleBtn.textContent = nextStaged ? t('View Working') : t('View Staged');
       void loadFileDiff(nextStaged);
     });
 
@@ -438,7 +443,7 @@ function openDiffModal(options: DiffModalOptions): void {
       'button',
       'markedit-chrome-button',
       controls,
-      currentStaged ? 'Unstage' : 'Stage',
+      currentStaged ? t('Unstage') : t('Stage'),
     ) as HTMLButtonElement;
     stageToggleBtn.type = 'button';
     stageToggleBtn.addEventListener('click', () => {
@@ -448,8 +453,8 @@ function openDiffModal(options: DiffModalOptions): void {
         const cmd = currentStaged ? 'git_unstage' : 'git_stage';
         await inv(cmd, { folder: options.folder, paths: [filePath] });
         currentStaged = !currentStaged;
-        stageToggleBtn.textContent = currentStaged ? 'Unstage' : 'Stage';
-        toggleBtn.textContent = currentStaged ? 'View Working' : 'View Staged';
+        stageToggleBtn.textContent = currentStaged ? t('Unstage') : t('Stage');
+        toggleBtn.textContent = currentStaged ? t('View Working') : t('View Staged');
         await loadFileDiff(currentStaged);
         if (options.onRefresh !== undefined) {
           await options.onRefresh();
@@ -459,7 +464,7 @@ function openDiffModal(options: DiffModalOptions): void {
 
     const fullPath = joinRepoPath(options.folder, filePath);
     if (isSupportedDocumentPath(fullPath)) {
-      const openBtn = createElement('button', 'markedit-chrome-button', controls, 'Open File') as HTMLButtonElement;
+      const openBtn = createElement('button', 'markedit-chrome-button', controls, t('Open File')) as HTMLButtonElement;
       openBtn.type = 'button';
       openBtn.addEventListener('click', () => {
         void (async () => {
@@ -472,7 +477,7 @@ function openDiffModal(options: DiffModalOptions): void {
     }
   }
 
-  const closeBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', controls, 'Close') as HTMLButtonElement;
+  const closeBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', controls, t('Close')) as HTMLButtonElement;
   closeBtn.type = 'button';
   closeBtn.addEventListener('click', close);
 
@@ -499,7 +504,7 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
   const dialog = createElement('div', 'markedit-chrome-panel markedit-git-conflict-modal', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', `Resolve Merge Conflicts: ${options.path}`);
+  dialog.setAttribute('aria-label', tf('Resolve Merge Conflicts: {path}', { path: options.path }));
 
   const close = () => {
     document.removeEventListener('keydown', onKeyDown, true);
@@ -522,12 +527,12 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
 
   const header = createElement('div', 'markedit-git-diff-header', dialog);
   const titleWrap = createElement('div', 'markedit-git-diff-titlewrap', header);
-  createElement('span', 'markedit-git-diff-title', titleWrap, `Resolve Conflicts: ${options.path}`);
+  createElement('span', 'markedit-git-diff-title', titleWrap, tf('Resolve Conflicts: {path}', { path: options.path }));
   const summaryBadge = createElement(
     'span',
     'markedit-git-diff-badge',
     titleWrap,
-    blocks.length > 0 ? `0 / ${blocks.length} resolved` : 'No markers',
+    blocks.length > 0 ? tf('{resolved} / {total} resolved', { resolved: 0, total: blocks.length }) : t('No markers'),
   );
 
   const controls = createElement('div', 'markedit-git-diff-controls', header);
@@ -561,17 +566,17 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
     'button',
     'markedit-chrome-button markedit-chrome-action-button',
     controls,
-    'Save & Stage',
+    t('Save & Stage'),
   ) as HTMLButtonElement;
   saveAndStageBtn.type = 'button';
 
   const updateSummary = () => {
     if (blocks.length === 0) {
-      summaryBadge.textContent = 'No conflict markers';
+      summaryBadge.textContent = t('No conflict markers');
       saveAndStageBtn.hidden = true;
       return;
     }
-    summaryBadge.textContent = `${choices.size} / ${blocks.length} resolved`;
+    summaryBadge.textContent = tf('{resolved} / {total} resolved', { resolved: choices.size, total: blocks.length });
     saveAndStageBtn.disabled = choices.size < blocks.length;
   };
 
@@ -590,19 +595,19 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
   };
 
   if (blocks.length > 0) {
-    const allCurrentBtn = createElement('button', 'markedit-chrome-button', controls, 'All Current') as HTMLButtonElement;
+    const allCurrentBtn = createElement('button', 'markedit-chrome-button', controls, t('All Current')) as HTMLButtonElement;
     allCurrentBtn.type = 'button';
     allCurrentBtn.addEventListener('click', () => {
       for (const b of blocks) selectChoice(b.index, 'ours');
     });
 
-    const allIncomingBtn = createElement('button', 'markedit-chrome-button', controls, 'All Incoming') as HTMLButtonElement;
+    const allIncomingBtn = createElement('button', 'markedit-chrome-button', controls, t('All Incoming')) as HTMLButtonElement;
     allIncomingBtn.type = 'button';
     allIncomingBtn.addEventListener('click', () => {
       for (const b of blocks) selectChoice(b.index, 'theirs');
     });
 
-    const allBothBtn = createElement('button', 'markedit-chrome-button', controls, 'All Both') as HTMLButtonElement;
+    const allBothBtn = createElement('button', 'markedit-chrome-button', controls, t('All Both')) as HTMLButtonElement;
     allBothBtn.type = 'button';
     allBothBtn.addEventListener('click', () => {
       for (const b of blocks) selectChoice(b.index, 'both');
@@ -615,15 +620,19 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
         'span',
         'markedit-git-conflict-card-title',
         cardHead,
-        `Conflict #${block.index + 1} (lines ${block.startLine + 1}–${block.endLine + 1})`,
+        tf('Conflict #{num} (lines {start}–{end})', {
+          num: block.index + 1,
+          start: block.startLine + 1,
+          end: block.endLine + 1,
+        }),
       );
 
       const cardBtns = createElement('div', 'markedit-git-conflict-card-btns', cardHead);
       const btnMap = new Map<ConflictResolutionChoice, HTMLButtonElement>();
       const defs: Array<{ key: ConflictResolutionChoice; label: string }> = [
-        { key: 'ours', label: 'Accept Current' },
-        { key: 'theirs', label: 'Accept Incoming' },
-        { key: 'both', label: 'Accept Both' },
+        { key: 'ours', label: t('Accept Current') },
+        { key: 'theirs', label: t('Accept Incoming') },
+        { key: 'both', label: t('Accept Both') },
       ];
       for (const def of defs) {
         const btn = createElement('button', 'markedit-git-action markedit-git-conflict-choice', cardBtns, def.label) as HTMLButtonElement;
@@ -637,12 +646,12 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
       const sides = createElement('div', 'markedit-git-conflict-sides', card);
 
       const oursPane = createElement('div', 'markedit-git-conflict-side is-ours', sides);
-      createElement('div', 'markedit-git-conflict-side-label', oursPane, `Current (${block.oursLabel})`);
-      createElement('pre', 'markedit-git-conflict-code', oursPane, block.ours.length > 0 ? block.ours : '(empty)');
+      createElement('div', 'markedit-git-conflict-side-label', oursPane, tf('Current ({label})', { label: block.oursLabel }));
+      createElement('pre', 'markedit-git-conflict-code', oursPane, block.ours.length > 0 ? block.ours : t('(empty)'));
 
       const theirsPane = createElement('div', 'markedit-git-conflict-side is-theirs', sides);
-      createElement('div', 'markedit-git-conflict-side-label', theirsPane, `Incoming (${block.theirsLabel})`);
-      createElement('pre', 'markedit-git-conflict-code', theirsPane, block.theirs.length > 0 ? block.theirs : '(empty)');
+      createElement('div', 'markedit-git-conflict-side-label', theirsPane, tf('Incoming ({label})', { label: block.theirsLabel }));
+      createElement('pre', 'markedit-git-conflict-code', theirsPane, block.theirs.length > 0 ? block.theirs : t('(empty)'));
     }
 
     saveAndStageBtn.addEventListener('click', () => {
@@ -650,7 +659,7 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
         const inv = invoke();
         if (inv === undefined) return;
         if (choices.size < blocks.length) {
-          errorBanner.textContent = 'Select a resolution for every conflict block first.';
+          errorBanner.textContent = t('Select a resolution for every conflict block first.');
           errorBanner.hidden = false;
           return;
         }
@@ -679,15 +688,15 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
       'div',
       'markedit-git-clone-subtitle',
       fallbackBox,
-      'No inline conflict markers were found (for example, a binary or delete/modify conflict). Choose which version to keep:',
+      t('No inline conflict markers were found (for example, a binary or delete/modify conflict). Choose which version to keep:'),
     );
     const fallbackActions = createElement('div', 'markedit-git-settings-row-actions', fallbackBox);
-    const keepOursBtn = createElement('button', 'markedit-chrome-button', fallbackActions, 'Keep Current (Ours)') as HTMLButtonElement;
+    const keepOursBtn = createElement('button', 'markedit-chrome-button', fallbackActions, t('Keep Current (Ours)')) as HTMLButtonElement;
     keepOursBtn.type = 'button';
     keepOursBtn.addEventListener('click', () => {
       void applyStrategyDirectly('ours');
     });
-    const keepTheirsBtn = createElement('button', 'markedit-chrome-button', fallbackActions, 'Take Incoming (Theirs)') as HTMLButtonElement;
+    const keepTheirsBtn = createElement('button', 'markedit-chrome-button', fallbackActions, t('Take Incoming (Theirs)')) as HTMLButtonElement;
     keepTheirsBtn.type = 'button';
     keepTheirsBtn.addEventListener('click', () => {
       void applyStrategyDirectly('theirs');
@@ -696,7 +705,7 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
 
   const fullPath = joinRepoPath(options.folder, options.path);
   if (isSupportedDocumentPath(fullPath)) {
-    const openBtn = createElement('button', 'markedit-chrome-button', controls, 'Open in Editor') as HTMLButtonElement;
+    const openBtn = createElement('button', 'markedit-chrome-button', controls, t('Open in Editor')) as HTMLButtonElement;
     openBtn.type = 'button';
     openBtn.addEventListener('click', () => {
       void (async () => {
@@ -708,7 +717,7 @@ function openConflictResolverModal(options: ConflictModalOptions): void {
     });
   }
 
-  const closeBtn = createElement('button', 'markedit-chrome-button', controls, 'Close') as HTMLButtonElement;
+  const closeBtn = createElement('button', 'markedit-chrome-button', controls, t('Close')) as HTMLButtonElement;
   closeBtn.type = 'button';
   closeBtn.addEventListener('click', close);
 
@@ -731,7 +740,7 @@ async function openBranchManagerModal(
       branches = raw.filter((item): item is string => typeof item === 'string');
     }
   } catch (err) {
-    await notifyInfo('Branches Error', String(err));
+    await notifyInfo(t('Branches Error'), String(err));
     return;
   }
 
@@ -759,13 +768,13 @@ async function openBranchManagerModal(
     }
   });
 
-  createElement('div', 'markedit-chrome-modal-title', dialog, 'Git Branches');
+  createElement('div', 'markedit-chrome-modal-title', dialog, t('Git Branches'));
 
   const createRow = createElement('div', 'markedit-git-branch-create', dialog);
   const newBranchInput = createElement('input', 'markedit-chrome-input markedit-git-branch-input', createRow) as HTMLInputElement;
   newBranchInput.type = 'text';
-  newBranchInput.placeholder = 'New branch name (e.g. feat/notes)';
-  const createBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', createRow, 'Create') as HTMLButtonElement;
+  newBranchInput.placeholder = t('New branch name (e.g. feat/notes)');
+  const createBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', createRow, t('Create')) as HTMLButtonElement;
   createBtn.type = 'button';
 
   const errorBanner = createElement('div', 'markedit-git-modal-error', dialog);
@@ -800,7 +809,7 @@ async function openBranchManagerModal(
 
   const list = createElement('div', 'markedit-git-branch-list', dialog);
   if (branches.length === 0) {
-    createElement('div', 'markedit-git-empty', list, 'No local branches yet.');
+    createElement('div', 'markedit-git-empty', list, t('No local branches yet.'));
   } else {
     for (const branchName of branches) {
       const row = createElement('div', 'markedit-git-branch-row', list);
@@ -815,7 +824,7 @@ async function openBranchManagerModal(
 
       const actions = createElement('div', 'markedit-git-branch-actions', row);
       if (!isCurrent) {
-        const switchBtn = createElement('button', 'markedit-git-action', actions, 'Switch') as HTMLButtonElement;
+        const switchBtn = createElement('button', 'markedit-git-action', actions, t('Switch')) as HTMLButtonElement;
         switchBtn.type = 'button';
         switchBtn.addEventListener('click', () => {
           void (async () => {
@@ -830,9 +839,9 @@ async function openBranchManagerModal(
           })();
         });
 
-        const mergeBtn = createElement('button', 'markedit-git-action', actions, 'Merge') as HTMLButtonElement;
+        const mergeBtn = createElement('button', 'markedit-git-action', actions, t('Merge')) as HTMLButtonElement;
         mergeBtn.type = 'button';
-        mergeBtn.title = `Merge ${branchName} into ${currentBranch}`;
+        mergeBtn.title = tf('Merge {branch} into {current}', { branch: branchName, current: currentBranch });
         mergeBtn.addEventListener('click', () => {
           void (async () => {
             try {
@@ -846,12 +855,16 @@ async function openBranchManagerModal(
           })();
         });
 
-        const deleteBtn = createElement('button', 'markedit-git-action markedit-git-action-danger', actions, 'Delete') as HTMLButtonElement;
+        const deleteBtn = createElement('button', 'markedit-git-action markedit-git-action-danger', actions, t('Delete')) as HTMLButtonElement;
         deleteBtn.type = 'button';
-        deleteBtn.title = `Delete branch ${branchName}`;
+        deleteBtn.title = tf('Delete branch {branch}', { branch: branchName });
         deleteBtn.addEventListener('click', () => {
           void (async () => {
-            const ok = await confirmDialog('Delete Branch', `Delete local branch "${branchName}"?`, 'Delete');
+            const ok = await confirmDialog(
+              t('Delete Branch'),
+              tf('Delete local branch "{branch}"?', { branch: branchName }),
+              t('Delete'),
+            );
             if (!ok) return;
             try {
               await inv('git_delete_branch', { folder, name: branchName, force: false });
@@ -867,7 +880,7 @@ async function openBranchManagerModal(
   }
 
   const footer = createElement('div', 'markedit-chrome-modal-footer', dialog);
-  const closeBtn = createElement('button', 'markedit-chrome-button', footer, 'Close') as HTMLButtonElement;
+  const closeBtn = createElement('button', 'markedit-chrome-button', footer, t('Close')) as HTMLButtonElement;
   closeBtn.type = 'button';
   closeBtn.addEventListener('click', close);
 
@@ -983,7 +996,7 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
   const inv = invoke();
   const folder = currentFolderPath();
   if (inv === undefined || folder === null) {
-    await notifyInfo('Source Control', 'Open a folder first to use Git commands.');
+    await notifyInfo(t('Source Control'), t('Open a folder first to use Git commands.'));
     return;
   }
 
@@ -1000,16 +1013,16 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
     if (action === 'initRepo') {
       const msg = (await inv('git_init_repo', { folder })) as string;
       await refreshAfter();
-      if (msg.length > 0) await notifyInfo('Git Initialize', msg);
+      if (msg.length > 0) await notifyInfo(t('Git Initialize'), msg);
       return;
     }
 
     const isRepo = (await inv('git_is_repo', { folder })) as boolean;
     if (!isRepo) {
       const initOk = await confirmDialog(
-        'Not a Git Repository',
-        'The opened folder is not a Git repository yet. Initialize one now?',
-        'Initialize Repository',
+        t('Not a Git Repository'),
+        t('The opened folder is not a Git repository yet. Initialize one now?'),
+        t('Initialize Repository'),
       );
       if (initOk) {
         await inv('git_init_repo', { folder });
@@ -1027,7 +1040,7 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
         await inv('git_unstage_all', { folder });
         break;
       case 'commit': {
-        const msg = await promptDialog('Git Commit', 'Commit message');
+        const msg = await promptDialog(t('Git Commit'), t('Commit message'));
         if (msg === undefined || msg.trim().length === 0) return;
         await flushDirtyDocumentForGit(inv, folder);
         const st = (await inv('git_status', { folder })) as GitStatus;
@@ -1035,9 +1048,9 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
         let stageAll = false;
         if (!hasStaged && st.changes.length > 0) {
           stageAll = await confirmDialog(
-            'No Staged Changes',
-            'There are no staged changes to commit. Stage all changes and commit?',
-            'Stage All & Commit',
+            t('No Staged Changes'),
+            t('There are no staged changes to commit. Stage all changes and commit?'),
+            t('Stage All & Commit'),
           );
           if (!stageAll) return;
         }
@@ -1062,7 +1075,7 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
         await inv('git_fetch', { folder });
         break;
       case 'stashPush': {
-        const msg = await promptDialog('Stash Changes (optional message)', 'Stash description');
+        const msg = await promptDialog(t('Stash Changes (optional message)'), t('Stash description'));
         if (msg === undefined) return;
         await flushDirtyDocumentForGit(inv, folder);
         await inv('git_stash_push', { folder, message: msg.trim().length > 0 ? msg.trim() : null });
@@ -1084,9 +1097,9 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
       }
       case 'undoLastCommit': {
         const ok = await confirmDialog(
-          'Undo Last Commit',
-          'Move HEAD back one commit softly and keep changes staged?',
-          'Undo Commit',
+          t('Undo Last Commit'),
+          t('Move HEAD back one commit softly and keep changes staged?'),
+          t('Undo Commit'),
         );
         if (!ok) return;
         await inv('git_undo_last_commit', { folder });
@@ -1095,7 +1108,7 @@ export async function executeGitCommand(action: GitCommandAction): Promise<void>
     }
     await refreshAfter();
   } catch (err) {
-    await notifyInfo('Git Command Failed', String(err));
+    await notifyInfo(t('Git Command Failed'), String(err));
   }
 }
 
@@ -1108,29 +1121,29 @@ export function renderGit(container: HTMLElement): void {
   const header = createElement('div', 'markedit-git-header', root);
   const branchBtn = createElement('button', 'markedit-chrome-button markedit-git-branch-btn', header, '⎇ …') as HTMLButtonElement;
   branchBtn.type = 'button';
-  branchBtn.title = 'Switch, Create, Merge, or Delete Branch';
+  branchBtn.title = t('Switch, Create, Merge, or Delete Branch');
 
   const headerActions = createElement('div', 'markedit-git-header-actions', header);
-  const syncBtn = createElement('button', 'markedit-git-toolbar-btn', headerActions, '⇅ Sync') as HTMLButtonElement;
+  const syncBtn = createElement('button', 'markedit-git-toolbar-btn', headerActions, t('⇅ Sync')) as HTMLButtonElement;
   syncBtn.type = 'button';
-  syncBtn.title = 'Synchronize Changes (Pull & Push)';
+  syncBtn.title = t('Synchronize Changes (Pull & Push)');
 
-  const fetchBtn = createElement('button', 'markedit-git-toolbar-btn', headerActions, 'Fetch') as HTMLButtonElement;
+  const fetchBtn = createElement('button', 'markedit-git-toolbar-btn', headerActions, t('Fetch')) as HTMLButtonElement;
   fetchBtn.type = 'button';
-  fetchBtn.title = 'Fetch from Remote';
+  fetchBtn.title = t('Fetch from Remote');
 
-  const pullBtn = createElement('button', 'markedit-git-toolbar-btn', headerActions, '↓ Pull') as HTMLButtonElement;
+  const pullBtn = createElement('button', 'markedit-git-toolbar-btn', headerActions, t('↓ Pull')) as HTMLButtonElement;
   pullBtn.type = 'button';
-  pullBtn.title = 'Pull from Remote';
+  pullBtn.title = t('Pull from Remote');
 
-  const pushBtn = createElement('button', 'markedit-git-toolbar-btn', headerActions, '↑ Push') as HTMLButtonElement;
+  const pushBtn = createElement('button', 'markedit-git-toolbar-btn', headerActions, t('↑ Push')) as HTMLButtonElement;
   pushBtn.type = 'button';
-  pushBtn.title = 'Push to Remote';
+  pushBtn.title = t('Push to Remote');
 
   const settingsBtn = createElement('button', 'markedit-git-toolbar-btn markedit-git-settings-btn', headerActions, '⚙') as HTMLButtonElement;
   settingsBtn.type = 'button';
-  settingsBtn.title = 'Git Settings (Author, Remotes & Access Tokens)';
-  settingsBtn.setAttribute('aria-label', 'Git Settings');
+  settingsBtn.title = t('Git Settings (Author, Remotes & Access Tokens)');
+  settingsBtn.setAttribute('aria-label', t('Git Settings'));
 
   const progressBar = createElement('div', 'markedit-git-progress', root);
   progressBar.hidden = true;
@@ -1195,7 +1208,7 @@ export function renderGit(container: HTMLElement): void {
       || lower.includes('could not read username')
       || lower.includes('permission denied')
     ) {
-      return { label: 'Configure Token…', section: 'tokens' };
+      return { label: t('Configure Token…'), section: 'tokens' };
     }
     if (
       lower.includes("no remote 'origin'")
@@ -1203,7 +1216,7 @@ export function renderGit(container: HTMLElement): void {
       || lower.includes('does not appear to be a git repository')
       || lower.includes('no tracking information')
     ) {
-      return { label: 'Configure Remote…', section: 'remotes' };
+      return { label: t('Configure Remote…'), section: 'remotes' };
     }
     if (
       lower.includes('user.name')
@@ -1211,14 +1224,14 @@ export function renderGit(container: HTMLElement): void {
       || lower.includes('author identity')
       || lower.includes('tell me who you are')
     ) {
-      return { label: 'Set Author…', section: 'identity' };
+      return { label: t('Set Author…'), section: 'identity' };
     }
     return undefined;
   };
 
   const emptyBox = createElement('div', 'markedit-git-empty-box', root);
-  const emptyText = createElement('div', 'markedit-git-empty', emptyBox, 'Open a folder to use Source Control (Git).');
-  const initRepoBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button markedit-git-init-btn', emptyBox, 'Initialize Repository') as HTMLButtonElement;
+  const emptyText = createElement('div', 'markedit-git-empty', emptyBox, t('Open a folder to use Source Control (Git).'));
+  const initRepoBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button markedit-git-init-btn', emptyBox, t('Initialize Repository')) as HTMLButtonElement;
   initRepoBtn.type = 'button';
   initRepoBtn.hidden = true;
 
@@ -1226,66 +1239,66 @@ export function renderGit(container: HTMLElement): void {
 
   const commitRow = createElement('div', 'markedit-git-commitrow', repoBody);
   const commitInput = createElement('textarea', 'markedit-chrome-input markedit-git-commitmsg', commitRow) as HTMLTextAreaElement;
-  commitInput.placeholder = 'Message (Ctrl+Enter to commit)';
+  commitInput.placeholder = t('Message (Ctrl+Enter to commit)');
   commitInput.rows = 2;
 
   const commitControls = createElement('div', 'markedit-git-commitcontrols', commitRow);
   const amendLabel = createElement('label', 'markedit-git-amend-label', commitControls);
   const amendCheck = createElement('input', '', amendLabel) as HTMLInputElement;
   amendCheck.type = 'checkbox';
-  amendLabel.appendChild(document.createTextNode(' Amend'));
+  const amendTextSpan = createElement('span', '', amendLabel, ` ${t('Amend')}`);
 
   const commitBtnGroup = createElement('div', 'markedit-git-commitbtns', commitControls);
-  const undoBtn = createElement('button', 'markedit-chrome-button', commitBtnGroup, 'Undo') as HTMLButtonElement;
+  const undoBtn = createElement('button', 'markedit-chrome-button', commitBtnGroup, t('Undo')) as HTMLButtonElement;
   undoBtn.type = 'button';
-  undoBtn.title = 'Undo Last Commit (git reset --soft HEAD~1)';
+  undoBtn.title = t('Undo Last Commit (git reset --soft HEAD~1)');
 
-  const commitPushBtn = createElement('button', 'markedit-chrome-button', commitBtnGroup, 'Commit & Push') as HTMLButtonElement;
+  const commitPushBtn = createElement('button', 'markedit-chrome-button', commitBtnGroup, t('Commit & Push')) as HTMLButtonElement;
   commitPushBtn.type = 'button';
-  commitPushBtn.title = 'Commit staged changes and push to remote';
+  commitPushBtn.title = t('Commit staged changes and push to remote');
 
-  const commitBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button markedit-git-commitbtn', commitBtnGroup, 'Commit') as HTMLButtonElement;
+  const commitBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button markedit-git-commitbtn', commitBtnGroup, t('Commit')) as HTMLButtonElement;
   commitBtn.type = 'button';
 
   // Merge Conflicts Section
   const mergeSection = createElement('div', 'markedit-git-section', repoBody);
   const mergeHeader = createElement('div', 'markedit-git-section-header', mergeSection);
-  const mergeTitle = createElement('div', 'markedit-git-section-title markedit-git-section-title-conflict', mergeHeader, 'Merge Changes');
+  const mergeTitle = createElement('div', 'markedit-git-section-title markedit-git-section-title-conflict', mergeHeader, t('Merge Changes'));
   const mergeList = createElement('div', 'markedit-git-list', mergeSection);
 
   // Staged Changes Section
   const stagedSection = createElement('div', 'markedit-git-section', repoBody);
   const stagedHeader = createElement('div', 'markedit-git-section-header', stagedSection);
-  const stagedTitle = createElement('div', 'markedit-git-section-title', stagedHeader, 'Staged Changes');
+  const stagedTitle = createElement('div', 'markedit-git-section-title', stagedHeader, t('Staged Changes'));
   const stagedSectionActions = createElement('div', 'markedit-git-section-actions', stagedHeader);
-  const unstageAllBtn = createElement('button', 'markedit-git-action', stagedSectionActions, '− All') as HTMLButtonElement;
+  const unstageAllBtn = createElement('button', 'markedit-git-action', stagedSectionActions, t('− All')) as HTMLButtonElement;
   unstageAllBtn.type = 'button';
-  unstageAllBtn.title = 'Unstage All Changes';
+  unstageAllBtn.title = t('Unstage All Changes');
   const stagedList = createElement('div', 'markedit-git-list', stagedSection);
 
   // Working Changes Section
   const changesSection = createElement('div', 'markedit-git-section', repoBody);
   const changesHeader = createElement('div', 'markedit-git-section-header', changesSection);
-  const changesTitle = createElement('div', 'markedit-git-section-title', changesHeader, 'Changes');
+  const changesTitle = createElement('div', 'markedit-git-section-title', changesHeader, t('Changes'));
   const changesSectionActions = createElement('div', 'markedit-git-section-actions', changesHeader);
-  const stageAllBtn = createElement('button', 'markedit-git-action', changesSectionActions, '+ All') as HTMLButtonElement;
+  const stageAllBtn = createElement('button', 'markedit-git-action', changesSectionActions, t('+ All')) as HTMLButtonElement;
   stageAllBtn.type = 'button';
-  stageAllBtn.title = 'Stage All Changes';
-  const discardAllBtn = createElement('button', 'markedit-git-action', changesSectionActions, '↩ All') as HTMLButtonElement;
+  stageAllBtn.title = t('Stage All Changes');
+  const discardAllBtn = createElement('button', 'markedit-git-action', changesSectionActions, t('↩ All')) as HTMLButtonElement;
   discardAllBtn.type = 'button';
-  discardAllBtn.title = 'Discard All Changes';
+  discardAllBtn.title = t('Discard All Changes');
   const changesList = createElement('div', 'markedit-git-list', changesSection);
 
   // Stashes Collapsible Section
   let stashesExpanded = false;
   const stashSection = createElement('div', 'markedit-git-section', repoBody);
   const stashHeader = createElement('div', 'markedit-git-section-header', stashSection);
-  const stashToggleBtn = createElement('button', 'markedit-git-collapse-btn', stashHeader, '▸ Stashes (0)') as HTMLButtonElement;
+  const stashToggleBtn = createElement('button', 'markedit-git-collapse-btn', stashHeader, `▸ ${tf('Stashes ({count})', { count: 0 })}`) as HTMLButtonElement;
   stashToggleBtn.type = 'button';
   const stashHeaderActions = createElement('div', 'markedit-git-section-actions', stashHeader);
-  const stashPushBtn = createElement('button', 'markedit-git-action', stashHeaderActions, '+ Stash') as HTMLButtonElement;
+  const stashPushBtn = createElement('button', 'markedit-git-action', stashHeaderActions, t('+ Stash')) as HTMLButtonElement;
   stashPushBtn.type = 'button';
-  stashPushBtn.title = 'Stash current changes (including untracked)';
+  stashPushBtn.title = t('Stash current changes (including untracked)');
   const stashList = createElement('div', 'markedit-git-list', stashSection);
   stashList.hidden = true;
 
@@ -1300,25 +1313,25 @@ export function renderGit(container: HTMLElement): void {
 
   const graphSection = createElement('div', 'markedit-git-section markedit-git-graph-section', repoBody);
   const graphHeader = createElement('div', 'markedit-git-section-header', graphSection);
-  const graphToggleBtn = createElement('button', 'markedit-git-collapse-btn', graphHeader, '▾ Graph') as HTMLButtonElement;
+  const graphToggleBtn = createElement('button', 'markedit-git-collapse-btn', graphHeader, `▾ ${t('Graph')}`) as HTMLButtonElement;
   graphToggleBtn.type = 'button';
   const graphHeaderActions = createElement('div', 'markedit-git-section-actions', graphHeader);
-  const graphScopeBtn = createElement('button', 'markedit-git-action markedit-git-graph-scope-btn', graphHeaderActions, 'All') as HTMLButtonElement;
+  const graphScopeBtn = createElement('button', 'markedit-git-action markedit-git-graph-scope-btn', graphHeaderActions, t('All')) as HTMLButtonElement;
   graphScopeBtn.type = 'button';
-  graphScopeBtn.title = 'Toggle All Branches vs Current Branch';
+  graphScopeBtn.title = t('Toggle All Branches vs Current Branch');
   const graphRefreshBtn = createElement('button', 'markedit-git-action markedit-git-graph-refresh-btn', graphHeaderActions, '↻') as HTMLButtonElement;
   graphRefreshBtn.type = 'button';
-  graphRefreshBtn.title = 'Refresh Graph';
+  graphRefreshBtn.title = t('Refresh Graph');
   const graphExpandBtn = createElement('button', 'markedit-git-action markedit-git-graph-expand-btn', graphHeaderActions, '⤢') as HTMLButtonElement;
   graphExpandBtn.type = 'button';
-  graphExpandBtn.title = 'Open Expanded Graph View';
+  graphExpandBtn.title = t('Open Expanded Graph View');
   const graphList = createElement('div', 'markedit-git-graph-list', graphSection);
 
   // Commits History Collapsible Section
   let commitsExpanded = false;
   const commitsSection = createElement('div', 'markedit-git-section', repoBody);
   const commitsHeader = createElement('div', 'markedit-git-section-header', commitsSection);
-  const commitsToggleBtn = createElement('button', 'markedit-git-collapse-btn', commitsHeader, '▸ Commits') as HTMLButtonElement;
+  const commitsToggleBtn = createElement('button', 'markedit-git-collapse-btn', commitsHeader, `▸ ${t('Commits')}`) as HTMLButtonElement;
   commitsToggleBtn.type = 'button';
   const commitsList = createElement('div', 'markedit-git-list', commitsSection);
   commitsList.hidden = true;
@@ -1354,11 +1367,11 @@ export function renderGit(container: HTMLElement): void {
         initialContent: content,
         onResolved: async () => {
           await refresh();
-          setStatusMessage(`Resolved and staged "${path}".`, 'success');
+          setStatusMessage(tf('Resolved and staged "{path}".', { path }), 'success');
         },
       });
     } catch (err) {
-      setStatusMessage(`Conflict read error: ${String(err)}`, 'error');
+      setStatusMessage(tf('Conflict read error: {error}', { error: String(err) }), 'error');
     }
   }
 
@@ -1377,7 +1390,7 @@ export function renderGit(container: HTMLElement): void {
         onRefresh: refresh,
       });
     } catch (err) {
-      statusLine.textContent = `Diff error: ${String(err)}`;
+      statusLine.textContent = tf('Diff error: {error}', { error: String(err) });
     }
   }
 
@@ -1411,9 +1424,9 @@ export function renderGit(container: HTMLElement): void {
 
       const actions = createElement('div', 'markedit-git-item-actions', item);
       if (mode === 'merge') {
-        const resolveBtn = createElement('button', 'markedit-git-action markedit-git-resolve-btn', actions, 'Resolve') as HTMLButtonElement;
+        const resolveBtn = createElement('button', 'markedit-git-action markedit-git-resolve-btn', actions, t('Resolve')) as HTMLButtonElement;
         resolveBtn.type = 'button';
-        resolveBtn.title = 'Open Merge Conflict Resolver';
+        resolveBtn.title = t('Open Merge Conflict Resolver');
         resolveBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           void openConflictHelper(c.path);
@@ -1421,8 +1434,8 @@ export function renderGit(container: HTMLElement): void {
       } else if (mode === 'staged') {
         const unstageBtn = createElement('button', 'markedit-git-icon-action', actions, '−') as HTMLButtonElement;
         unstageBtn.type = 'button';
-        unstageBtn.title = 'Unstage Changes';
-        unstageBtn.setAttribute('aria-label', `Unstage ${c.path}`);
+        unstageBtn.title = t('Unstage Changes');
+        unstageBtn.setAttribute('aria-label', tf('Unstage {path}', { path: c.path }));
         unstageBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           void runRepoAction(async (inv, repoFolder) => {
@@ -1432,8 +1445,8 @@ export function renderGit(container: HTMLElement): void {
       } else {
         const stageBtn = createElement('button', 'markedit-git-icon-action', actions, '+') as HTMLButtonElement;
         stageBtn.type = 'button';
-        stageBtn.title = 'Stage Changes';
-        stageBtn.setAttribute('aria-label', `Stage ${c.path}`);
+        stageBtn.title = t('Stage Changes');
+        stageBtn.setAttribute('aria-label', tf('Stage {path}', { path: c.path }));
         stageBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           void runRepoAction(async (inv, repoFolder) => {
@@ -1445,7 +1458,7 @@ export function renderGit(container: HTMLElement): void {
       const menuEntries: Array<{ label: string; danger?: boolean; onSelect: () => void }> = [];
       if (mode === 'merge') {
         menuEntries.push({
-          label: 'Mark Resolved (Stage)',
+          label: t('Mark Resolved (Stage)'),
           onSelect: () => {
             void runRepoAction(async (inv, repoFolder) => {
               await inv('git_stage', { folder: repoFolder, paths: [c.path] });
@@ -1454,7 +1467,7 @@ export function renderGit(container: HTMLElement): void {
         });
       }
       menuEntries.push({
-        label: 'View Diff',
+        label: t('View Diff'),
         onSelect: () => {
           void showFileDiff(c.path, mode === 'staged');
         },
@@ -1463,7 +1476,7 @@ export function renderGit(container: HTMLElement): void {
         const fullPath = joinRepoPath(folder, c.path);
         if (isSupportedDocumentPath(fullPath)) {
           menuEntries.push({
-            label: 'Open File',
+            label: t('Open File'),
             onSelect: () => {
               void (async () => {
                 const inv = invoke();
@@ -1476,14 +1489,15 @@ export function renderGit(container: HTMLElement): void {
       }
       if (mode !== 'staged') {
         menuEntries.push({
-          label: 'Discard Changes',
+          label: t('Discard Changes'),
           danger: true,
           onSelect: () => {
             void (async () => {
+              const target = t(c.untracked ? 'untracked file' : 'changes in');
               const ok = await confirmDialog(
-                'Discard Changes',
-                `Discard ${c.untracked ? 'untracked file' : 'changes in'} "${c.path}"? This cannot be undone.`,
-                'Discard',
+                t('Discard Changes'),
+                tf('Discard {target} "{path}"? This cannot be undone.', { target, path: c.path }),
+                t('Discard'),
               );
               if (!ok) return;
               await runRepoAction(async (inv, repoFolder) => {
@@ -1497,8 +1511,8 @@ export function renderGit(container: HTMLElement): void {
 
       const moreBtn = createElement('button', 'markedit-git-icon-action markedit-git-more-btn', actions, '⋯') as HTMLButtonElement;
       moreBtn.type = 'button';
-      moreBtn.title = 'More Actions';
-      moreBtn.setAttribute('aria-label', `More actions for ${c.path}`);
+      moreBtn.title = t('More Actions');
+      moreBtn.setAttribute('aria-label', tf('More actions for {path}', { path: c.path }));
       moreBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         openGitRowMenu(moreBtn, menuEntries, list);
@@ -1524,13 +1538,13 @@ export function renderGit(container: HTMLElement): void {
   }
 
   function renderStashList(): void {
-    stashToggleBtn.textContent = `${stashesExpanded ? '▾' : '▸'} Stashes (${lastStashes.length})`;
+    stashToggleBtn.textContent = `${stashesExpanded ? '▾' : '▸'} ${tf('Stashes ({count})', { count: lastStashes.length })}`;
     stashList.hidden = !stashesExpanded;
     stashList.innerHTML = '';
     if (!stashesExpanded) return;
 
     if (lastStashes.length === 0) {
-      createElement('div', 'markedit-git-empty', stashList, 'No stashes.');
+      createElement('div', 'markedit-git-empty', stashList, t('No stashes.'));
       return;
     }
 
@@ -1541,9 +1555,9 @@ export function renderGit(container: HTMLElement): void {
       createElement('span', 'markedit-git-item-dir', textWrap, entry.reference);
 
       const actions = createElement('div', 'markedit-git-item-actions', row);
-      const popBtn = createElement('button', 'markedit-git-action', actions, 'Pop') as HTMLButtonElement;
+      const popBtn = createElement('button', 'markedit-git-action', actions, t('Pop')) as HTMLButtonElement;
       popBtn.type = 'button';
-      popBtn.title = `Pop ${entry.reference}`;
+      popBtn.title = tf('Pop {reference}', { reference: entry.reference });
       popBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         void runRepoAction(async (inv, repoFolder) => {
@@ -1552,9 +1566,9 @@ export function renderGit(container: HTMLElement): void {
         });
       });
 
-      const applyBtn = createElement('button', 'markedit-git-action', actions, 'Apply') as HTMLButtonElement;
+      const applyBtn = createElement('button', 'markedit-git-action', actions, t('Apply')) as HTMLButtonElement;
       applyBtn.type = 'button';
-      applyBtn.title = `Apply ${entry.reference}`;
+      applyBtn.title = tf('Apply {reference}', { reference: entry.reference });
       applyBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         void runRepoAction(async (inv, repoFolder) => {
@@ -1563,13 +1577,17 @@ export function renderGit(container: HTMLElement): void {
         });
       });
 
-      const dropBtn = createElement('button', 'markedit-git-action markedit-git-action-danger', actions, 'Drop') as HTMLButtonElement;
+      const dropBtn = createElement('button', 'markedit-git-action markedit-git-action-danger', actions, t('Drop')) as HTMLButtonElement;
       dropBtn.type = 'button';
-      dropBtn.title = `Drop ${entry.reference}`;
+      dropBtn.title = tf('Drop {reference}', { reference: entry.reference });
       dropBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         void (async () => {
-          const ok = await confirmDialog('Drop Stash', `Drop "${entry.reference}" (${entry.message})?`, 'Drop');
+          const ok = await confirmDialog(
+            t('Drop Stash'),
+            tf('Drop "{reference}" ({message})?', { reference: entry.reference, message: entry.message }),
+            t('Drop'),
+          );
           if (!ok) return;
           await runRepoAction(async (inv, repoFolder) => {
             await inv('git_stash_drop', { folder: repoFolder, reference: entry.reference });
@@ -1624,7 +1642,7 @@ export function renderGit(container: HTMLElement): void {
         initialDiff: diffText,
       });
     } catch (err) {
-      setStatusMessage(`Commit diff error: ${String(err)}`, 'error');
+      setStatusMessage(tf('Commit diff error: {error}', { error: String(err) }), 'error');
     }
   }
 
@@ -1643,13 +1661,13 @@ export function renderGit(container: HTMLElement): void {
       ? `${commit.author} <${commit.authorEmail}> · ${commit.date}`
       : `${commit.author} · ${commit.date}`;
     createElement('div', '', meta, authorLine);
-    createElement('div', '', meta, `Commit: ${commit.hash}`);
+    createElement('div', '', meta, tf('Commit: {hash}', { hash: commit.hash }));
     if (commit.parents.length > 0) {
       createElement(
         'div',
         '',
         meta,
-        `Parents: ${commit.parents.map((p) => p.slice(0, 7)).join(', ')}`,
+        tf('Parents: {parents}', { parents: commit.parents.map((p) => p.slice(0, 7)).join(', ') }),
       );
     }
 
@@ -1659,23 +1677,23 @@ export function renderGit(container: HTMLElement): void {
     }
 
     const actions = createElement('div', 'markedit-git-graph-detail-actions', drawer);
-    const viewDiffBtn = createElement('button', 'markedit-git-action', actions, 'View Diff') as HTMLButtonElement;
+    const viewDiffBtn = createElement('button', 'markedit-git-action', actions, t('View Diff')) as HTMLButtonElement;
     viewDiffBtn.type = 'button';
     viewDiffBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       void openCommitFileDiff(commit.hash, commit.shortHash, commit.subject);
     });
 
-    const copyBtn = createElement('button', 'markedit-git-action', actions, 'Copy SHA') as HTMLButtonElement;
+    const copyBtn = createElement('button', 'markedit-git-action', actions, t('Copy SHA')) as HTMLButtonElement;
     copyBtn.type = 'button';
     copyBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       void (async () => {
         try {
           await navigator.clipboard.writeText(commit.hash);
-          copyBtn.textContent = 'Copied';
+          copyBtn.textContent = t('Copied');
           setTimeout(() => {
-            copyBtn.textContent = 'Copy SHA';
+            copyBtn.textContent = t('Copy SHA');
           }, 1200);
         } catch {
           setStatusMessage(commit.hash, 'normal');
@@ -1683,12 +1701,12 @@ export function renderGit(container: HTMLElement): void {
       })();
     });
 
-    const createBranchBtn = createElement('button', 'markedit-git-action', actions, 'Create Branch…') as HTMLButtonElement;
+    const createBranchBtn = createElement('button', 'markedit-git-action', actions, t('Create Branch…')) as HTMLButtonElement;
     createBranchBtn.type = 'button';
     createBranchBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       void (async () => {
-        const name = await promptDialog('Create Branch at Commit', `New branch from ${commit.shortHash}`);
+        const name = await promptDialog(t('Create Branch at Commit'), tf('New branch from {hash}', { hash: commit.shortHash }));
         if (name === undefined || name.trim().length === 0) return;
         await runRepoAction(async (inv, repoFolder) => {
           await inv('git_create_branch', {
@@ -1698,20 +1716,20 @@ export function renderGit(container: HTMLElement): void {
             startPoint: commit.hash,
           });
           await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
-        }, `Created and switched to "${name.trim()}".`);
+        }, tf('Created and switched to "{name}".', { name: name.trim() }));
       })();
     });
 
     const otherLocalBranch = commit.refs.find((r) => r.kind === 'branch' && !r.isCurrent);
     if (otherLocalBranch !== undefined) {
-      const checkoutBtn = createElement('button', 'markedit-git-action', actions, `Checkout ${otherLocalBranch.name}`) as HTMLButtonElement;
+      const checkoutBtn = createElement('button', 'markedit-git-action', actions, tf('Checkout {branch}', { branch: otherLocalBranch.name })) as HTMLButtonElement;
       checkoutBtn.type = 'button';
       checkoutBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         void runRepoAction(async (inv, repoFolder) => {
           await inv('git_checkout', { folder: repoFolder, branch: otherLocalBranch.name });
           await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
-        }, `Switched to "${otherLocalBranch.name}".`);
+        }, tf('Switched to "{name}".', { name: otherLocalBranch.name }));
       });
     }
 
@@ -1724,7 +1742,7 @@ export function renderGit(container: HTMLElement): void {
         bodyEl.hidden = false;
       }
       statsEl.innerHTML = '';
-      createElement('span', '', statsEl, `${detail.files.length} file(s) changed`);
+      createElement('span', '', statsEl, tf('{count} file(s) changed', { count: detail.files.length }));
       createElement('span', 'markedit-git-graph-stats-add', statsEl, `+${detail.insertions}`);
       createElement('span', 'markedit-git-graph-stats-del', statsEl, `-${detail.deletions}`);
 
@@ -1753,7 +1771,7 @@ export function renderGit(container: HTMLElement): void {
     if (cached !== undefined) {
       populateDetail(cached);
     } else {
-      statsEl.textContent = 'Loading commit details…';
+      statsEl.textContent = t('Loading commit details…');
       const inv = invoke();
       const folder = currentFolderPath();
       if (inv !== undefined && folder !== null) {
@@ -1767,11 +1785,11 @@ export function renderGit(container: HTMLElement): void {
                 populateDetail(detail);
               }
             } else if (drawer.isConnected) {
-              statsEl.textContent = 'Click "View Diff" to inspect changes.';
+              statsEl.textContent = t('Click "View Diff" to inspect changes.');
             }
           } catch {
             if (drawer.isConnected) {
-              statsEl.textContent = 'Click "View Diff" to inspect changes.';
+              statsEl.textContent = t('Click "View Diff" to inspect changes.');
             }
           }
         })();
@@ -1790,7 +1808,7 @@ export function renderGit(container: HTMLElement): void {
   function renderGraphRowsInto(target: HTMLElement, maxInlineRefs: number | null, rerenderAll: () => void): void {
     target.innerHTML = '';
     if (graphCommits.length === 0) {
-      createElement('div', 'markedit-git-empty', target, 'No commits yet.');
+      createElement('div', 'markedit-git-empty', target, t('No commits yet.'));
       return;
     }
 
@@ -1838,7 +1856,7 @@ export function renderGit(container: HTMLElement): void {
         'button',
         'markedit-chrome-button markedit-git-graph-loadmore',
         target,
-        'Load More…',
+        t('Load More…'),
       ) as HTMLButtonElement;
       loadMoreBtn.type = 'button';
       loadMoreBtn.addEventListener('click', (e) => {
@@ -1849,8 +1867,11 @@ export function renderGit(container: HTMLElement): void {
   }
 
   function renderGraphList(): void {
-    graphToggleBtn.textContent = `${graphExpanded ? '▾' : '▸'} Graph${graphCommits.length > 0 ? ` (${graphCommits.length})` : ''}`;
-    graphScopeBtn.textContent = graphScope === 'all' ? 'All' : 'Current';
+    const graphLabel = graphCommits.length > 0
+      ? tf('Graph ({count})', { count: graphCommits.length })
+      : t('Graph');
+    graphToggleBtn.textContent = `${graphExpanded ? '▾' : '▸'} ${graphLabel}`;
+    graphScopeBtn.textContent = graphScope === 'all' ? t('All') : t('Current');
     graphList.hidden = !graphExpanded;
     if (graphExpanded) {
       renderGraphRowsInto(graphList, 2, renderGraphList);
@@ -1942,38 +1963,38 @@ export function renderGit(container: HTMLElement): void {
 
     const modalHeader = createElement('div', 'markedit-git-diff-header', dialog);
     const titleWrap = createElement('div', 'markedit-git-diff-titlewrap', modalHeader);
-    createElement('span', 'markedit-git-diff-title', titleWrap, 'Git Graph');
-    const countBadge = createElement('span', 'markedit-git-diff-badge', titleWrap, `${graphCommits.length} commits`);
+    createElement('span', 'markedit-git-diff-title', titleWrap, t('Git Graph'));
+    const countBadge = createElement('span', 'markedit-git-diff-badge', titleWrap, tf('{count} commits', { count: graphCommits.length }));
 
     const controls = createElement('div', 'markedit-git-diff-controls', modalHeader);
     const modalScopeBtn = createElement(
       'button',
       'markedit-chrome-button markedit-git-graph-scope-btn',
       controls,
-      graphScope === 'all' ? 'All' : 'Current',
+      graphScope === 'all' ? t('All') : t('Current'),
     ) as HTMLButtonElement;
     modalScopeBtn.type = 'button';
     modalScopeBtn.addEventListener('click', () => {
       graphScope = graphScope === 'all' ? 'current' : 'all';
-      modalScopeBtn.textContent = graphScope === 'all' ? 'All' : 'Current';
+      modalScopeBtn.textContent = graphScope === 'all' ? t('All') : t('Current');
       void loadGraph(true);
     });
 
-    const modalRefreshBtn = createElement('button', 'markedit-chrome-button', controls, '↻ Refresh') as HTMLButtonElement;
+    const modalRefreshBtn = createElement('button', 'markedit-chrome-button', controls, t('↻ Refresh')) as HTMLButtonElement;
     modalRefreshBtn.type = 'button';
     modalRefreshBtn.addEventListener('click', () => {
       void loadGraph(true);
     });
 
-    const closeBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', controls, 'Close') as HTMLButtonElement;
+    const closeBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', controls, t('Close')) as HTMLButtonElement;
     closeBtn.type = 'button';
     closeBtn.addEventListener('click', close);
 
     const modalBody = createElement('div', 'markedit-git-graph-modal-body', dialog);
 
     const renderModalBody = () => {
-      countBadge.textContent = `${graphCommits.length} commits`;
-      modalScopeBtn.textContent = graphScope === 'all' ? 'All' : 'Current';
+      countBadge.textContent = tf('{count} commits', { count: graphCommits.length });
+      modalScopeBtn.textContent = graphScope === 'all' ? t('All') : t('Current');
       renderGraphRowsInto(modalBody, null, () => {
         renderGraphList();
       });
@@ -1985,13 +2006,16 @@ export function renderGit(container: HTMLElement): void {
   }
 
   function renderCommitsList(): void {
-    commitsToggleBtn.textContent = `${commitsExpanded ? '▾' : '▸'} Commits${lastCommits.length > 0 ? ` (${lastCommits.length})` : ''}`;
+    const commitsLabel = lastCommits.length > 0
+      ? tf('Commits ({count})', { count: lastCommits.length })
+      : t('Commits');
+    commitsToggleBtn.textContent = `${commitsExpanded ? '▾' : '▸'} ${commitsLabel}`;
     commitsList.hidden = !commitsExpanded;
     commitsList.innerHTML = '';
     if (!commitsExpanded) return;
 
     if (lastCommits.length === 0) {
-      createElement('div', 'markedit-git-empty', commitsList, 'No commits yet.');
+      createElement('div', 'markedit-git-empty', commitsList, t('No commits yet.'));
       return;
     }
 
@@ -2016,7 +2040,7 @@ export function renderGit(container: HTMLElement): void {
               initialDiff: diffText,
             });
           } catch (err) {
-            statusLine.textContent = `Commit diff error: ${String(err)}`;
+            statusLine.textContent = tf('Commit diff error: {error}', { error: String(err) });
           }
         })();
       });
@@ -2045,7 +2069,7 @@ export function renderGit(container: HTMLElement): void {
     } catch (err) {
       setBusyState(null);
       const errText = String(err);
-      setStatusMessage(`Error: ${errText}`, 'error', inferQuickActionForError(errText));
+      setStatusMessage(tf('Error: {error}', { error: errText }), 'error', inferQuickActionForError(errText));
     }
   }
 
@@ -2057,7 +2081,7 @@ export function renderGit(container: HTMLElement): void {
       repoBody.style.display = 'none';
       tokenBadgeBtn.hidden = true;
       emptyBox.style.display = '';
-      emptyText.textContent = 'Open a folder to use Source Control (Git).';
+      emptyText.textContent = t('Open a folder to use Source Control (Git).');
       initRepoBtn.hidden = true;
       statusLine.textContent = '';
       updateStatusBarFromGit(null);
@@ -2071,7 +2095,7 @@ export function renderGit(container: HTMLElement): void {
         repoBody.style.display = 'none';
         tokenBadgeBtn.hidden = true;
         emptyBox.style.display = '';
-        emptyText.textContent = 'The opened folder is not a Git repository.';
+        emptyText.textContent = t('The opened folder is not a Git repository.');
         initRepoBtn.hidden = false;
         statusLine.textContent = '';
         updateStatusBarFromGit(null);
@@ -2093,11 +2117,11 @@ export function renderGit(container: HTMLElement): void {
       const branchBadge = formatBranchBadge(st);
       branchBtn.textContent = branchBadge;
       branchBtn.title = st.upstream !== null && st.upstream.length > 0
-        ? `Branch ${st.branch} tracking ${st.upstream} (click to manage branches)`
-        : `Branch ${st.branch} (click to manage branches)`;
+        ? tf('Branch {branch} tracking {upstream} (click to manage branches)', { branch: st.branch, upstream: st.upstream })
+        : tf('Branch {branch} (click to manage branches)', { branch: st.branch });
       syncBtn.textContent = st.ahead > 0 || st.behind > 0
         ? `⇅ ${st.ahead}↑ ${st.behind}↓`
-        : '⇅ Sync';
+        : t('⇅ Sync');
 
       const conflicted = st.changes.filter((c) => c.conflicted === true);
       const staged = st.changes.filter(
@@ -2110,27 +2134,27 @@ export function renderGit(container: HTMLElement): void {
       if (st.changes.length === 0) {
         setStatusMessage(
           st.upstream !== null && st.upstream.length > 0
-            ? `Tracking ${st.upstream} · Working tree clean`
-            : 'Working tree clean',
+            ? tf('Tracking {upstream} · Working tree clean', { upstream: st.upstream })
+            : t('Working tree clean'),
         );
       } else {
         const parts: string[] = [];
-        if (conflicted.length > 0) parts.push(`${conflicted.length} conflict`);
-        if (staged.length > 0) parts.push(`${staged.length} staged`);
-        if (unstaged.length > 0) parts.push(`${unstaged.length} unstaged`);
+        if (conflicted.length > 0) parts.push(tf('{count} conflict', { count: conflicted.length }));
+        if (staged.length > 0) parts.push(tf('{count} staged', { count: staged.length }));
+        if (unstaged.length > 0) parts.push(tf('{count} unstaged', { count: unstaged.length }));
         setStatusMessage(parts.join(' · '));
       }
 
       mergeSection.style.display = conflicted.length > 0 ? '' : 'none';
-      mergeTitle.textContent = `Merge Changes (${conflicted.length})`;
+      mergeTitle.textContent = tf('Merge Changes ({count})', { count: conflicted.length });
       renderFileList(mergeList, conflicted, 'merge');
 
       stagedSection.style.display = staged.length > 0 ? '' : 'none';
-      stagedTitle.textContent = `Staged Changes (${staged.length})`;
+      stagedTitle.textContent = tf('Staged Changes ({count})', { count: staged.length });
       renderFileList(stagedList, staged, 'staged');
 
       changesSection.style.display = unstaged.length > 0 ? '' : 'none';
-      changesTitle.textContent = `Changes (${unstaged.length})`;
+      changesTitle.textContent = tf('Changes ({count})', { count: unstaged.length });
       renderFileList(changesList, unstaged, 'changes');
 
       // Load stashes & commit log safely without failing status rendering if backend doesn't mock them.
@@ -2173,14 +2197,14 @@ export function renderGit(container: HTMLElement): void {
           ? tokensList.find((t) => t.hasToken === true && (t.host ?? '').toLowerCase() === originHost)
           : tokensList.find((t) => t.hasToken === true);
         if (matchedToken !== undefined) {
-          tokenBadgeBtn.textContent = 'Token Saved';
+          tokenBadgeBtn.textContent = t('Token Saved');
           tokenBadgeBtn.className = 'markedit-git-token-badge is-saved';
-          tokenBadgeBtn.title = 'Personal Access Token is saved. Click to manage or test push permission.';
+          tokenBadgeBtn.title = t('Personal Access Token is saved. Click to manage or test push permission.');
           tokenBadgeBtn.hidden = false;
         } else if (originHost.length > 0) {
-          tokenBadgeBtn.textContent = `No saved token for ${originHost} — tap to set`;
+          tokenBadgeBtn.textContent = tf('No saved token for {host} — tap to set', { host: originHost });
           tokenBadgeBtn.className = 'markedit-git-token-badge is-missing';
-          tokenBadgeBtn.title = 'Click to add a Personal Access Token for HTTPS Push/Pull.';
+          tokenBadgeBtn.title = t('Click to add a Personal Access Token for HTTPS Push/Pull.');
           tokenBadgeBtn.hidden = false;
         } else {
           tokenBadgeBtn.hidden = true;
@@ -2192,7 +2216,7 @@ export function renderGit(container: HTMLElement): void {
       const normalizedFolder = folder.replace(/\\/g, '/');
       if (normalizedFolder.includes('/.Trash/') || normalizedFolder.endsWith('/.Trash')) {
         setStatusMessage(
-          'This folder is in Trash (.Trash). Open your cloned repository inside GitRepos instead.',
+          t('This folder is in Trash (.Trash). Open your cloned repository inside GitRepos instead.'),
           'error',
         );
       } else if (
@@ -2202,11 +2226,11 @@ export function renderGit(container: HTMLElement): void {
         && unstaged.every((c) => c.untracked)
       ) {
         setStatusMessage(
-          `Empty local repository (0 commits, no remote) · ${unstaged.length} untracked. If you cloned this repo, open the folder in GitRepos or re-clone via Open from Git.`,
+          tf('Empty local repository (0 commits, no remote) · {count} untracked. If you cloned this repo, open the folder in GitRepos or re-clone via Open from Git.', { count: unstaged.length }),
         );
       }
     } catch (err) {
-      statusLine.textContent = `Error: ${String(err)}`;
+      statusLine.textContent = tf('Error: {error}', { error: String(err) });
     }
   }
 
@@ -2228,7 +2252,7 @@ export function renderGit(container: HTMLElement): void {
 
     const conflictedCount = lastStatus?.changes.filter((c) => c.conflicted === true).length ?? 0;
     if (conflictedCount > 0) {
-      await notifyInfo('Merge Conflicts Pending', 'Resolve and stage all Merge Changes before committing.');
+      await notifyInfo(t('Merge Conflicts Pending'), t('Resolve and stage all Merge Changes before committing.'));
       return;
     }
 
@@ -2242,9 +2266,9 @@ export function renderGit(container: HTMLElement): void {
     let stageAll = false;
     if (stagedCount === 0 && !amend && unstagedCount > 0) {
       const ok = await confirmDialog(
-        'No Staged Changes',
-        'There are no staged changes to commit. Stage all changes and commit?',
-        'Stage All & Commit',
+        t('No Staged Changes'),
+        t('There are no staged changes to commit. Stage all changes and commit?'),
+        t('Stage All & Commit'),
       );
       if (!ok) return;
       stageAll = true;
@@ -2252,7 +2276,7 @@ export function renderGit(container: HTMLElement): void {
 
     try {
       if (andPush) {
-        setBusyState('Committing and pushing to remote…');
+        setBusyState(t('Committing and pushing to remote…'));
       }
       if (stageAll) {
         await inv('git_stage_all', { folder });
@@ -2265,11 +2289,11 @@ export function renderGit(container: HTMLElement): void {
       }
       setBusyState(null);
       await refresh();
-      setStatusMessage(andPush ? 'Committed and pushed to remote.' : 'Committed changes.', 'success');
+      setStatusMessage(andPush ? t('Committed and pushed to remote.') : t('Committed changes.'), 'success');
     } catch (err) {
       setBusyState(null);
       const errText = String(err);
-      setStatusMessage(`Commit failed: ${errText}`, 'error', inferQuickActionForError(errText));
+      setStatusMessage(tf('Commit failed: {error}', { error: errText }), 'error', inferQuickActionForError(errText));
     }
   }
 
@@ -2299,26 +2323,26 @@ export function renderGit(container: HTMLElement): void {
     void runRepoAction(async (inv, repoFolder) => {
       await inv('git_sync', { folder: repoFolder });
       await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
-    }, 'Synchronized with remote.', 'Synchronizing with remote…');
+    }, t('Synchronized with remote.'), t('Synchronizing with remote…'));
   });
 
   fetchBtn.addEventListener('click', () => {
     void runRepoAction(async (inv, repoFolder) => {
       await inv('git_fetch', { folder: repoFolder });
-    }, 'Fetched remote updates.', 'Fetching from remote…');
+    }, t('Fetched remote updates.'), t('Fetching from remote…'));
   });
 
   pullBtn.addEventListener('click', () => {
     void runRepoAction(async (inv, repoFolder) => {
       await inv('git_pull', { folder: repoFolder });
       await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
-    }, 'Pulled from remote.', 'Pulling from remote…');
+    }, t('Pulled from remote.'), t('Pulling from remote…'));
   });
 
   pushBtn.addEventListener('click', () => {
     void runRepoAction(async (inv, repoFolder) => {
       await inv('git_push', { folder: repoFolder });
-    }, 'Pushed to remote.', 'Pushing to remote…');
+    }, t('Pushed to remote.'), t('Pushing to remote…'));
   });
 
   stageAllBtn.addEventListener('click', () => {
@@ -2337,9 +2361,9 @@ export function renderGit(container: HTMLElement): void {
   discardAllBtn.addEventListener('click', () => {
     void (async () => {
       const ok = await confirmDialog(
-        'Discard All Changes',
-        'Discard all unstaged and untracked changes in the working tree? This cannot be undone.',
-        'Discard All',
+        t('Discard All Changes'),
+        t('Discard all unstaged and untracked changes in the working tree? This cannot be undone.'),
+        t('Discard All'),
       );
       if (!ok) return;
       await runRepoAction(async (inv, repoFolder) => {
@@ -2352,14 +2376,14 @@ export function renderGit(container: HTMLElement): void {
   undoBtn.addEventListener('click', () => {
     void (async () => {
       const ok = await confirmDialog(
-        'Undo Last Commit',
-        'Move HEAD back one commit softly and keep its changes staged?',
-        'Undo Commit',
+        t('Undo Last Commit'),
+        t('Move HEAD back one commit softly and keep its changes staged?'),
+        t('Undo Commit'),
       );
       if (!ok) return;
       await runRepoAction(async (inv, repoFolder) => {
         await inv('git_undo_last_commit', { folder: repoFolder });
-      }, 'Last commit undone (changes staged).');
+      }, t('Last commit undone (changes staged).'));
     })();
   });
 
@@ -2385,13 +2409,13 @@ export function renderGit(container: HTMLElement): void {
 
   stashPushBtn.addEventListener('click', () => {
     void (async () => {
-      const msg = await promptDialog('Stash Changes (optional message)', 'Stash description');
+      const msg = await promptDialog(t('Stash Changes (optional message)'), t('Stash description'));
       if (msg === undefined) return;
       await runRepoAction(async (inv, repoFolder) => {
         await flushDirtyDocumentForGit(inv, repoFolder);
         await inv('git_stash_push', { folder: repoFolder, message: msg.trim().length > 0 ? msg.trim() : null });
         await reloadOpenDocumentIfInsideRepo(inv, repoFolder);
-      }, 'Saved changes to stash.');
+      }, t('Saved changes to stash.'));
     })();
   });
 
@@ -2443,6 +2467,49 @@ export function renderGit(container: HTMLElement): void {
     }, 350);
   };
   window.addEventListener('markedit-document-saved', onDocumentSaved);
+
+  const onLanguageChanged = () => {
+    if (!container.isConnected) {
+      window.removeEventListener('markedit-language-changed', onLanguageChanged);
+      return;
+    }
+    syncBtn.title = t('Synchronize Changes (Pull & Push)');
+    fetchBtn.textContent = t('Fetch');
+    fetchBtn.title = t('Fetch from Remote');
+    pullBtn.textContent = t('↓ Pull');
+    pullBtn.title = t('Pull from Remote');
+    pushBtn.textContent = t('↑ Push');
+    pushBtn.title = t('Push to Remote');
+    settingsBtn.title = t('Git Settings (Author, Remotes & Access Tokens)');
+    settingsBtn.setAttribute('aria-label', t('Git Settings'));
+    initRepoBtn.textContent = t('Initialize Repository');
+    commitInput.placeholder = t('Message (Ctrl+Enter to commit)');
+    amendTextSpan.textContent = ` ${t('Amend')}`;
+    undoBtn.textContent = t('Undo');
+    undoBtn.title = t('Undo Last Commit (git reset --soft HEAD~1)');
+    commitPushBtn.textContent = t('Commit & Push');
+    commitPushBtn.title = t('Commit staged changes and push to remote');
+    commitBtn.textContent = t('Commit');
+    unstageAllBtn.textContent = t('− All');
+    unstageAllBtn.title = t('Unstage All Changes');
+    stageAllBtn.textContent = t('+ All');
+    stageAllBtn.title = t('Stage All Changes');
+    discardAllBtn.textContent = t('↩ All');
+    discardAllBtn.title = t('Discard All Changes');
+    stashPushBtn.textContent = t('+ Stash');
+    stashPushBtn.title = t('Stash current changes (including untracked)');
+    graphScopeBtn.title = t('Toggle All Branches vs Current Branch');
+    graphRefreshBtn.title = t('Refresh Graph');
+    graphExpandBtn.title = t('Open Expanded Graph View');
+    mergeList.dataset.itemsSig = '';
+    stagedList.dataset.itemsSig = '';
+    changesList.dataset.itemsSig = '';
+    renderStashList();
+    renderGraphList();
+    renderCommitsList();
+    void refresh();
+  };
+  window.addEventListener('markedit-language-changed', onLanguageChanged);
 
   // Initial load
   void refresh();

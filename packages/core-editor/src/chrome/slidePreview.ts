@@ -1,4 +1,5 @@
 import { createButton, createElement } from './utils';
+import { t } from './i18n';
 
 export type SlideSplitMode = 'auto' | 'hr' | 'headings';
 
@@ -96,9 +97,9 @@ export function createSlideDeckOverlay(
 
   const toolbar = createElement('div', 'markedit-slide-toolbar', overlay);
   const navGroup = createElement('div', 'markedit-slide-nav', toolbar);
-  const prevBtn = createButton('‹ Prev', () => step(-1), 'markedit-chrome-button');
+  const prevBtn = createButton(t('‹ Prev'), () => step(-1), 'markedit-chrome-button');
   const counterEl = createElement('span', 'markedit-slide-counter', navGroup, '1 / 1');
-  const nextBtn = createButton('Next ›', () => step(1), 'markedit-chrome-button');
+  const nextBtn = createButton(t('Next ›'), () => step(1), 'markedit-chrome-button');
   navGroup.prepend(prevBtn);
   navGroup.appendChild(nextBtn);
 
@@ -107,15 +108,15 @@ export function createSlideDeckOverlay(
   for (const [val, label] of [['auto', 'Split: Auto'], ['hr', 'Split: ---'], ['headings', 'Split: Headings']] as const) {
     const opt = document.createElement('option');
     opt.value = val;
-    opt.textContent = label;
+    opt.textContent = t(label);
     splitSelect.appendChild(opt);
   }
 
   let isFullscreen = false;
-  const fsBtn = createButton('Fullscreen', () => {
+  const fsBtn = createButton(t('Fullscreen'), () => {
     isFullscreen = !isFullscreen;
     overlay.classList.toggle('is-fullscreen', isFullscreen);
-    fsBtn.textContent = isFullscreen ? 'Exit Fullscreen' : 'Fullscreen';
+    fsBtn.textContent = isFullscreen ? t('Exit Fullscreen') : t('Fullscreen');
     void (async () => {
       try {
         if (isFullscreen && typeof overlay.requestFullscreen === 'function') {
@@ -128,7 +129,7 @@ export function createSlideDeckOverlay(
       }
     })();
   }, 'markedit-chrome-button');
-  const exitBtn = createButton('Exit Slides', onExit, 'markedit-chrome-button');
+  const exitBtn = createButton(t('Exit Slides'), onExit, 'markedit-chrome-button');
   rightGroup.append(fsBtn, exitBtn);
 
   const stage = createElement('div', 'markedit-slide-stage', overlay);

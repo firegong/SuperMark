@@ -29,6 +29,14 @@ import {
 } from '../src/chrome/bookmarksPanel';
 import { setDocumentPath } from '../src/common/documentPath';
 
+beforeEach(() => {
+  document.documentElement.dataset.uiLanguage = 'ko';
+});
+
+afterEach(() => {
+  delete document.documentElement.dataset.uiLanguage;
+});
+
 describe('bookmarks store helpers', () => {
   test('provides preset tags and falls back for custom tags', () => {
     expect(PRESET_BOOKMARK_TAGS.map(t => t.id)).toEqual(['reading', 'revisit', 'important', 'todo']);

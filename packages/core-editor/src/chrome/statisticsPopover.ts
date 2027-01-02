@@ -1,4 +1,5 @@
 import { createElement } from './utils';
+import { t, tf } from './i18n';
 
 interface DocumentStats {
   characters: number;
@@ -57,7 +58,7 @@ function countLines(text: string): number {
 
 function readingTime(words: number): string {
   const minutes = Math.ceil(words / 200);
-  return words === 0 ? '<1 min' : `${minutes} min`;
+  return words === 0 ? t('<1 min') : tf('{minutes} min', { minutes });
 }
 
 function computeStats(text: string): DocumentStats {
@@ -74,10 +75,10 @@ function computeStats(text: string): DocumentStats {
 
 function appendStats(body: HTMLElement, title: string, stats: DocumentStats) {
   const section = createElement('div', 'markedit-chrome-statistics-section', body);
-  createElement('div', 'markedit-chrome-statistics-title', section, title);
+  createElement('div', 'markedit-chrome-statistics-title', section, t(title));
 
   const rows: Array<[string, string | number]> = [
-    ['Characters', `${stats.characters} (${stats.charactersWithoutSpaces} without spaces)`],
+    ['Characters', tf('{total} ({noSpaces} without spaces)', { total: stats.characters, noSpaces: stats.charactersWithoutSpaces })],
     ['Words', stats.words],
     ['Sentences', stats.sentences],
     ['Paragraphs', stats.paragraphs],
@@ -87,7 +88,7 @@ function appendStats(body: HTMLElement, title: string, stats: DocumentStats) {
 
   for (const [label, value] of rows) {
     const row = createElement('div', 'markedit-chrome-statistics-row', section);
-    createElement('span', 'markedit-chrome-statistics-label', row, label);
+    createElement('span', 'markedit-chrome-statistics-label', row, t(label));
     createElement('span', 'markedit-chrome-statistics-value', row, String(value));
   }
 }
@@ -97,7 +98,7 @@ export function createStatisticsPopover(): HTMLElement {
   const selection = window.webModules.selection as unknown as SelectionModule;
 
   const root = createElement('div', 'markedit-chrome-panel markedit-chrome-popover markedit-chrome-statistics');
-  createElement('div', 'markedit-chrome-popover-header', root, 'Statistics');
+  createElement('div', 'markedit-chrome-popover-header', root, t('Statistics'));
 
   const body = createElement('div', 'markedit-chrome-popover-body', root);
   const fullText = core.getEditorText();

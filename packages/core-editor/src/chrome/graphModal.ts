@@ -1,5 +1,6 @@
 import { getDocumentPath } from '../common/documentPath';
 import { createElement } from './utils';
+import { t, tf } from './i18n';
 
 interface InvokeFn {
   (cmd: string, args?: Record<string, unknown>): Promise<unknown>;
@@ -55,14 +56,14 @@ export function createGraphModal(
   const backdrop = createElement('div', 'markedit-chrome-modal-backdrop markedit-graph-backdrop');
   const dialog = createElement('div', 'markedit-chrome-panel markedit-chrome-modal-dialog markedit-graph-dialog', backdrop);
   dialog.setAttribute('role', 'dialog');
-  dialog.setAttribute('aria-label', 'Knowledge Graph');
+  dialog.setAttribute('aria-label', t('Knowledge Graph'));
 
   const header = createElement('div', 'markedit-chrome-modal-header markedit-graph-header', dialog);
-  createElement('h2', 'markedit-chrome-modal-title', header, 'Knowledge Graph');
+  createElement('h2', 'markedit-chrome-modal-title', header, t('Knowledge Graph'));
 
   const closeBtn = createElement('button', 'markedit-chrome-close-button', header, '✕') as HTMLButtonElement;
   closeBtn.type = 'button';
-  closeBtn.setAttribute('aria-label', 'Close');
+  closeBtn.setAttribute('aria-label', t('Close'));
 
   const controls = createElement('div', 'markedit-graph-controls', dialog);
   const modeSelect = createElement('select', 'markedit-chrome-select markedit-graph-mode', controls) as HTMLSelectElement;
@@ -73,28 +74,28 @@ export function createGraphModal(
   ] as const) {
     const opt = document.createElement('option');
     opt.value = val;
-    opt.textContent = label;
+    opt.textContent = t(label);
     modeSelect.appendChild(opt);
   }
   modeSelect.value = initialMode === 'local' ? 'local-1' : 'workspace';
 
   const searchInput = createElement('input', 'markedit-chrome-input markedit-graph-search', controls) as HTMLInputElement;
   searchInput.type = 'search';
-  searchInput.placeholder = 'Filter nodes or #tags…';
+  searchInput.placeholder = t('Filter nodes or #tags…');
 
   const tagsLabel = createElement('label', 'markedit-graph-toggle', controls);
   const tagsCheckbox = document.createElement('input');
   tagsCheckbox.type = 'checkbox';
   tagsCheckbox.checked = true;
   tagsLabel.appendChild(tagsCheckbox);
-  tagsLabel.appendChild(document.createTextNode(' #tags'));
+  tagsLabel.appendChild(document.createTextNode(t(' #tags')));
 
   const orphansLabel = createElement('label', 'markedit-graph-toggle', controls);
   const orphansCheckbox = document.createElement('input');
   orphansCheckbox.type = 'checkbox';
   orphansCheckbox.checked = true;
   orphansLabel.appendChild(orphansCheckbox);
-  orphansLabel.appendChild(document.createTextNode(' Orphans'));
+  orphansLabel.appendChild(document.createTextNode(t(' Orphans')));
 
   const statsEl = createElement('span', 'markedit-graph-stats', controls, '');
 
@@ -357,7 +358,7 @@ export function createGraphModal(
     if (inv === undefined || folder === null) {
       simNodes = [];
       simEdges = [];
-      emptyEl.textContent = 'Open a folder to visualize note links and #tags.';
+      emptyEl.textContent = t('Open a folder to visualize note links and #tags.');
       emptyEl.style.display = 'flex';
       statsEl.textContent = '';
       renderCanvas();
@@ -412,17 +413,17 @@ export function createGraphModal(
       zoom = 1;
 
       const noteCount = simNodes.filter(n => n.kind === 'note').length;
-      statsEl.textContent = `${noteCount} notes · ${simEdges.length} links`;
+      statsEl.textContent = tf('{count} notes · {links} links', { count: noteCount, links: simEdges.length });
 
       if (simNodes.length === 0) {
-        emptyEl.textContent = 'No notes match the current graph filter.';
+        emptyEl.textContent = t('No notes match the current graph filter.');
         emptyEl.style.display = 'flex';
       } else {
         emptyEl.style.display = 'none';
       }
       ensureLoop();
     } catch (error) {
-      emptyEl.textContent = `Failed to load graph: ${String(error)}`;
+      emptyEl.textContent = tf('Failed to load graph: {error}', { error: String(error) });
       emptyEl.style.display = 'flex';
     }
   };

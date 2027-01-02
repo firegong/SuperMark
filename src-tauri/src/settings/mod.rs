@@ -148,6 +148,113 @@ impl Default for EditorConfig {
     }
 }
 
+fn default_language() -> String {
+    "system".to_string()
+}
+
+fn map_locale_code(raw: &str) -> Option<&'static str> {
+    let norm = raw.trim().replace('_', "-").to_ascii_lowercase();
+    let code = norm.split('.').next().unwrap_or(&norm).trim();
+    if code.is_empty() || code == "c" || code == "posix" || code == "system" {
+        return None;
+    }
+    if code == "ko" || code.starts_with("ko-") {
+        return Some("ko");
+    }
+    if code == "ja" || code.starts_with("ja-") {
+        return Some("ja");
+    }
+    if code.starts_with("zh-hant")
+        || code.starts_with("zh-tw")
+        || code.starts_with("zh-hk")
+        || code.starts_with("zh-mo")
+    {
+        return Some("zh-Hant");
+    }
+    if code == "zh" || code.starts_with("zh-") {
+        return Some("zh-Hans");
+    }
+    if code == "es" || code.starts_with("es-") {
+        return Some("es");
+    }
+    if code == "fr" || code.starts_with("fr-") {
+        return Some("fr");
+    }
+    if code == "de" || code.starts_with("de-") {
+        return Some("de");
+    }
+    if code == "en" || code.starts_with("en-") {
+        return Some("en");
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn detect_os_ui_locale() -> Option<String> {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_foundation::NSString;
+
+    unsafe {
+        let langs: *mut AnyObject = msg_send![class!(NSLocale), preferredLanguages];
+        if langs.is_null() {
+            return None;
+        }
+        let first: *mut NSString = msg_send![langs, firstObject];
+        if first.is_null() {
+            return None;
+        }
+        Some((*first).to_string())
+    }
+}
+
+#[cfg(windows)]
+fn detect_os_ui_locale() -> Option<String> {
+    extern "system" {
+        fn GetUserDefaultUILanguage() -> u16;
+    }
+    let lang_id = unsafe { GetUserDefaultUILanguage() };
+    let primary = lang_id & 0x03FF;
+    let code = match primary {
+        0x12 => "ko",
+        0x11 => "ja",
+        0x04 => match lang_id {
+            0x0404 | 0x0C04 | 0x1404 => "zh-Hant",
+            _ => "zh-Hans",
+        },
+        0x0A => "es",
+        0x0C => "fr",
+        0x07 => "de",
+        0x09 => "en",
+        _ => return None,
+    };
+    Some(code.to_string())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn detect_os_ui_locale() -> Option<String> {
+    None
+}
+
+pub fn resolve_ui_language(raw: &str) -> &'static str {
+    if let Some(mapped) = map_locale_code(raw) {
+        return mapped;
+    }
+    for env_key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(val) = std::env::var(env_key) {
+            if let Some(mapped) = map_locale_code(&val) {
+                return mapped;
+            }
+        }
+    }
+    if let Some(os_locale) = detect_os_ui_locale() {
+        if let Some(mapped) = map_locale_code(&os_locale) {
+            return mapped;
+        }
+    }
+    "en"
+}
+
 /// Comprehensive settings model matching upstream MarkEdit Settings tabs
 /// (`Editor`, `Assistant`, `General`, `Window`) and `MarkEdit.userSettings`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -225,6 +332,8 @@ pub struct UserSettings {
 
     #[serde(rename = "general.appearance")]
     pub appearance: String,
+    #[serde(rename = "general.language", default = "default_language")]
+    pub language: String,
     #[serde(rename = "general.newFilenameExtension")]
     pub new_filename_extension: String,
     #[serde(rename = "general.defaultTextEncoding")]
@@ -433,6 +542,7 @@ impl Default for UserSettings {
             selection_toolbar: true,
             image_paste_folder: default_image_paste_folder(),
             appearance: "system".to_string(),
+            language: default_language(),
             new_filename_extension: "md".to_string(),
             default_text_encoding: "UTF-8".to_string(),
             default_line_break: "\r\n".to_string(),
@@ -570,6 +680,7 @@ impl UserSettings {
                 json!(self.image_paste_folder),
             );
             obj.insert("appearance".to_string(), json!(self.appearance));
+            obj.insert("language".to_string(), json!(self.language));
             obj.insert(
                 "newFilenameExtension".to_string(),
                 json!(self.new_filename_extension),
@@ -670,6 +781,7 @@ fn canonical_setting_key(key: &str) -> Option<&'static str> {
         }
         "editor.imagePasteFolder" | "imagePasteFolder" => Some("editor.imagePasteFolder"),
         "general.appearance" | "appearance" => Some("general.appearance"),
+        "general.language" | "language" => Some("general.language"),
         "general.newFilenameExtension" | "newFilenameExtension" => {
             Some("general.newFilenameExtension")
         }
@@ -923,6 +1035,8 @@ impl SettingsManager {
         let smart_quotes_arg = json!({ "enabled": editor_cfg.smart_quotes_enabled });
         let appearance_json =
             serde_json::to_string(&settings.appearance).unwrap_or_else(|_| "\"system\"".to_string());
+        let language_json =
+            serde_json::to_string(&settings.language).unwrap_or_else(|_| "\"system\"".to_string());
         let diagram_rendering_json = serde_json::to_string(&settings.diagram_rendering)
             .unwrap_or_else(|_| "\"auto\"".to_string());
         let diagram_server_json = serde_json::to_string(&settings.diagram_server)
@@ -969,6 +1083,7 @@ impl SettingsManager {
   window.chromeUI?.setUiFontFamily?.({ui_font_family_json});
   window.chromeUI?.setSidebarFontSize?.({sidebar_font_size});
   window.chromeUI?.setSidebarFontFamily?.({sidebar_font_family_json});
+  window.chromeUI?.setUiLanguage?.({language_json});
   const c = window.webModules?.config;
   if (c) {{
     c.setTheme?.({theme_arg});
@@ -1363,5 +1478,43 @@ mod tests {
         let size = system_display_font_size();
         assert!((11.0..=32.0).contains(&size));
         assert_eq!(DEFAULT_FONT_SIZE, 13.0);
+    }
+
+    #[test]
+    fn persists_general_language_and_emits_live_sync() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let mgr = SettingsManager::with_dir(tmp.path());
+
+        assert_eq!(mgr.load_user_settings().language, "system");
+        for lang in ["en", "ko", "ja", "zh-Hans", "zh-Hant", "es", "fr", "de", "system"] {
+            let updated = mgr
+                .update_user_settings(&json!({ "language": lang }))
+                .expect("update language");
+            assert_eq!(updated.language, lang);
+            let reloaded = mgr.load_user_settings();
+            assert_eq!(reloaded.language, lang);
+            let frontend = reloaded.to_frontend_value();
+            assert_eq!(frontend["language"], lang);
+            assert_eq!(frontend["general.language"], lang);
+            let js = mgr.build_live_sync_js(&reloaded);
+            assert!(js.contains(&format!("setUiLanguage?.(\"{lang}\")")));
+        }
+
+        assert_eq!(resolve_ui_language("ko-KR"), "ko");
+        assert_eq!(resolve_ui_language("ja-JP"), "ja");
+        assert_eq!(resolve_ui_language("zh-TW"), "zh-Hant");
+        assert_eq!(resolve_ui_language("zh-CN"), "zh-Hans");
+        assert_eq!(resolve_ui_language("es-ES"), "es");
+        assert_eq!(resolve_ui_language("fr-FR"), "fr");
+        assert_eq!(resolve_ui_language("de-DE"), "de");
+
+        assert_eq!(map_locale_code("C"), None);
+        assert_eq!(map_locale_code("C.UTF-8"), None);
+        assert_eq!(map_locale_code("POSIX"), None);
+        assert_eq!(map_locale_code("POSIX.UTF-8"), None);
+        assert_eq!(map_locale_code("system"), None);
+        assert_eq!(map_locale_code("ko_KR.UTF-8"), Some("ko"));
+        assert_eq!(map_locale_code("zh_TW.UTF-8"), Some("zh-Hant"));
+        assert!(crate::menu::i18n::MENU_LANGUAGES.contains(&resolve_ui_language("system")));
     }
 }

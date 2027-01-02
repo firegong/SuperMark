@@ -1,5 +1,13 @@
 import { createButton, createElement, setupModalTitleBar } from './utils';
 import {
+  LANGUAGE_OPTIONS,
+  SUPPORTED_UI_LANGUAGES,
+  setUiLanguage,
+  t,
+  tf,
+  type UiLanguageSetting,
+} from './i18n';
+import {
   DEFAULT_TEXT_REPLACEMENTS,
   formatReplacementInput,
   parseReplacementInput,
@@ -77,6 +85,7 @@ export interface UserSettings {
   insertFinalNewline: boolean;
   trimTrailingWhitespace: boolean;
   appearance: 'system' | 'light' | 'dark';
+  language?: UiLanguageSetting;
   newFilenameExtension: string;
   defaultTextEncoding: string;
   defaultLineBreak: string;
@@ -284,6 +293,7 @@ export function normalizeUserSettings(
     insertFinalNewline: true,
     trimTrailingWhitespace: false,
     appearance: 'system',
+    language: 'system',
     newFilenameExtension: 'md',
     defaultTextEncoding: 'UTF-8',
     defaultLineBreak: '\n',
@@ -376,6 +386,7 @@ export function normalizeUserSettings(
       pickValue(raw, ['trimTrailingWhitespace', 'assistant.trimTrailingWhitespace'], base.trimTrailingWhitespace),
     ),
     appearance: oneOf(pickValue(raw, ['appearance', 'general.appearance'], base.appearance), ['system', 'light', 'dark'], base.appearance),
+    language: oneOf(pickValue(raw, ['language', 'general.language'], base.language ?? 'system'), ['system', ...SUPPORTED_UI_LANGUAGES] as const, 'system'),
     newFilenameExtension: String(
       pickValue(raw, ['newFilenameExtension', 'general.newFilenameExtension'], base.newFilenameExtension),
     ),
@@ -765,6 +776,8 @@ const appearanceOptions: { value: UserSettings['appearance']; label: string }[] 
   { value: 'dark', label: 'Dark' },
 ];
 
+const languageOptions = LANGUAGE_OPTIONS;
+
 const extensionOptions: { value: string; label: string }[] = [
   { value: 'md', label: '.md' },
   { value: 'markdown', label: '.markdown' },
@@ -887,7 +900,7 @@ function createNumberStepper(
       onChange(next);
     }
   }, 'markedit-chrome-button markedit-settings-stepper-btn');
-  decBtn.title = `Decrease ${label}`;
+  decBtn.title = tf('Decrease {label}', { label });
   controls.appendChild(decBtn);
 
   const input = createElement('input', 'markedit-chrome-input markedit-settings-number') as HTMLInputElement;
@@ -913,14 +926,14 @@ function createNumberStepper(
       onChange(next);
     }
   }, 'markedit-chrome-button markedit-settings-stepper-btn');
-  incBtn.title = `Increase ${label}`;
+  incBtn.title = tf('Increase {label}', { label });
   controls.appendChild(incBtn);
 
   return wrapper;
 }
 
 export function createSettingsModal(
-  initialTab: SettingsTab = 'editor',
+  initialTab: SettingsTab = 'general',
   onClose: () => void,
 ): SettingsModalController {
   let settings = normalizeUserSettings(window.config);
@@ -960,7 +973,7 @@ export function createSettingsModal(
 
   const header = createElement('div', 'markedit-chrome-settings-header', dialog);
   const titleRow = createElement('div', 'markedit-chrome-settings-title-row', header);
-  const titleEl = createElement('div', 'markedit-chrome-settings-title', titleRow, 'Settings');
+  const titleEl = createElement('div', 'markedit-chrome-settings-title', titleRow, t('Settings'));
   setupModalTitleBar(titleRow, titleEl, close, { centeredTitle: true });
 
   const tabsRow = createElement('div', 'markedit-chrome-settings-tabs', header);
@@ -975,7 +988,7 @@ export function createSettingsModal(
   for (const key of Object.keys(tabs) as SettingsTab[]) {
     const button = createElement('button', 'markedit-chrome-settings-tab');
     button.type = 'button';
-    button.textContent = tabs[key];
+    button.textContent = t(tabs[key]);
     button.addEventListener('click', () => {
       activeTab = key;
       render();
@@ -1186,6 +1199,13 @@ export function createSettingsModal(
         }
         break;
       }
+      case 'language': {
+        const nextLang = oneOf(value, ['system', ...SUPPORTED_UI_LANGUAGES] as const, 'system');
+        settings = { ...settings, language: nextLang };
+        setUiLanguage(nextLang);
+        render();
+        break;
+      }
       case 'keybindings':
         settings = { ...settings, keybindings: String(value) };
         break;
@@ -1313,12 +1333,28 @@ export function createSettingsModal(
   }
 
   function close(): void {
+    window.removeEventListener('markedit-language-changed', onExternalLanguageChanged);
     endKeyboardRecording?.();
     endKeyboardRecording = undefined;
     backdrop.remove();
     onClose();
     core?.restoreFocus();
   }
+
+  function onExternalLanguageChanged(): void {
+    if (!backdrop.isConnected) {
+      window.removeEventListener('markedit-language-changed', onExternalLanguageChanged);
+      return;
+    }
+    const nextLang = oneOf(
+      (window as unknown as { MarkEdit?: { userSettings?: { language?: unknown } } }).MarkEdit?.userSettings?.language,
+      ['system', ...SUPPORTED_UI_LANGUAGES] as const,
+      settings.language ?? 'system',
+    );
+    settings = { ...settings, language: nextLang };
+    render();
+  }
+  window.addEventListener('markedit-language-changed', onExternalLanguageChanged);
 
   function createSection(title: string): HTMLElement {
     const section = createElement('div', 'markedit-settings-section', body);
@@ -1338,7 +1374,7 @@ export function createSettingsModal(
 
     const swatchById = new Map(builtInThemes.map(theme => [theme.id, theme.colors]));
     const groups: ThemePickerGroup[] = [{
-      label: 'Built-in',
+      label: t('Built-in'),
       items: BUILTIN_THEME_PAIRS.map(pair => {
         const swatchThemeId = currentDark ? pair.dark : pair.light;
         return {
@@ -1351,9 +1387,13 @@ export function createSettingsModal(
     const extensions = listThemeExtensions();
     if (extensions.length > 0) {
       groups.push({
-        label: 'Extensions',
+        label: t('Extensions'),
         items: extensions.map(extension => {
-          const modes = extension.light && extension.dark ? 'Light & Dark' : extension.dark ? 'Dark only' : 'Light only';
+          const modes = extension.light && extension.dark
+            ? t('Light & Dark')
+            : extension.dark
+              ? t('Dark only')
+              : t('Light only');
           const customSwatch = currentDark
             ? (extension.darkColors ?? extension.lightColors)
             : (extension.lightColors ?? extension.darkColors);
@@ -1372,7 +1412,7 @@ export function createSettingsModal(
       groups.unshift({ items: [{ value: current, label: settings.themeExtension || settings.theme, colors: extensionLightSwatch }] });
     }
 
-    return createThemePicker('Theme', groups, current, value => {
+    return createThemePicker(t('Theme'), groups, current, value => {
       if (value.startsWith(extensionPrefix)) {
         void updateSetting('themeExtension', value.slice(extensionPrefix.length));
         return;
@@ -1391,28 +1431,32 @@ export function createSettingsModal(
   }
 
   function renderEditorTab(): void {
-    const fontSection = createSection('Font');
-    const fontFamilyField = createSelect('Font Family', fontFamilies, settings.fontFamily, value => {
-      void updateSetting('fontFamily', value);
-    });
+    const fontSection = createSection(t('Font'));
+    const fontFamilyField = createSelect(
+      t('Font Family'),
+      fontFamilies.map(o => ({ ...o, label: o.value === 'D2Coding' || o.value === 'ui-monospace' || o.value === 'system-ui' ? t(o.label) : o.label })),
+      settings.fontFamily,
+      value => {
+        void updateSetting('fontFamily', value);
+      });
     fontSection.appendChild(fontFamilyField);
-    const fontSizeField = createNumberStepper('Font Size', settings.fontSize, 10, 36, value => {
+    const fontSizeField = createNumberStepper(t('Font Size'), settings.fontSize, 10, 36, value => {
       void updateSetting('fontSize', value);
     });
     fontSection.appendChild(fontSizeField);
 
-    const themeSection = createSection('Theme');
+    const themeSection = createSection(t('Theme'));
     themeSection.appendChild(createThemeSelect());
     createElement('div', 'markedit-settings-hint', themeSection,
-      'Select a theme family here. Switch between Light Mode and Dark Mode in the View menu.');
+      t('Select a theme family here. Switch between Light Mode and Dark Mode in the View menu.'));
 
     const themeActions = createElement('div', 'markedit-settings-theme-actions', themeSection);
-    const moreThemesButton = createButton('Get More Themes...', () => {
+    const moreThemesButton = createButton(t('Get More Themes...'), () => {
       window.chromeUI?.openExtensionsManager('discover');
     }, 'markedit-chrome-button markedit-settings-more-themes');
     themeActions.appendChild(moreThemesButton);
 
-    const createSampleThemeButton = createButton('Create Sample Theme...', () => {
+    const createSampleThemeButton = createButton(t('Create Sample Theme...'), () => {
       void (async () => {
         try {
           const result = await invokeTauri<{ path?: string }>('extensions_create_sample_theme', {});
@@ -1427,41 +1471,41 @@ export function createSettingsModal(
     }, 'markedit-chrome-button');
     themeActions.appendChild(createSampleThemeButton);
 
-    const displaySection = createSection('Display');
-    displaySection.appendChild(createToggle('Line Numbers', settings.showLineNumbers, value => {
+    const displaySection = createSection(t('Display'));
+    displaySection.appendChild(createToggle(t('Line Numbers'), settings.showLineNumbers, value => {
       void updateSetting('showLineNumbers', value);
     }));
-    displaySection.appendChild(createToggle('Active Line Indicator', settings.showActiveLineIndicator, value => {
+    displaySection.appendChild(createToggle(t('Active Line Indicator'), settings.showActiveLineIndicator, value => {
       void updateSetting('showActiveLineIndicator', value);
     }));
-    const invisiblesField = createSelect('Invisible Characters', invisiblesOptions, settings.invisiblesBehavior, value => {
+    const invisiblesField = createSelect(t('Invisible Characters'), invisiblesOptions.map(o => ({ ...o, label: t(o.label) })), settings.invisiblesBehavior, value => {
       void updateSetting('invisiblesBehavior', value);
     });
     displaySection.appendChild(invisiblesField);
 
-    const editSection = createSection('Edit Behavior');
-    editSection.appendChild(createToggle('Line Wrapping', settings.lineWrapping, value => {
+    const editSection = createSection(t('Edit Behavior'));
+    editSection.appendChild(createToggle(t('Line Wrapping'), settings.lineWrapping, value => {
       void updateSetting('lineWrapping', value);
     }));
-    editSection.appendChild(createToggle('Typewriter Mode', settings.typewriterMode, value => {
+    editSection.appendChild(createToggle(t('Typewriter Mode'), settings.typewriterMode, value => {
       void updateSetting('typewriterMode', value);
     }));
-    editSection.appendChild(createToggle('Focus Mode', settings.focusMode, value => {
+    editSection.appendChild(createToggle(t('Focus Mode'), settings.focusMode, value => {
       void updateSetting('focusMode', value);
     }));
     editSection.appendChild(createSelect(
-      'Focus Mode Scope',
+      t('Focus Mode Scope'),
       [
-        { value: 'line', label: 'Line' },
-        { value: 'sentence', label: 'Sentence' },
-        { value: 'paragraph', label: 'Paragraph' },
+        { value: 'line', label: t('Line') },
+        { value: 'sentence', label: t('Sentence') },
+        { value: 'paragraph', label: t('Paragraph') },
       ],
       settings.focusModeScope ?? 'line',
       value => {
         void updateSetting('focusModeScope', value);
       },
     ));
-    editSection.appendChild(createToggle('Live Preview in Editor (Hybrid View)', settings.livePreview, value => {
+    editSection.appendChild(createToggle(t('Live Preview in Editor (Hybrid View)'), settings.livePreview, value => {
       void updateSetting('livePreview', value);
     }));
     createElement('div', 'markedit-settings-hint', editSection,
@@ -1472,14 +1516,14 @@ export function createSettingsModal(
       liveElementsGrid.classList.add('is-inactive');
     }
     const elementItems: Array<{ key: keyof LivePreviewElements; label: string }> = [
-      { key: 'tables', label: 'Tables' },
-      { key: 'images', label: 'Images' },
-      { key: 'diagrams', label: 'Diagrams (Mermaid / PlantUML / D2 / Dot)' },
-      { key: 'math', label: 'Math (LaTeX)' },
-      { key: 'embeds', label: 'Note Embeds (![[note]])' },
-      { key: 'callouts', label: 'Callouts, Blockquotes & Rules' },
-      { key: 'tasks', label: 'Task Checkboxes' },
-      { key: 'inlineSyntax', label: 'Hide Inactive Markdown Syntax' },
+      { key: 'tables', label: t('Tables') },
+      { key: 'images', label: t('Images') },
+      { key: 'diagrams', label: t('Diagrams (Mermaid / PlantUML / D2 / Dot)') },
+      { key: 'math', label: t('Math (LaTeX)') },
+      { key: 'embeds', label: t('Note Embeds (![[note]])') },
+      { key: 'callouts', label: t('Callouts, Blockquotes & Rules') },
+      { key: 'tasks', label: t('Task Checkboxes') },
+      { key: 'inlineSyntax', label: t('Hide Inactive Markdown Syntax') },
     ];
     for (const item of elementItems) {
       const checked = settings.livePreviewElements[item.key];
@@ -1491,54 +1535,54 @@ export function createSettingsModal(
         void updateSetting('livePreviewElements', nextElements);
       }));
     }
-    const lineHeightField = createSelect('Line Height', lineHeightOptions, settings.lineHeight, value => {
+    const lineHeightField = createSelect(t('Line Height'), lineHeightOptions.map(o => ({ ...o, label: t(o.label) })), settings.lineHeight, value => {
       void updateSetting('lineHeight', value);
     });
     editSection.appendChild(lineHeightField);
 
-    const indentSection = createSection('Indentation');
-    const tabBehaviorField = createSelect('Tab Key Behavior', tabKeyBehaviorOptions, settings.tabKeyBehavior, value => {
+    const indentSection = createSection(t('Indentation'));
+    const tabBehaviorField = createSelect(t('Tab Key Behavior'), tabKeyBehaviorOptions.map(o => ({ ...o, label: t(o.label) })), settings.tabKeyBehavior, value => {
       void updateSetting('tabKeyBehavior', value);
     });
     indentSection.appendChild(tabBehaviorField);
-    const indentUnitField = createSelect('Indent Unit', indentUnitOptions, settings.indentUnit, value => {
+    const indentUnitField = createSelect(t('Indent Unit'), indentUnitOptions.map(o => ({ ...o, label: t(o.label) })), settings.indentUnit, value => {
       void updateSetting('indentUnit', value);
     });
     indentSection.appendChild(indentUnitField);
   }
 
   function renderAssistantTab(): void {
-    const formatSection = createSection('Format Files');
-    formatSection.appendChild(createToggle('Insert Final Newline', settings.insertFinalNewline, value => {
+    const formatSection = createSection(t('Format Files'));
+    formatSection.appendChild(createToggle(t('Insert Final Newline'), settings.insertFinalNewline, value => {
       void updateSetting('insertFinalNewline', value);
     }));
-    formatSection.appendChild(createToggle('Trim Trailing Whitespace', settings.trimTrailingWhitespace, value => {
+    formatSection.appendChild(createToggle(t('Trim Trailing Whitespace'), settings.trimTrailingWhitespace, value => {
       void updateSetting('trimTrailingWhitespace', value);
     }));
 
-    const wordsSection = createSection('Words & Characters');
-    wordsSection.appendChild(createToggle('Suggest While Typing', settings.suggestWhileTyping, value => {
+    const wordsSection = createSection(t('Words & Characters'));
+    wordsSection.appendChild(createToggle(t('Suggest While Typing'), settings.suggestWhileTyping, value => {
       void updateSetting('suggestWhileTyping', value);
     }));
-    wordsSection.appendChild(createToggle('Auto Character Pairs', settings.autoCharacterPairs, value => {
+    wordsSection.appendChild(createToggle(t('Auto Character Pairs'), settings.autoCharacterPairs, value => {
       void updateSetting('autoCharacterPairs', value);
     }));
-    wordsSection.appendChild(createToggle('Smart Quotes', settings.smartQuotesEnabled, value => {
+    wordsSection.appendChild(createToggle(t('Smart Quotes'), settings.smartQuotesEnabled, value => {
       void updateSetting('smartQuotesEnabled', value);
     }));
-    wordsSection.appendChild(createToggle('Selection Floating Toolbar', settings.selectionToolbar, value => {
+    wordsSection.appendChild(createToggle(t('Selection Floating Toolbar'), settings.selectionToolbar, value => {
       void updateSetting('selectionToolbar', value);
     }));
 
-    const imageSection = createSection('Image Paste');
-    imageSection.appendChild(createTextField('Image Folder', settings.imagePasteFolder, 'assets or images/${documentBaseName}', value => {
+    const imageSection = createSection(t('Image Paste'));
+    imageSection.appendChild(createTextField(t('Image Folder'), settings.imagePasteFolder, 'assets or images/${documentBaseName}', value => {
       void updateSetting('imagePasteFolder', value);
     }));
     createElement(
       'div',
       'markedit-settings-note',
       imageSection,
-      'Relative to the document folder (e.g. assets, ., images/${documentBaseName}). Empty defaults to assets.',
+      t('Relative to the document folder (e.g. assets, ., images/${documentBaseName}). Empty defaults to assets.'),
     );
 
     renderTextReplacementsSection();
@@ -1556,9 +1600,9 @@ export function createSettingsModal(
     endKeyboardRecording = undefined;
 
     const { button, note, onCancel, onClear, onAssign } = options;
-    button.textContent = 'Press keys…';
+    button.textContent = t('Press keys…');
     button.classList.add('markedit-keybindings-recording');
-    note.textContent = 'Press a key combination. Esc cancels, Backspace clears.';
+    note.textContent = t('Press a key combination. Esc cancels, Backspace clears.');
 
     const finish = () => {
       endKeyboardRecording?.();
@@ -1593,13 +1637,13 @@ export function createSettingsModal(
         if (event.shiftKey) {
           held.push(displayKeyCombo('Shift'));
         }
-        button.textContent = held.length > 0 ? `${held.join('+')}+…` : 'Press keys…';
+        button.textContent = held.length > 0 ? `${held.join('+')}+…` : t('Press keys…');
         return;
       }
 
       const combo = keyComboFromEvent(event);
       if (combo === null) {
-        note.textContent = 'Add a modifier (Ctrl/Cmd, Alt or Shift) to the shortcut.';
+        note.textContent = t('Add a modifier (Ctrl/Cmd, Alt or Shift) to the shortcut.');
         return;
       }
       finish();
@@ -1614,31 +1658,31 @@ export function createSettingsModal(
   }
 
   function renderTextReplacementsSection(): void {
-    const section = createSection('Text Replacements & Shortcuts');
-    section.appendChild(createToggle('Enable Text Replacements & Shortcuts', settings.autoArrows, value => {
+    const section = createSection(t('Text Replacements & Shortcuts'));
+    section.appendChild(createToggle(t('Enable Text Replacements & Shortcuts'), settings.autoArrows, value => {
       void updateSetting('autoArrows', value);
     }));
     createElement(
       'p',
       'markedit-chrome-settings-help',
       section,
-      'Replace symbols as you type (-> →, != ≠, +- ±, ~= ≈, ... …, (c) ©), expand with Space/Tab/Enter (/date, /todo, /table, ;check, ;deg), or bind a keyboard shortcut to any symbol/snippet. Tokens: {{date}}, {{time}}, {{datetime}}, {{filename}}, $0 (cursor), \\n.',
+      t('Replace symbols as you type (-> →, != ≠, +- ±, ~= ≈, ... …, (c) ©), expand with Space/Tab/Enter (/date, /todo, /table, ;check, ;deg), or bind a keyboard shortcut to any symbol/snippet. Tokens: {{date}}, {{time}}, {{datetime}}, {{filename}}, $0 (cursor), \\n.'),
     );
 
     const toolbar = createElement('div', 'markedit-replacements-toolbar', section);
     const search = createElement('input', 'markedit-chrome-input markedit-replacements-search') as HTMLInputElement;
     search.type = 'search';
-    search.placeholder = 'Filter replacements and shortcuts';
+    search.placeholder = t('Filter replacements and shortcuts');
     search.value = replacementFilter;
     search.spellcheck = false;
     toolbar.appendChild(search);
 
     const catSelect = createElement('select', 'markedit-chrome-input markedit-replacements-filter') as HTMLSelectElement;
     for (const opt of [
-      { value: 'all', label: 'All' },
-      { value: 'symbols', label: 'Symbols' },
-      { value: 'snippets', label: 'Snippets' },
-      { value: 'custom', label: 'Custom' },
+      { value: 'all', label: t('All') },
+      { value: 'symbols', label: t('Symbols') },
+      { value: 'snippets', label: t('Snippets') },
+      { value: 'custom', label: t('Custom') },
     ]) {
       const option = createElement('option', '', catSelect, opt.label) as HTMLOptionElement;
       option.value = opt.value;
@@ -1650,11 +1694,11 @@ export function createSettingsModal(
 
     const table = createElement('div', 'markedit-replacements', section);
     const header = createElement('div', 'markedit-replacements-header', table);
-    createElement('div', '', header, 'On');
-    createElement('div', '', header, 'Trigger');
-    createElement('div', '', header, 'Mode');
-    createElement('div', '', header, 'Shortcut');
-    createElement('div', '', header, 'Replace With');
+    createElement('div', '', header, t('On'));
+    createElement('div', '', header, t('Trigger'));
+    createElement('div', '', header, t('Mode'));
+    createElement('div', '', header, t('Shortcut'));
+    createElement('div', '', header, t('Replace With'));
     createElement('div', '', header, '');
     const listBody = createElement('div', 'markedit-replacements-body', table);
     const note = createElement('div', 'markedit-keybindings-note', section);
@@ -1680,9 +1724,15 @@ export function createSettingsModal(
         ? undefined
         : KEYBINDING_ACTIONS.find(candidate => candidate.id === appConflict);
       if (conflictAction !== undefined) {
-        note.textContent = `Note: ${displayKeyCombo(normalized)} is also used by "${conflictAction.label}".`;
+        note.textContent = tf('Note: {combo} is also used by "{label}".', {
+          combo: displayKeyCombo(normalized),
+          label: t(conflictAction.label),
+        });
       } else {
-        note.textContent = `Shortcut ${displayKeyCombo(normalized)} assigned to ${targetRule.trigger || targetRule.replacement}.`;
+        note.textContent = tf('Shortcut {combo} assigned to {target}.', {
+          combo: displayKeyCombo(normalized),
+          target: targetRule.trigger || targetRule.replacement,
+        });
       }
       saveRules(rules);
     };
@@ -1704,7 +1754,7 @@ export function createSettingsModal(
       });
 
       if (visible.length === 0) {
-        createElement('div', 'markedit-keybindings-empty', listBody, 'No matching shortcuts.');
+        createElement('div', 'markedit-keybindings-empty', listBody, t('No matching shortcuts.'));
         return;
       }
 
@@ -1721,7 +1771,7 @@ export function createSettingsModal(
         const enabledBox = createElement('input', 'markedit-replacements-enabled', row) as HTMLInputElement;
         enabledBox.type = 'checkbox';
         enabledBox.checked = rule.enabled;
-        enabledBox.ariaLabel = `Enable ${label}`;
+        enabledBox.ariaLabel = tf('Enable {target}', { target: label });
         enabledBox.addEventListener('change', () => {
           rule.enabled = enabledBox.checked;
           saveRules(rules);
@@ -1732,7 +1782,7 @@ export function createSettingsModal(
         triggerInput.value = rule.trigger;
         triggerInput.placeholder = '-';
         triggerInput.spellcheck = false;
-        triggerInput.ariaLabel = 'Trigger';
+        triggerInput.ariaLabel = t('Trigger');
         triggerInput.addEventListener('change', () => {
           const next = triggerInput.value.trim();
           if (next.length === 0 && (rule.shortcut === undefined || rule.shortcut.length === 0)) {
@@ -1745,8 +1795,8 @@ export function createSettingsModal(
 
         const modeSelect = createElement('select', 'markedit-chrome-input markedit-replacements-mode', row) as HTMLSelectElement;
         for (const modeOpt of [
-          { value: 'instant', label: 'Instant' },
-          { value: 'boundary', label: 'Space/Tab' },
+          { value: 'instant', label: t('Instant') },
+          { value: 'boundary', label: t('Space/Tab') },
         ]) {
           const option = createElement('option', '', modeSelect, modeOpt.label) as HTMLOptionElement;
           option.value = modeOpt.value;
@@ -1754,14 +1804,14 @@ export function createSettingsModal(
             option.selected = true;
           }
         }
-        modeSelect.ariaLabel = `Mode for ${rule.trigger || rule.replacement}`;
+        modeSelect.ariaLabel = tf('Mode for {target}', { target: rule.trigger || rule.replacement });
         modeSelect.addEventListener('change', () => {
           rule.mode = modeSelect.value as TextReplacementMode;
           saveRules(rules);
         });
 
         const shortcutBtn = createButton(
-          rule.shortcut !== undefined ? displayKeyCombo(rule.shortcut) : 'Set key',
+          rule.shortcut !== undefined ? displayKeyCombo(rule.shortcut) : t('Set key'),
           () => {
             startComboRecorder({
               button: shortcutBtn,
@@ -1776,15 +1826,17 @@ export function createSettingsModal(
           },
           'markedit-chrome-button markedit-replacements-hotkey',
         ) as HTMLButtonElement;
-        shortcutBtn.title = rule.shortcut !== undefined ? `Shortcut: ${displayKeyCombo(rule.shortcut)}` : 'Click to record a shortcut key';
-        shortcutBtn.ariaLabel = `Shortcut for ${rule.trigger || rule.replacement}`;
+        shortcutBtn.title = rule.shortcut !== undefined
+          ? tf('Shortcut: {combo}', { combo: displayKeyCombo(rule.shortcut) })
+          : t('Click to record a shortcut key');
+        shortcutBtn.ariaLabel = tf('Shortcut for {target}', { target: rule.trigger || rule.replacement });
         row.appendChild(shortcutBtn);
 
         const outputInput = createElement('input', 'markedit-chrome-input markedit-replacements-output', row) as HTMLInputElement;
         outputInput.type = 'text';
         outputInput.value = formatReplacementInput(rule.replacement);
         outputInput.spellcheck = false;
-        outputInput.ariaLabel = `Replacement for ${rule.trigger || rule.replacement}`;
+        outputInput.ariaLabel = tf('Replacement for {target}', { target: rule.trigger || rule.replacement });
         outputInput.addEventListener('change', () => {
           const next = parseReplacementInput(outputInput.value);
           if (next.length === 0) {
@@ -1802,8 +1854,8 @@ export function createSettingsModal(
             saveRules(rules);
           }
         }, 'markedit-chrome-button markedit-keybindings-reset') as HTMLButtonElement;
-        delBtn.title = `Delete ${rule.trigger || rule.replacement}`;
-        delBtn.ariaLabel = `Delete ${rule.trigger || rule.replacement}`;
+        delBtn.title = tf('Delete {target}', { target: rule.trigger || rule.replacement });
+        delBtn.ariaLabel = tf('Delete {target}', { target: rule.trigger || rule.replacement });
         row.appendChild(delBtn);
       }
     };
@@ -1820,33 +1872,33 @@ export function createSettingsModal(
     const addBar = createElement('div', 'markedit-replacements-add', section);
     const newTrigger = createElement('input', 'markedit-chrome-input markedit-replacements-trigger', addBar) as HTMLInputElement;
     newTrigger.type = 'text';
-    newTrigger.placeholder = 'Trigger (e.g. /sig)';
+    newTrigger.placeholder = t('Trigger (e.g. /sig)');
     newTrigger.spellcheck = false;
 
     const newMode = createElement('select', 'markedit-chrome-input markedit-replacements-mode', addBar) as HTMLSelectElement;
     for (const modeOpt of [
-      { value: 'boundary', label: 'Space/Tab' },
-      { value: 'instant', label: 'Instant' },
+      { value: 'boundary', label: t('Space/Tab') },
+      { value: 'instant', label: t('Instant') },
     ]) {
       const option = createElement('option', '', newMode, modeOpt.label) as HTMLOptionElement;
       option.value = modeOpt.value;
     }
 
     let pendingShortcut: string | undefined;
-    const newShortcutBtn = createButton('Set key', () => {
+    const newShortcutBtn = createButton(t('Set key'), () => {
       startComboRecorder({
         button: newShortcutBtn,
         note,
         onCancel: () => {
-          newShortcutBtn.textContent = pendingShortcut !== undefined ? displayKeyCombo(pendingShortcut) : 'Set key';
+          newShortcutBtn.textContent = pendingShortcut !== undefined ? displayKeyCombo(pendingShortcut) : t('Set key');
         },
         onClear: () => {
           pendingShortcut = undefined;
-          newShortcutBtn.textContent = 'Set key';
+          newShortcutBtn.textContent = t('Set key');
         },
         onAssign: combo => {
           pendingShortcut = normalizeKeyCombo(combo) || undefined;
-          newShortcutBtn.textContent = pendingShortcut !== undefined ? displayKeyCombo(pendingShortcut) : 'Set key';
+          newShortcutBtn.textContent = pendingShortcut !== undefined ? displayKeyCombo(pendingShortcut) : t('Set key');
         },
       });
     }, 'markedit-chrome-button markedit-replacements-hotkey') as HTMLButtonElement;
@@ -1854,14 +1906,14 @@ export function createSettingsModal(
 
     const newOutput = createElement('input', 'markedit-chrome-input markedit-replacements-output', addBar) as HTMLInputElement;
     newOutput.type = 'text';
-    newOutput.placeholder = 'Replace with ({{date}}, $0, \\n)';
+    newOutput.placeholder = t('Replace with ({{date}}, $0, \\n)');
     newOutput.spellcheck = false;
 
     const addAction = () => {
       const trigger = newTrigger.value.trim();
       const replacement = parseReplacementInput(newOutput.value);
       if ((trigger.length === 0 && pendingShortcut === undefined) || replacement.length === 0) {
-        note.textContent = 'Enter a replacement and either a trigger or a shortcut key.';
+        note.textContent = t('Enter a replacement and either a trigger or a shortcut key.');
         return;
       }
       const nextRules = rules.filter(existing =>
@@ -1880,10 +1932,10 @@ export function createSettingsModal(
       });
       saveRules(nextRules);
     };
-    addBar.appendChild(createButton('Add', addAction, 'markedit-chrome-button markedit-replacements-add-btn'));
+    addBar.appendChild(createButton(t('Add'), addAction, 'markedit-chrome-button markedit-replacements-add-btn'));
 
     const actions = createElement('div', 'markedit-settings-actions', section);
-    actions.appendChild(createButton('Restore Default Shortcuts', () => {
+    actions.appendChild(createButton(t('Restore Default Shortcuts'), () => {
       saveRules(DEFAULT_TEXT_REPLACEMENTS.map(rule => ({ ...rule })));
     }, 'markedit-chrome-button'));
 
@@ -1891,27 +1943,34 @@ export function createSettingsModal(
   }
 
   function renderGeneralTab(): void {
-    const section = createSection('General');
-    section.appendChild(createSelect('On Startup', startupOptions, settings.startupBehavior, value => {
+    const section = createSection(t('General'));
+    section.appendChild(createSelect(t('On Startup'), startupOptions.map(o => ({ ...o, label: t(o.label) })), settings.startupBehavior, value => {
       void updateSetting('startupBehavior', value);
     }));
-    section.appendChild(createToggle('Check for Updates Automatically', settings.checkForUpdates, value => {
+    section.appendChild(createToggle(t('Check for Updates Automatically'), settings.checkForUpdates, value => {
       void updateSetting('checkForUpdates', value);
     }));
-    section.appendChild(createSelect('Appearance', appearanceOptions, settings.appearance, value => {
+    section.appendChild(createSelect(t('Appearance'), appearanceOptions.map(o => ({ ...o, label: t(o.label) })), settings.appearance, value => {
       void updateSetting('appearance', value);
     }));
-    section.appendChild(createSelect('New Filename Extension', extensionOptions, settings.newFilenameExtension, value => {
+    section.appendChild(createSelect(
+      t('Language'),
+      languageOptions.map(o => ({ ...o, label: o.value === 'system' ? t(o.label) : o.label })),
+      settings.language ?? 'system',
+      value => {
+        void updateSetting('language', value);
+      }));
+    section.appendChild(createSelect(t('New Filename Extension'), extensionOptions, settings.newFilenameExtension, value => {
       void updateSetting('newFilenameExtension', value);
     }));
-    section.appendChild(createSelect('Default Text Encoding', encodingOptions, settings.defaultTextEncoding, value => {
+    section.appendChild(createSelect(t('Default Text Encoding'), encodingOptions, settings.defaultTextEncoding, value => {
       void updateSetting('defaultTextEncoding', value);
     }));
-    section.appendChild(createSelect('Default Line Endings', lineBreakOptions, settings.defaultLineBreak, value => {
+    section.appendChild(createSelect(t('Default Line Endings'), lineBreakOptions, settings.defaultLineBreak, value => {
       void updateSetting('defaultLineBreak', value);
     }));
     const rendererSelect = createSelect(
-      'Markdown Parser',
+      t('Markdown Parser'),
       listMarkdownRenderers().map(engine => ({ value: engine.id, label: engine.name })),
       listMarkdownRenderers().some(e => e.id === settings.markdownRenderer) ? settings.markdownRenderer : 'super',
       value => {
@@ -1939,7 +1998,7 @@ export function createSettingsModal(
     window.addEventListener('markedit-renderers-changed', refreshParserOptions);
 
     const parserActions = createElement('div', 'markedit-settings-actions', section);
-    parserActions.appendChild(createButton('Manage Parsers…', () => {
+    parserActions.appendChild(createButton(t('Manage Parsers…'), () => {
       window.chromeUI?.openExtensionsManager('discover', 'parser');
     }, 'markedit-chrome-button'));
     // PlantUML, D2 and advanced Mermaid diagrams are rendered by a Kroki server; their source
@@ -1947,27 +2006,27 @@ export function createSettingsModal(
     renderDiagramSection();
 
     const actions = createElement('div', 'markedit-settings-actions', section);
-    actions.appendChild(createButton('Open settings.json', () => { void openSettingsFile(); }, 'markedit-chrome-button'));
-    actions.appendChild(createButton('Reset to Defaults', () => { void resetSettings(); }, 'markedit-chrome-button markedit-chrome-action-button'));
+    actions.appendChild(createButton(t('Open settings.json'), () => { void openSettingsFile(); }, 'markedit-chrome-button'));
+    actions.appendChild(createButton(t('Reset to Defaults'), () => { void resetSettings(); }, 'markedit-chrome-button markedit-chrome-action-button'));
   }
 
   function renderDiagramSection(): void {
     // PlantUML, D2 and Mermaid render locally (installed tools, bundled mermaid.js) and/or on a
     // Kroki server. With the server in use, diagram sources are sent there.
-    const diagramSection = createSection('Diagrams');
-    diagramSection.appendChild(createSelect('Diagram Rendering', diagramRenderingOptions, settings.diagramRendering, value => {
+    const diagramSection = createSection(t('Diagrams'));
+    diagramSection.appendChild(createSelect(t('Diagram Rendering'), diagramRenderingOptions.map(o => ({ ...o, label: t(o.label) })), settings.diagramRendering, value => {
       void updateSetting('diagramRendering', value);
     }));
-    diagramSection.appendChild(createSelect('Diagram Server', diagramServerOptions, settings.diagramServer, value => {
+    diagramSection.appendChild(createSelect(t('Diagram Server'), diagramServerOptions.map(o => ({ ...o, label: t(o.label) })), settings.diagramServer, value => {
       void updateSetting('diagramServer', value);
     }));
 
-    const toolsSection = createSection('External Applications');
+    const toolsSection = createSection(t('External Applications'));
     createElement(
       'p',
       'markedit-chrome-settings-help',
       toolsSection,
-      'SuperMark automatically locates non-embedded apps on your system. If an app is not found, enter its path or click Browse… to connect it manually.',
+      t('SuperMark automatically locates non-embedded apps on your system. If an app is not found, enter its path or click Browse… to connect it manually.'),
     );
 
     interface ExternalToolSpec {
@@ -2095,15 +2154,15 @@ export function createSettingsModal(
           if (entry.available) {
             const ver = entry.version !== undefined && entry.version !== null && entry.version.trim().length > 0
               ? entry.version.trim()
-              : 'installed';
-            refs.badge.textContent = `✓ Connected — ${ver}`;
+              : t('installed');
+            refs.badge.textContent = tf('✓ Connected — {version}', { version: ver });
           } else {
-            const errMsg = (entry.error ?? 'not found').replace(/^(not-installed|failed):\s*/, '');
-            refs.badge.textContent = `✗ Not Found — ${errMsg}`;
+            const errMsg = (entry.error ?? t('not found')).replace(/^(not-installed|failed):\s*/, '');
+            refs.badge.textContent = tf('✗ Not Found — {error}', { error: errMsg });
           }
         }
       } catch (error) {
-        status.textContent = `Could not inspect external tools: ${String(error)}`;
+        status.textContent = tf('Could not inspect external tools: {error}', { error: String(error) });
       }
     }
 
@@ -2123,7 +2182,7 @@ export function createSettingsModal(
           await refreshExternalTools(false, false);
         }
       } catch (error) {
-        status.textContent = `Could not select ${spec.label}: ${String(error)}`;
+        status.textContent = tf('Could not select {label}: {error}', { label: spec.label, error: String(error) });
       }
     }
 
@@ -2132,7 +2191,7 @@ export function createSettingsModal(
       const header = createElement('div', 'markedit-settings-ext-header', card);
       const titleGroup = createElement('div', 'markedit-settings-ext-titles', header);
       createElement('label', 'markedit-settings-field-label', titleGroup, spec.label);
-      createElement('span', 'markedit-settings-ext-purpose', titleGroup, spec.purpose);
+      createElement('span', 'markedit-settings-ext-purpose', titleGroup, t(spec.purpose));
 
       const controls = createElement('div', 'markedit-settings-ext-controls', card);
       const input = createElement('input', 'markedit-chrome-input markedit-settings-text markedit-settings-ext-input', controls) as HTMLInputElement;
@@ -2146,7 +2205,7 @@ export function createSettingsModal(
       });
 
       const browseBtn = createButton(
-        spec.tool === 'java' ? 'Browse OpenJDK…' : 'Browse…',
+        spec.tool === 'java' ? t('Browse OpenJDK…') : t('Browse…'),
         () => {
           void browseExternalTool(spec);
         },
@@ -2158,11 +2217,11 @@ export function createSettingsModal(
     }
 
     const actions = createElement('div', 'markedit-settings-actions', toolsSection);
-    actions.appendChild(createButton('Auto-Detect Tools', () => {
+    actions.appendChild(createButton(t('Auto-Detect Tools'), () => {
       void refreshExternalTools(true, true);
     }, 'markedit-chrome-button'));
-    actions.appendChild(createButton('Check Local Tools', () => { void checkLocalTools(status); }, 'markedit-chrome-button'));
-    actions.appendChild(createButton('Find OpenJDK', () => {
+    actions.appendChild(createButton(t('Check Local Tools'), () => { void checkLocalTools(status); }, 'markedit-chrome-button'));
+    actions.appendChild(createButton(t('Find OpenJDK'), () => {
       void findOpenJdkInstallations(status, applyJavaHome);
     }, 'markedit-chrome-button'));
     toolsSection.appendChild(status);
@@ -2171,7 +2230,7 @@ export function createSettingsModal(
   }
 
   async function findOpenJdkInstallations(status: HTMLElement, onSelect: (path: string) => void): Promise<void> {
-    status.textContent = 'Searching for OpenJDK installations…';
+    status.textContent = t('Searching for OpenJDK installations…');
     try {
       const result = await invokeTauri<{
         javaHome: string;
@@ -2181,12 +2240,12 @@ export function createSettingsModal(
       }[] | undefined>('find_java_installations');
       status.replaceChildren();
       if (result === undefined) {
-        status.textContent = 'OpenJDK discovery is only available in the desktop app.';
+        status.textContent = t('OpenJDK discovery is only available in the desktop app.');
         return;
       }
       if (result.length === 0) {
         const emptyRow = createElement('div', 'is-missing', status);
-        emptyRow.textContent = '✗ No OpenJDK / Java installation found. Install OpenJDK (e.g. brew install openjdk) or use Browse OpenJDK….';
+        emptyRow.textContent = t('✗ No OpenJDK / Java installation found. Install OpenJDK (e.g. brew install openjdk) or use Browse OpenJDK….');
         return;
       }
 
@@ -2196,7 +2255,7 @@ export function createSettingsModal(
         const ver = item.version ?? 'OpenJDK';
         label.textContent = `✓ ${ver} [${item.source}] — ${item.javaHome}`;
         const useBtn = createButton(
-          settings.javaHome === item.javaHome ? 'In Use' : 'Use',
+          settings.javaHome === item.javaHome ? t('In Use') : t('Use'),
           () => {
             onSelect(item.javaHome);
             void findOpenJdkInstallations(status, onSelect);
@@ -2210,19 +2269,19 @@ export function createSettingsModal(
       }
 
       if (settings.javaHome.trim().length > 0) {
-        const autoBtn = createButton('Reset to Auto-detect', () => {
+        const autoBtn = createButton(t('Reset to Auto-detect'), () => {
           onSelect('');
           void findOpenJdkInstallations(status, onSelect);
         }, 'markedit-chrome-button markedit-settings-java-use');
         status.appendChild(autoBtn);
       }
     } catch (error) {
-      status.textContent = `Could not search for OpenJDK: ${String(error)}`;
+      status.textContent = tf('Could not search for OpenJDK: {error}', { error: String(error) });
     }
   }
 
   async function checkLocalTools(status: HTMLElement): Promise<void> {
-    status.textContent = 'Checking…';
+    status.textContent = t('Checking…');
     try {
       const result = await invokeTauri<{ tool: string; available: boolean; version?: string | null; error?: string | null }[] | undefined>('diagram_tools_status');
       status.replaceChildren();
@@ -2238,15 +2297,15 @@ export function createSettingsModal(
                 ? 'Graphviz'
                 : tool.tool;
         row.textContent = tool.available
-          ? `✓ ${name}: ${tool.version ?? 'installed'}`
-          : `✗ ${name}: ${(tool.error ?? 'not found').replace(/^(not-installed|failed):\s*/, '')}`;
+          ? `✓ ${name}: ${tool.version ?? t('installed')}`
+          : `✗ ${name}: ${(tool.error ?? t('not found')).replace(/^(not-installed|failed):\s*/, '')}`;
       }
       createElement('div', 'is-available', status, '✓ Mermaid: bundled mermaid.js');
       if ((result ?? []).length === 0) {
-        status.textContent = 'Local tools can only be checked in the desktop app.';
+        status.textContent = t('Local tools can only be checked in the desktop app.');
       }
     } catch (error) {
-      status.textContent = `Could not check local tools: ${String(error)}`;
+      status.textContent = tf('Could not check local tools: {error}', { error: String(error) });
     }
   }
 
@@ -2256,17 +2315,17 @@ export function createSettingsModal(
    * and using this table are interchangeable.
    */
   function renderKeyboardSection(): void {
-    const section = createSection('Keyboard Shortcuts');
+    const section = createSection(t('Keyboard Shortcuts'));
     createElement(
       'p',
       'markedit-chrome-settings-help',
       section,
-      'Click a shortcut and press the new keys. Esc cancels, Backspace clears. Shortcuts are saved as JSON in settings.json.',
+      t('Click a shortcut and press the new keys. Esc cancels, Backspace clears. Shortcuts are saved as JSON in settings.json.'),
     );
 
     const search = createElement('input', 'markedit-chrome-input markedit-keybindings-search') as HTMLInputElement;
     search.type = 'search';
-    search.placeholder = 'Filter commands';
+    search.placeholder = t('Filter commands');
     search.value = keyboardFilter;
     search.spellcheck = false;
     section.appendChild(search);
@@ -2301,9 +2360,15 @@ export function createSettingsModal(
         ? KEYBINDING_ACTIONS.find(candidate => candidate.id === conflict)
         : undefined;
       if (conflictAction !== undefined) {
-        note.textContent = `${displayKeyCombo(normalized)} was reassigned from ${conflictAction.label}.`;
+        note.textContent = tf('{combo} was reassigned from {label}.', {
+          combo: displayKeyCombo(normalized),
+          label: t(conflictAction.label),
+        });
       } else {
-        note.textContent = `${action.label} is now ${displayKeyCombo(normalized)}.`;
+        note.textContent = tf('{label} is now {combo}.', {
+          label: t(action.label),
+          combo: displayKeyCombo(normalized),
+        });
       }
       void updateSetting('keybindings', JSON.stringify(map, null, 2));
     }
@@ -2320,7 +2385,7 @@ export function createSettingsModal(
       if (!changed) {
         return;
       }
-      note.textContent = 'Shortcut reset to its default.';
+      note.textContent = t('Shortcut reset to its default.');
       void updateSetting('keybindings', JSON.stringify(map, null, 2));
     }
 
@@ -2337,8 +2402,8 @@ export function createSettingsModal(
     function renderRows(): void {
       table.replaceChildren();
       const header = createElement('div', 'markedit-keybindings-header', table);
-      createElement('span', '', header, 'Command');
-      createElement('span', '', header, 'Keybinding');
+      createElement('span', '', header, t('Command'));
+      createElement('span', '', header, t('Keybinding'));
       createElement('span', '', header, '');
 
       const effective = effectiveKeybindings(settings.keybindings);
@@ -2349,36 +2414,37 @@ export function createSettingsModal(
         const actions = KEYBINDING_ACTIONS.filter(action => action.category === category && (
           filter === ''
           || action.label.toLowerCase().includes(filter)
+          || t(action.label).toLowerCase().includes(filter)
           || action.id.toLowerCase().includes(filter)
         ));
         if (actions.length === 0) {
           continue;
         }
 
-        createElement('div', 'markedit-keybindings-group', table, category);
+        createElement('div', 'markedit-keybindings-group', table, t(category));
         for (const action of actions) {
           shown += 1;
           const row = createElement('div', 'markedit-keybindings-row', table);
-          createElement('span', 'markedit-keybindings-command', row, action.label);
+          createElement('span', 'markedit-keybindings-command', row, t(action.label));
 
           const combo = Object.keys(effective).find(key => effective[key] === action.id);
           const button = createElement('button', 'markedit-chrome-button markedit-keybindings-combo') as HTMLButtonElement;
           button.type = 'button';
-          button.textContent = combo === undefined ? 'Unassigned' : displayKeyCombo(combo);
-          button.title = 'Click, then press the new keys';
+          button.textContent = combo === undefined ? t('Unassigned') : displayKeyCombo(combo);
+          button.title = t('Click, then press the new keys');
           button.addEventListener('click', () => startRecording(action.id, button));
           row.appendChild(button);
 
           const reset = createElement('button', 'markedit-chrome-button markedit-keybindings-reset', row, '↺') as HTMLButtonElement;
           reset.type = 'button';
-          reset.title = 'Reset to default';
+          reset.title = t('Reset to default');
           reset.disabled = userComboForAction(settings.keybindings, action.id) === undefined;
           reset.addEventListener('click', () => clearBinding(action.id));
         }
       }
 
       if (shown === 0) {
-        createElement('div', 'markedit-keybindings-empty', table, 'No matching commands.');
+        createElement('div', 'markedit-keybindings-empty', table, t('No matching commands.'));
       }
     }
 
@@ -2391,26 +2457,29 @@ export function createSettingsModal(
   }
 
   function renderWindowTab(): void {
-    const section = createSection('Window');
-    section.appendChild(createToggle('Reduce Transparency', settings.reduceTransparency, value => {
+    const section = createSection(t('Window'));
+    section.appendChild(createToggle(t('Reduce Transparency'), settings.reduceTransparency, value => {
       void updateSetting('reduceTransparency', value);
     }));
 
-    const uiSection = createSection('Interface Typography');
+    const uiSection = createSection(t('Interface Typography'));
     const systemSize = Math.round(getSystemDisplayFontSize());
     const usingSystemDefault = settings.uiFontSize <= 0;
     const displayedSize = usingSystemDefault ? systemSize : settings.uiFontSize;
     const currentUiFamily = settings.uiFontFamily ?? '';
 
-    const familyOptions = uiFontFamilies.some(option => option.value === currentUiFamily)
+    const familyOptions = (uiFontFamilies.some(option => option.value === currentUiFamily)
       ? uiFontFamilies
-      : [...uiFontFamilies, { value: currentUiFamily, label: currentUiFamily }];
-    uiSection.appendChild(createSelect('UI Font', familyOptions, currentUiFamily, value => {
+      : [...uiFontFamilies, { value: currentUiFamily, label: currentUiFamily }]).map(option => ({
+      ...option,
+      label: option.value === '' || option.value.startsWith('ui-') ? t(option.label) : option.label,
+    }));
+    uiSection.appendChild(createSelect(t('UI Font'), familyOptions, currentUiFamily, value => {
       void updateSetting('uiFontFamily', value);
     }));
 
     uiSection.appendChild(createNumberStepper(
-      'UI Font Size (px)',
+      t('UI Font Size (px)'),
       displayedSize,
       MIN_UI_FONT_SIZE,
       MAX_UI_FONT_SIZE,
@@ -2424,13 +2493,13 @@ export function createSettingsModal(
       'markedit-settings-hint',
       uiSection,
       usingSystemDefault
-        ? `Following system UI font and display size (${systemSize}px). Adjust to customize sidebar, tabs, menus, and dialogs independently of editor font.`
-        : `Custom UI font size (${settings.uiFontSize}px). System display default is ${systemSize}px.`,
+        ? tf('Following system UI font and display size ({size}px). Adjust to customize sidebar, tabs, menus, and dialogs independently of editor font.', { size: systemSize })
+        : tf('Custom UI font size ({size}px). System display default is {systemSize}px.', { size: settings.uiFontSize, systemSize }),
     );
 
     const actions = createElement('div', 'markedit-settings-actions', uiSection);
     const resetUiFontBtn = createButton(
-      `Use System Default (${systemSize}px)`,
+      tf('Use System Default ({size}px)', { size: systemSize }),
       () => {
         void updateSetting('uiFontSize', 0);
         if (currentUiFamily !== '') {
@@ -2442,22 +2511,25 @@ export function createSettingsModal(
     resetUiFontBtn.disabled = usingSystemDefault && currentUiFamily === '';
     actions.appendChild(resetUiFontBtn);
 
-    const sidebarSection = createSection('Folder Tree & Sidebar Typography');
+    const sidebarSection = createSection(t('Folder Tree & Sidebar Typography'));
     const inheritedSidebarSize = Math.max(MIN_UI_FONT_SIZE, Math.round(displayedSize * 0.92));
     const currentSidebarSize = settings.sidebarFontSize ?? 0;
     const usingInheritedSidebarSize = currentSidebarSize <= 0;
     const displayedSidebarSize = usingInheritedSidebarSize ? inheritedSidebarSize : currentSidebarSize;
     const currentSidebarFamily = settings.sidebarFontFamily ?? '';
 
-    const sidebarFamilyOptions = sidebarFontFamilies.some(option => option.value === currentSidebarFamily)
+    const sidebarFamilyOptions = (sidebarFontFamilies.some(option => option.value === currentSidebarFamily)
       ? sidebarFontFamilies
-      : [...sidebarFontFamilies, { value: currentSidebarFamily, label: currentSidebarFamily }];
-    sidebarSection.appendChild(createSelect('Folder Tree Font', sidebarFamilyOptions, currentSidebarFamily, value => {
+      : [...sidebarFontFamilies, { value: currentSidebarFamily, label: currentSidebarFamily }]).map(option => ({
+      ...option,
+      label: option.value === '' || option.value === 'system-ui' || option.value.startsWith('ui-') ? t(option.label) : option.label,
+    }));
+    sidebarSection.appendChild(createSelect(t('Folder Tree Font'), sidebarFamilyOptions, currentSidebarFamily, value => {
       void updateSetting('sidebarFontFamily', value);
     }));
 
     sidebarSection.appendChild(createNumberStepper(
-      'Folder Tree Font Size (px)',
+      t('Folder Tree Font Size (px)'),
       displayedSidebarSize,
       MIN_UI_FONT_SIZE,
       MAX_UI_FONT_SIZE,
@@ -2471,13 +2543,13 @@ export function createSettingsModal(
       'markedit-settings-hint',
       sidebarSection,
       usingInheritedSidebarSize
-        ? `Following UI font size (${inheritedSidebarSize}px). Customize Folder Tree, Outline, Git, and Sidebar fonts independently.`
-        : `Custom Folder Tree font size (${currentSidebarSize}px).`,
+        ? tf('Following UI font size ({size}px). Customize Folder Tree, Outline, Git, and Sidebar fonts independently.', { size: inheritedSidebarSize })
+        : tf('Custom Folder Tree font size ({size}px).', { size: currentSidebarSize }),
     );
 
     const sidebarActions = createElement('div', 'markedit-settings-actions', sidebarSection);
     const resetSidebarFontBtn = createButton(
-      `Follow UI Font (${inheritedSidebarSize}px)`,
+      tf('Follow UI Font ({size}px)', { size: inheritedSidebarSize }),
       () => {
         void updateSetting('sidebarFontSize', 0);
         if (currentSidebarFamily !== '') {
@@ -2504,7 +2576,7 @@ export function createSettingsModal(
         : (extension.lightColors ?? extension.darkColors);
       options.push({
         value: `extension:${extension.capability}`,
-        label: `${extension.label} (Extension)`,
+        label: tf('{label} (Extension)', { label: extension.label }),
         colors: swatch?.split(','),
       });
     }
@@ -2517,7 +2589,7 @@ export function createSettingsModal(
       options.unshift({ value: previewStyleThemeKey, label: previewStyleThemeKey });
     }
     const active = activePreviewThemeKey();
-    return options.map(option => option.value === active ? { ...option, label: `${option.label} — Current` } : option);
+    return options.map(option => option.value === active ? { ...option, label: tf('{label} — Current', { label: option.label }) } : option);
   }
 
   /** Background and text colors for the sample: the theme's swatch, or the editor's colors for the theme in use. */
@@ -2545,21 +2617,21 @@ export function createSettingsModal(
   }
 
   function renderPreviewTab(): void {
-    const guidelinesSection = createSection('SuperMark Format');
-    guidelinesSection.appendChild(createToggle('SuperMark Caption Guidelines', settings.supermarkCaptionGuidelines, value => {
+    const guidelinesSection = createSection(t('SuperMark Format'));
+    guidelinesSection.appendChild(createToggle(t('SuperMark Caption Guidelines'), settings.supermarkCaptionGuidelines, value => {
       void updateSetting('supermarkCaptionGuidelines', value);
     }));
     createElement('div', 'markedit-settings-hint', guidelinesSection,
-      'Applies SuperMark Caption Guideline conventions for diagrams, tables, code blocks, and figures.');
+      t('Applies SuperMark Caption Guideline conventions for diagrams, tables, code blocks, and figures.'));
 
-    guidelinesSection.appendChild(createToggle('Execute Code Chunks', settings.enableCodeExecution, value => {
+    guidelinesSection.appendChild(createToggle(t('Execute Code Chunks'), settings.enableCodeExecution, value => {
       void updateSetting('enableCodeExecution', value);
     }));
-    guidelinesSection.appendChild(createNumberStepper('Code Execution Timeout (s)', settings.codeExecutionTimeoutSeconds, 1, 60, value => {
+    guidelinesSection.appendChild(createNumberStepper(t('Code Execution Timeout (s)'), settings.codeExecutionTimeoutSeconds, 1, 60, value => {
       void updateSetting('codeExecutionTimeoutSeconds', value);
     }));
     createElement('div', 'markedit-settings-hint', guidelinesSection,
-      'Allows running {python run}, {js run}, and {sh run} chunks only in documents with execute: true in frontmatter. Only enable for trusted documents.');
+      t('Allows running {python run}, {js run}, and {sh run} chunks only in documents with execute: true in frontmatter. Only enable for trusted documents.'));
 
     const options = previewStyleThemeOptions();
     const current = options.find(option => option.value === previewStyleThemeKey);
@@ -2567,13 +2639,13 @@ export function createSettingsModal(
     // Edited in place while a control is being dragged; saved on change.
     let draft: PreviewThemeStyle = { ...(settings.previewThemeStyles[previewStyleThemeKey] ?? {}) };
 
-    const themeSection = createSection('Theme');
-    themeSection.appendChild(createSelect('Customize Preview For', options, previewStyleThemeKey, value => {
+    const themeSection = createSection(t('Theme'));
+    themeSection.appendChild(createSelect(t('Customize Preview For'), options, previewStyleThemeKey, value => {
       previewStyleThemeKey = value;
       render();
     }));
     createElement('div', 'markedit-settings-hint', themeSection,
-      'Each theme keeps its own preview styles. Empty fields use the theme\'s defaults.');
+      t("Each theme keeps its own preview styles. Empty fields use the theme's defaults."));
 
     const preset = previewThemePreset(previewStyleThemeKey);
     const sample = createElement('div', 'markedit-settings-preview-sample', themeSection);
@@ -2587,24 +2659,24 @@ export function createSettingsModal(
       (sampleNodes[id] ??= []).push(node);
       return node;
     };
-    addSample('h1', 'div', 'Heading 1');
-    addSample('h2', 'div', 'Heading 2');
-    addSample('h3', 'div', 'Heading 3');
-    const paragraph = addSample('body', 'div', 'Body text with a ');
-    addSample('link', 'span', 'link', paragraph);
-    paragraph.appendChild(document.createTextNode(' and '));
-    addSample('code', 'span', 'inline code', paragraph);
+    addSample('h1', 'div', t('Heading 1'));
+    addSample('h2', 'div', t('Heading 2'));
+    addSample('h3', 'div', t('Heading 3'));
+    const paragraph = addSample('body', 'div', t('Body text with a '));
+    addSample('link', 'span', t('link') || t('Link'), paragraph);
+    paragraph.appendChild(document.createTextNode(t(' and ')));
+    addSample('code', 'span', t('inline code'), paragraph);
     paragraph.appendChild(document.createTextNode('.'));
-    addSample('h4', 'div', 'Heading 4');
-    addSample('h5', 'div', 'Heading 5');
-    addSample('h6', 'div', 'Heading 6');
-    addSample('blockquote', 'div', 'A blockquote.');
+    addSample('h4', 'div', t('Heading 4'));
+    addSample('h5', 'div', t('Heading 5'));
+    addSample('h6', 'div', t('Heading 6'));
+    addSample('blockquote', 'div', t('A blockquote.'));
     const table = createElement('table', 'markedit-preview-table', sample);
     const headerRow = createElement('tr', '', createElement('thead', '', table));
-    createElement('th', '', headerRow, 'Table');
-    createElement('th', '', headerRow, 'Header');
+    createElement('th', '', headerRow, t('Table'));
+    createElement('th', '', headerRow, t('Header'));
     const tableBody = createElement('tbody', '', table);
-    for (const row of [['Row', 'One'], ['Row', 'Two']]) {
+    for (const row of [[t('Row'), t('One')], [t('Row'), t('Two')]]) {
       const tableRow = createElement('tr', '', tableBody);
       for (const cell of row) {
         createElement('td', '', tableRow, cell);
@@ -2650,23 +2722,24 @@ export function createSettingsModal(
       applyDraft(persist);
     };
 
-    const styleSection = createSection('Typography');
+    const styleSection = createSection(t('Typography'));
     const grid = createElement('div', 'markedit-settings-preview-styles', styleSection);
-    for (const heading of ['', 'Font', 'Size', 'Weight', 'Color', '']) {
+    for (const heading of ['', t('Font'), t('Size'), t('Weight'), t('Color'), '']) {
       createElement('div', 'markedit-settings-preview-styles-header', grid, heading);
     }
 
     for (const element of previewStyleElements) {
       const style = draft[element.id] ?? {};
-      createElement('div', 'markedit-settings-preview-styles-label', grid, element.label);
+      const elemLabel = t(element.label);
+      createElement('div', 'markedit-settings-preview-styles-label', grid, elemLabel);
 
       const font = createElement('input', 'markedit-chrome-input markedit-settings-text');
       font.type = 'text';
       font.value = style.fontFamily ?? '';
-      font.placeholder = 'Default';
+      font.placeholder = t('Default');
       font.spellcheck = false;
       font.setAttribute('list', 'markedit-settings-preview-fonts');
-      font.setAttribute('aria-label', `${element.label} font`);
+      font.setAttribute('aria-label', tf('{label} font', { label: elemLabel }));
       font.dataset.element = element.id;
       font.dataset.property = 'fontFamily';
       font.addEventListener('change', () => {
@@ -2680,8 +2753,8 @@ export function createSettingsModal(
       size.max = String(maxPreviewFontSize);
       size.value = style.fontSize !== undefined ? String(style.fontSize) : '';
       const defaultSize = presetFontSize(preset, element.id);
-      size.placeholder = defaultSize !== undefined ? String(defaultSize) : 'Auto';
-      size.setAttribute('aria-label', `${element.label} size`);
+      size.placeholder = defaultSize !== undefined ? String(defaultSize) : t('Auto');
+      size.setAttribute('aria-label', tf('{label} size', { label: elemLabel }));
       size.dataset.element = element.id;
       size.dataset.property = 'fontSize';
       size.addEventListener('change', () => {
@@ -2692,11 +2765,11 @@ export function createSettingsModal(
 
       const weight = createElement('select', 'markedit-chrome-input markedit-settings-select');
       for (const option of previewFontWeights) {
-        const node = createElement('option', '', weight, option.label);
+        const node = createElement('option', '', weight, t(option.label));
         node.value = option.value;
       }
       weight.value = style.fontWeight !== undefined ? String(style.fontWeight) : '';
-      weight.setAttribute('aria-label', `${element.label} weight`);
+      weight.setAttribute('aria-label', tf('{label} weight', { label: elemLabel }));
       weight.dataset.element = element.id;
       weight.dataset.property = 'fontWeight';
       weight.addEventListener('change', () => {
@@ -2708,8 +2781,8 @@ export function createSettingsModal(
       color.type = 'color';
       color.value = style.color ?? presetColor(preset, element.id) ?? toHexColor(sampleColors.text);
       color.classList.toggle('is-unset', style.color === undefined);
-      color.title = style.color === undefined ? 'Theme default' : style.color;
-      color.setAttribute('aria-label', `${element.label} color`);
+      color.title = style.color === undefined ? t('Theme default') : style.color;
+      color.setAttribute('aria-label', tf('{label} color', { label: elemLabel }));
       color.dataset.element = element.id;
       color.dataset.property = 'color';
       color.addEventListener('input', () => {
@@ -2724,7 +2797,7 @@ export function createSettingsModal(
       const reset = createButton('↺', () => {
         updateElement(element.id, { fontFamily: undefined, fontSize: undefined, fontWeight: undefined, color: undefined }, true);
       }, 'markedit-chrome-button markedit-settings-preview-reset');
-      reset.title = `Reset ${element.label}`;
+      reset.title = tf('Reset {label}', { label: elemLabel });
       reset.disabled = draft[element.id] === undefined;
       grid.appendChild(reset);
     }
@@ -2736,7 +2809,7 @@ export function createSettingsModal(
     }
 
     const actions = createElement('div', 'markedit-settings-actions', styleSection);
-    const resetAll = createButton('Reset This Theme', () => {
+    const resetAll = createButton(t('Reset This Theme'), () => {
       draft = {};
       applyDraft(true);
     }, 'markedit-chrome-button markedit-settings-preview-reset-all');
@@ -2747,9 +2820,11 @@ export function createSettingsModal(
   }
 
   function renderTabs(): void {
+    titleEl.textContent = t('Settings');
     for (const key of Object.keys(tabs) as SettingsTab[]) {
       const button = tabButtons.get(key);
       if (button !== undefined) {
+        button.textContent = t(tabs[key]);
         button.classList.toggle('markedit-chrome-active', activeTab === key);
       }
     }

@@ -1,6 +1,7 @@
 import { EditorSelection, SelectionRange } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { isComposing } from '../common/store';
+import { t } from './i18n';
 
 export type SelectionFormatAction =
   | 'bold'
@@ -177,15 +178,15 @@ export function setupSelectionToolbar(): SelectionToolbarHandle {
   const toolbar = document.createElement('div');
   toolbar.className = 'markedit-chrome-panel markedit-selection-toolbar';
   toolbar.setAttribute('role', 'toolbar');
-  toolbar.setAttribute('aria-label', 'Formatting toolbar');
+  toolbar.setAttribute('aria-label', t('Formatting toolbar'));
   toolbar.hidden = true;
 
   for (const item of SELECTION_TOOLBAR_BUTTONS) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `markedit-selection-toolbar-btn is-${item.action}`;
-    button.title = item.title;
-    button.textContent = item.label;
+    button.title = t(item.title);
+    button.textContent = item.label === 'Link' || item.label === 'Note' ? t(item.label) : item.label;
     button.addEventListener('mousedown', event => {
       event.preventDefault();
       event.stopPropagation();

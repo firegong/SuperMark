@@ -25,7 +25,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const DEFAULT_REGISTRY_URL: &str =
     "https://raw.githubusercontent.com/firegong/SuperMark-extensions/main/index.json";
 pub const DEFAULT_EXPORT_REGISTRY_URL: &str =
-    "https://raw.githubusercontent.com/firegong/SuperMark-export-extensions/main/index.json";
+    "https://raw.githubusercontent.com/firegong/SuperMark-extensions/main/index.json";
 pub const SCHEMA_URL: &str =
     "https://raw.githubusercontent.com/MarkEdit-app/schemas/main/extensions.json";
 
@@ -33,6 +33,13 @@ pub const SCHEMA_URL: &str =
 pub fn is_legacy_markedit_registry_url(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
     lower.contains("markedit-app/extensions")
+}
+
+/// True when `url` points to either upstream MarkEdit's extensions registry or the retired
+/// split `SuperMark-export-extensions` repo before consolidation into `SuperMark-extensions`.
+pub fn is_legacy_consolidated_registry_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("markedit-app/extensions") || lower.contains("firegong/supermark-export-extensions")
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

@@ -12,6 +12,7 @@ import { listExporters } from '../modules/exporters';
 import { closeReferencePane } from './referencePane';
 import { createAlertModal } from './alertModal';
 import { createElement } from './utils';
+import { t as tr, tf } from './i18n';
 
 export type PaletteMode = 'file' | 'command' | 'heading' | 'line';
 
@@ -303,23 +304,118 @@ function getLinePrefixCommand(prefix: string): () => void {
 }
 
 function buildManuscriptCompileCommands(ui: () => ChromeUI | undefined): PaletteCommand[] {
+  const writingCat = tr('Writing');
+  const pubCat = tr('Publishing');
   return [
     {
       id: 'openCompileModal',
-      category: 'Publishing',
-      label: 'Compile Book / Build EPUB…',
+      category: pubCat,
+      label: tr('Compile Book / Build EPUB…'),
       keybindingActionId: 'openCompileModal',
-      keywords: ['compile', 'build', 'epub', 'book', 'scrivener', '전자책', '컴파일', '빌드'],
+      keywords: ['compile', 'build', 'epub', 'book', '전자책', '컴파일', '빌드'],
       run: () => ui()?.openCompileModal?.(),
     },
     {
       id: 'quickCompileBook',
-      category: 'Publishing',
-      label: 'Quick Compile Active Profile',
+      category: pubCat,
+      label: tr('Quick Compile Active Profile'),
       keywords: ['compile', 'build', 'epub', 'quick', '빠른 빌드'],
       run: () => ui()?.quickCompile?.(),
     },
+    {
+      id: 'openCorkboardModal',
+      category: writingCat,
+      label: tr('Corkboard & Outliner'),
+      keywords: ['corkboard', 'outliner', 'synopsis', 'card', '코르크보드', '아웃라이너'],
+      run: () => ui()?.openCorkboardModal?.(),
+    },
+    {
+      id: 'openScriveningsModal',
+      category: writingCat,
+      label: tr('Continuous Folder View'),
+      keywords: ['continuous', 'folder', 'chapters', '연속 보기', '통독'],
+      run: () => ui()?.openScriveningsModal?.(),
+    },
+    {
+      id: 'openDualEditorPane',
+      category: writingCat,
+      label: tr('Dual-File Split Editor'),
+      keywords: ['split', 'dual', 'bilingual', 'side by side', '이중 편집', '번역'],
+      run: () => ui()?.openDualEditorPane?.(),
+    },
+    {
+      id: 'openSnapshotsModal',
+      category: writingCat,
+      label: tr('Snapshots & Diff'),
+      keywords: ['snapshot', 'diff', 'compare', '스냅샷', '비교'],
+      run: () => ui()?.openSnapshotsModal?.(),
+    },
+    {
+      id: 'toggleWritingInspector',
+      category: writingCat,
+      label: tr('Toggle Writing Inspector'),
+      keywords: ['inspector', 'notes', 'glossary', 'comments', '인스펙터', '메모', '용어집'],
+      run: () => ui()?.toggleWritingInspector?.(),
+    },
+    {
+      id: 'openTargetsModal',
+      category: writingCat,
+      label: tr('Writing Targets & Sprint Timer'),
+      keywords: ['target', 'goal', 'sprint', 'timer', '목표', '스프린트'],
+      run: () => ui()?.openTargetsModal?.(),
+    },
+    {
+      id: 'toggleStyleCheck',
+      category: writingCat,
+      label: tr('Toggle Style & Repetition Check'),
+      keywords: ['style', 'repetition', 'filler', 'long sentence', '문체', '반복'],
+      run: () => ui()?.toggleStyleCheck?.(),
+    },
+    {
+      id: 'togglePosHighlight',
+      category: writingCat,
+      label: tr('Parts of Speech Highlight'),
+      keywords: ['pos', 'syntax', 'grammar', 'noun', 'verb', 'adjective', 'adverb', '품사', '문법', '하이라이트', '品詞'],
+      run: () => ui()?.togglePosHighlight?.(),
+    },
+    {
+      id: 'openManuscriptReportModal',
+      category: writingCat,
+      label: tr('Manuscript Report'),
+      keywords: ['analytics', 'report', 'heatmap', 'balance', 'dialogue', '분석', '리포트', '히트맵'],
+      run: () => ui()?.openManuscriptReportModal?.(),
+    },
+    {
+      id: 'toggleReadAloudBar',
+      category: writingCat,
+      label: tr('Read Aloud'),
+      keywords: ['read aloud', 'speech', 'tts', 'voice', 'listen', '낭독', '읽어주기', '음성'],
+      run: () => ui()?.toggleReadAloudBar?.(),
+    },
+    {
+      id: 'captureAlternateTake',
+      category: writingCat,
+      label: tr('Alternate Takes (Selection)'),
+      keywords: ['alternate', 'takes', 'version', 'compare', 'paragraph', '대안', '문단', '비교'],
+      run: () => ui()?.captureAlternateTake?.(),
+    },
+    {
+      id: 'openRevisionModal',
+      category: writingCat,
+      label: tr('Revision Tracking'),
+      keywords: ['revision', 'change bar', 'baseline', 'draft', '개정', '변경 표시'],
+      run: () => ui()?.openRevisionModal?.(),
+    },
   ];
+}
+
+function invokeOpenHelpLink(kind: 'manual' | 'homepage'): void {
+  const invoke = (window as unknown as {
+    __TAURI_INTERNALS__?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
+  }).__TAURI_INTERNALS__?.invoke;
+  if (invoke !== undefined) {
+    void invoke('open_help_link', { kind });
+  }
 }
 
 export function buildDefaultPaletteCommands(): PaletteCommand[] {
@@ -498,14 +594,16 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
     {
       id: 'togglePreviewSyncScroll',
       category: 'View',
-      label: `${isPreviewSyncScroll() ? 'Disable' : 'Enable'} Preview Sync Scroll`,
+      label: isPreviewSyncScroll() ? tr('Disable Preview Sync Scroll') : tr('Enable Preview Sync Scroll'),
       keywords: ['scroll', 'sync'],
       run: () => ui()?.togglePreviewSyncScroll(),
     },
     {
       id: 'toggleCaptionGuidelines',
       category: 'Preview',
-      label: `${getSupermarkCaptionGuidelines() === true ? 'Disable' : 'Enable'} SuperMark Caption Guidelines`,
+      label: getSupermarkCaptionGuidelines() === true
+        ? tr('Disable SuperMark Caption Guidelines')
+        : tr('Enable SuperMark Caption Guidelines'),
       keywords: ['caption', 'table', 'figure', 'diagram'],
       run: () => setSupermarkCaptionGuidelines(getSupermarkCaptionGuidelines() !== true),
     },
@@ -678,7 +776,7 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       category: 'App',
       label: 'Open Settings',
       keywords: ['preferences', 'config'],
-      run: () => ui()?.openSettings('editor'),
+      run: () => ui()?.openSettings('general'),
     },
     {
       id: 'openKeybindingsSettings',
@@ -756,7 +854,7 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
     {
       id: 'bookmarkMarkNextRead',
       category: 'Bookmarks',
-      label: 'Mark Here as Next Read (다음 읽을 곳)',
+      label: tr('Mark as Next Read'),
       keywords: ['bookmark', 'reading', 'position', '다음 읽을 곳', '북마크'],
       run: () => {
         void ui()?.markReadingPosition?.();
@@ -765,7 +863,7 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
     {
       id: 'bookmarkAddTag',
       category: 'Bookmarks',
-      label: 'Add Bookmark / Tag…',
+      label: tr('Add Bookmark / Tag…'),
       keywords: ['bookmark', 'tag', 'note', 'revisit', '다시 보기', '북마크', '태그'],
       run: () => ui()?.openBookmarkPicker?.(),
     },
@@ -788,7 +886,7 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
     ...listExporters().map(exporter => ({
       id: `exportExtension:${exporter.id}`,
       category: 'Export',
-      label: `Export ${exporter.name}`,
+      label: tf('Export {name}', { name: exporter.name }),
       keywords: ['export', exporter.id, exporter.extension, exporter.name],
       run: () => ui()?.runExporterExtension(exporter.id),
     })),
@@ -884,6 +982,20 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
       run: () => ui()?.openGitCloneModal(),
     },
     {
+      id: 'help.manual',
+      category: 'Help',
+      label: 'User Manual…',
+      keywords: ['manual', 'docs', 'guide', 'help', '매뉴얼', '사용법', '도움말'],
+      run: () => invokeOpenHelpLink('manual'),
+    },
+    {
+      id: 'help.homepage',
+      category: 'Help',
+      label: 'SuperMark Home Page',
+      keywords: ['homepage', 'github', 'readme', 'website', '홈페이지'],
+      run: () => invokeOpenHelpLink('homepage'),
+    },
+    {
       id: 'perf.diagnostics',
       category: 'Help',
       label: 'Performance & Startup Diagnostics',
@@ -930,7 +1042,7 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
           }
         }
         const host = document.querySelector('.markedit-chrome-root') ?? document.body;
-        const alert = createAlertModal({ title: 'Performance & Startup Diagnostics', message }, () => {});
+        const alert = createAlertModal({ title: tr('Performance & Startup Diagnostics'), message }, () => {});
         host.appendChild(alert.element);
         alert.focus();
       },
@@ -1043,7 +1155,7 @@ export function createCommandPalette(options: CommandPaletteOptions): {
   const backdrop = createElement('div', 'markedit-chrome-modal-backdrop markedit-palette-backdrop');
   const dialog = createElement('div', 'markedit-chrome-panel markedit-palette-dialog', backdrop);
   dialog.setAttribute('role', 'dialog');
-  dialog.setAttribute('aria-label', 'Quick Open and Command Palette');
+  dialog.setAttribute('aria-label', tr('Quick Open and Command Palette'));
 
   const inputRow = createElement('div', 'markedit-palette-input-row', dialog);
   const modePill = createElement('span', 'markedit-palette-mode-pill', inputRow);
@@ -1054,7 +1166,7 @@ export function createCommandPalette(options: CommandPaletteOptions): {
   input.value = options.initialValue ?? '';
 
   const hints = createElement('div', 'markedit-palette-hints', dialog);
-  hints.textContent = 'Files  ·  > Commands  ·  @ Headings  ·  : Line';
+  hints.textContent = tr('Files  ·  > Commands  ·  @ Headings  ·  : Line');
 
   const list = createElement('div', 'markedit-palette-list', dialog);
   list.setAttribute('role', 'listbox');
@@ -1124,20 +1236,20 @@ export function createCommandPalette(options: CommandPaletteOptions): {
 
     const { mode, query } = resolvePaletteMode(input.value);
     if (mode === 'command') {
-      modePill.textContent = 'Command';
-      input.placeholder = 'Type a command...';
+      modePill.textContent = tr('Command');
+      input.placeholder = tr('Type a command...');
       renderCommands(query);
     } else if (mode === 'heading') {
-      modePill.textContent = 'Heading';
-      input.placeholder = 'Filter headings in current document...';
+      modePill.textContent = tr('Heading');
+      input.placeholder = tr('Filter headings in current document...');
       renderHeadings(query);
     } else if (mode === 'line') {
-      modePill.textContent = 'Line';
-      input.placeholder = 'Enter line number (e.g. :42)...';
+      modePill.textContent = tr('Line');
+      input.placeholder = tr('Enter line number (e.g. :42)...');
       renderLineJump(query);
     } else {
-      modePill.textContent = 'File';
-      input.placeholder = 'Search files by name (or type >, @, :)...';
+      modePill.textContent = tr('File');
+      input.placeholder = tr('Search files by name (or type >, @, :)...');
       renderFiles(query);
     }
 
@@ -1210,8 +1322,8 @@ export function createCommandPalette(options: CommandPaletteOptions): {
     const visible = scored.slice(0, MAX_RENDERED_ITEMS);
     if (visible.length === 0) {
       renderEmpty(workspaceFiles.length === 0
-        ? 'No open folder or recent files yet.'
-        : `No matching files for "${query}".`);
+        ? tr('No open folder or recent files yet.')
+        : tf('No matching files for "{query}".', { query }));
       return;
     }
 
@@ -1238,7 +1350,7 @@ export function createCommandPalette(options: CommandPaletteOptions): {
 
       if (entry.isRecent) {
         const badge = createElement('span', 'markedit-palette-tag', row);
-        badge.textContent = 'recent';
+        badge.textContent = tr('recent');
       }
 
       const execute = () => {
@@ -1260,15 +1372,21 @@ export function createCommandPalette(options: CommandPaletteOptions): {
         scored.push({ command: cmd, score: 0, matches: [] });
         continue;
       }
-      const labelMatch = fuzzyMatchScore(query, cmd.label);
-      const combined = `${cmd.category} ${cmd.label} ${(cmd.keywords ?? []).join(' ')}`;
-      const fallbackMatch = labelMatch === null ? fuzzyMatchScore(query, combined) : null;
-      if (labelMatch === null && fallbackMatch === null) {
+      const localizedLabel = tr(cmd.label);
+      const labelMatch = fuzzyMatchScore(query, localizedLabel);
+      const englishMatch = localizedLabel !== cmd.label ? fuzzyMatchScore(query, cmd.label) : null;
+      const combined = `${tr(cmd.category)} ${cmd.category} ${localizedLabel} ${cmd.label} ${(cmd.keywords ?? []).join(' ')}`;
+      const fallbackMatch = labelMatch === null && englishMatch === null ? fuzzyMatchScore(query, combined) : null;
+      if (labelMatch === null && englishMatch === null && fallbackMatch === null) {
         continue;
       }
       scored.push({
         command: cmd,
-        score: labelMatch !== null ? labelMatch.score + 30 : (fallbackMatch?.score ?? 0),
+        score: labelMatch !== null
+          ? labelMatch.score + 30
+          : englishMatch !== null
+            ? englishMatch.score + 20
+            : (fallbackMatch?.score ?? 0),
         matches: labelMatch?.indices ?? [],
       });
     }
@@ -1278,7 +1396,7 @@ export function createCommandPalette(options: CommandPaletteOptions): {
     }
 
     if (scored.length === 0) {
-      renderEmpty(`No matching commands for "${query}".`);
+      renderEmpty(tf('No matching commands for "{query}".', { query }));
       return;
     }
 
@@ -1289,10 +1407,10 @@ export function createCommandPalette(options: CommandPaletteOptions): {
 
       const left = createElement('div', 'markedit-palette-item-main', row);
       const cat = createElement('span', 'markedit-palette-category', left);
-      cat.textContent = entry.command.category;
+      cat.textContent = tr(entry.command.category);
 
       const title = createElement('span', 'markedit-palette-item-title', left);
-      createHighlightedText(entry.command.label, entry.matches, title);
+      createHighlightedText(tr(entry.command.label), entry.matches, title);
 
       const shortcut = getCommandShortcutLabel(entry.command, keybindingsMap);
       if (shortcut.length > 0) {
@@ -1316,7 +1434,7 @@ export function createCommandPalette(options: CommandPaletteOptions): {
   const renderHeadings = (query: string) => {
     const headings = collectDocumentHeadings();
     if (headings.length === 0) {
-      renderEmpty('No headings found in current document.');
+      renderEmpty(tr('No headings found in current document.'));
       return;
     }
 
@@ -1341,7 +1459,7 @@ export function createCommandPalette(options: CommandPaletteOptions): {
     }
 
     if (scored.length === 0) {
-      renderEmpty(`No matching headings for "${query}".`);
+      renderEmpty(tf('No matching headings for "{query}".', { query }));
       return;
     }
 
@@ -1394,8 +1512,8 @@ export function createCommandPalette(options: CommandPaletteOptions): {
     const left = createElement('div', 'markedit-palette-item-main', row);
     const title = createElement('span', 'markedit-palette-item-title', left);
     title.textContent = Number.isNaN(parsed)
-      ? `Type a line number between 1 and ${maxLines}`
-      : `Go to line ${targetLine} of ${maxLines}`;
+      ? tf('Type a line number between 1 and {maxLines}', { maxLines })
+      : tf('Go to line {line} of {maxLines}', { line: targetLine, maxLines });
 
     const execute = () => {
       close();

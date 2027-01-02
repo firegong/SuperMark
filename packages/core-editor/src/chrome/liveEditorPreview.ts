@@ -12,6 +12,7 @@ import {
   superMarkdownEngine,
 } from '../modules/markdown-renderer';
 import { includeOptions } from '../modules/markdown-renderer/preview/includeLoader';
+import { t, tf } from './i18n';
 
 interface PointerLockState {
   lockedLines: ReadonlySet<number>;
@@ -352,7 +353,9 @@ class ExtendedCheckboxWidget extends WidgetType {
     span.className = `msm-checkbox is-${this.state} cm-live-checkbox-ext`;
     span.setAttribute('role', 'checkbox');
     span.setAttribute('aria-checked', this.state === 'doing' ? 'mixed' : 'false');
-    span.title = this.state === 'doing' ? 'In progress (click to mark done)' : 'Cancelled (click to reset)';
+    span.title = this.state === 'doing'
+      ? t('In progress (click to mark done)')
+      : t('Cancelled (click to reset)');
     span.addEventListener('mousedown', event => {
       event.preventDefault();
       event.stopPropagation();
@@ -623,7 +626,7 @@ class TableWidget extends WidgetType {
       return { headerStartLine, headerCount, sepLine, lastRowLine };
     };
 
-    addAction('+ Row', 'Add table row', () => {
+    addAction(t('+ Row'), t('Add table row'), () => {
       const { lastRowLine } = getTableLines();
       const colCount = Math.max(1, parseInlineCells(this.separator).length || parseInlineCells(this.headerLines[0] ?? '').length);
       const blankRow = `| ${Array.from({ length: colCount }, () => ' ').join(' | ')} |`;
@@ -636,7 +639,7 @@ class TableWidget extends WidgetType {
       });
     });
 
-    addAction('+ Col', 'Add table column', () => {
+    addAction(t('+ Col'), t('Add table column'), () => {
       const { headerStartLine, headerCount, sepLine } = getTableLines();
       const changes: Array<{ from: number; to: number; insert: string }> = [];
       for (let h = 0; h < headerCount; h += 1) {
@@ -657,7 +660,7 @@ class TableWidget extends WidgetType {
       view.dispatch({ changes });
     });
 
-    addAction('Align', 'Cycle column alignment', () => {
+    addAction(t('Align'), t('Cycle column alignment'), () => {
       const { sepLine } = getTableLines();
       const nextSep = cycleSeparatorAlignment(sepLine.text, activeColIdx);
       view.dispatch({
@@ -665,7 +668,7 @@ class TableWidget extends WidgetType {
       });
     });
 
-    addAction('Edit', 'Edit Markdown source', () => {
+    addAction(t('Edit'), t('Edit Markdown source'), () => {
       const { headerStartLine } = getTableLines();
       const anchor = cellEditPosition(headerStartLine.text, headerStartLine.from, 0);
       view.focus();
@@ -810,8 +813,8 @@ class SuperMarkBlockWidget extends WidgetType {
       const editBtn = document.createElement('button');
       editBtn.type = 'button';
       editBtn.className = 'cm-live-table-btn cm-live-block-edit-btn';
-      editBtn.textContent = 'Edit';
-      editBtn.title = 'Edit Markdown source';
+      editBtn.textContent = t('Edit');
+      editBtn.title = t('Edit Markdown source');
       editBtn.addEventListener('mousedown', event => {
         event.preventDefault();
         event.stopPropagation();
@@ -925,7 +928,7 @@ class ImageWidget extends WidgetType {
       img.style.display = 'none';
       const fallback = document.createElement('span');
       fallback.className = 'cm-live-image-fallback';
-      fallback.textContent = `Image not found: ${this.alt || this.src}`;
+      fallback.textContent = tf('Image not found: {target}', { target: this.alt || this.src });
       wrapper.appendChild(fallback);
     });
     disableImageDragging(wrapper);

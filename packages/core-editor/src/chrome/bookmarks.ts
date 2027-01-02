@@ -1,4 +1,5 @@
 import { buildMarkdownPlainMap, normalizePlainText } from './previewFormatting';
+import { t } from './i18n';
 
 export type BookmarkTagMode = 'single' | 'multi';
 
@@ -115,8 +116,19 @@ function normalizeTagPresets(rawTags: unknown): BookmarkTagPreset[] {
   return result;
 }
 
+export function getLocalizedBookmarkPresetLabel(preset: BookmarkTagPreset): string {
+  switch (preset.id) {
+    case 'reading': return t('Next Read');
+    case 'revisit': return t('Revisit');
+    case 'important': return t('Important');
+    case 'todo': return t('To Check');
+    default: return preset.label;
+  }
+}
+
 export function getConfiguredBookmarkTags(): BookmarkTagPreset[] {
-  return configuredTags.length > 0 ? configuredTags.slice() : PRESET_BOOKMARK_TAGS.slice();
+  const base = configuredTags.length > 0 ? configuredTags : PRESET_BOOKMARK_TAGS;
+  return base.map(item => presetMap.has(item.id) ? { ...item, label: getLocalizedBookmarkPresetLabel(item) } : item);
 }
 
 export function getBookmarkTagMeta(tag: string): BookmarkTagPreset {
@@ -128,11 +140,11 @@ export function getBookmarkTagMeta(tag: string): BookmarkTagPreset {
   }
   const preset = presetMap.get(cleaned);
   if (preset !== undefined) {
-    return preset;
+    return { ...preset, label: getLocalizedBookmarkPresetLabel(preset) };
   }
   const byLabel = PRESET_BOOKMARK_TAGS.find(item => item.label === cleaned);
   if (byLabel !== undefined) {
-    return byLabel;
+    return { ...byLabel, label: getLocalizedBookmarkPresetLabel(byLabel) };
   }
   return {
     id: cleaned,

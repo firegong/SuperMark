@@ -1,6 +1,7 @@
 import { RangeSet, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { EditorView, GutterMarker, ViewPlugin, ViewUpdate, gutter } from '@codemirror/view';
 import { getDocumentPath, onDocumentPathChange } from '../common/documentPath';
+import { t } from './i18n';
 
 export type GitLineChangeKind = 'added' | 'modified' | 'deleted';
 
@@ -198,10 +199,10 @@ class GitDiffLineMarker extends GutterMarker {
     const el = document.createElement('div');
     el.className = `cm-git-diff-marker is-${this.kind}`;
     el.title = this.kind === 'added'
-      ? 'Added line (Git)'
+      ? t('Added line (Git)')
       : this.kind === 'modified'
-        ? 'Modified line (Git)'
-        : 'Deleted lines (Git)';
+        ? t('Modified line (Git)')
+        : t('Deleted lines (Git)');
     el.setAttribute('aria-hidden', 'true');
     return el;
   }

@@ -2,6 +2,7 @@ import { getDocumentPath } from '../common/documentPath';
 import { getEditorText } from '../core';
 import { hydrateDiagrams, renderDiagramWithPlugin } from '../modules/markdown-renderer/plugins/registry';
 import { diagramMediaToPngBase64 } from './previewClipboard';
+import { t, tf } from './i18n';
 
 export type PandocExportFormat = 'docx' | 'epub' | 'hwpx' | 'pages' | 'html';
 
@@ -184,22 +185,22 @@ function defaultFileName(docPath: string | null, format: PandocExportFormat): st
 function formatDisplayName(format: PandocExportFormat): { filter: string; ext: string; title: string } {
   switch (format) {
     case 'docx':
-      return { filter: 'Word Document', ext: 'docx', title: 'Word (DOCX)' };
+      return { filter: t('Word Document'), ext: 'docx', title: t('Word (DOCX)') };
     case 'epub':
-      return { filter: 'EPUB Book', ext: 'epub', title: 'EPUB' };
+      return { filter: t('EPUB Book'), ext: 'epub', title: t('EPUB') };
     case 'hwpx':
-      return { filter: 'Hangul HWPX Document', ext: 'hwpx', title: 'HWPX' };
+      return { filter: t('Hangul HWPX Document'), ext: 'hwpx', title: t('HWPX') };
     case 'pages':
-      return { filter: 'Apple Pages Document', ext: 'pages', title: 'Apple Pages' };
+      return { filter: t('Apple Pages Document'), ext: 'pages', title: t('Apple Pages') };
     case 'html':
-      return { filter: 'HTML Document', ext: 'html', title: 'Standalone HTML (Pandoc)' };
+      return { filter: t('HTML Document'), ext: 'html', title: t('Standalone HTML (Pandoc)') };
   }
 }
 
 export async function exportDocumentWithPandoc(format: PandocExportFormat): Promise<void> {
   const inv = invoke();
   if (inv === undefined) {
-    showAlert('Pandoc Export', 'Pandoc export is available only in the desktop app.');
+    showAlert(t('Pandoc Export'), t('Pandoc export is available only in the desktop app.'));
     return;
   }
 
@@ -207,8 +208,8 @@ export async function exportDocumentWithPandoc(format: PandocExportFormat): Prom
     if (format !== 'hwpx' && format !== 'pages') {
       const status = (await inv('pandoc_status')) as PandocStatusResponse;
       if (!status.available) {
-        const fallbackMsg = 'Install Pandoc (https://pandoc.org) or configure its path in Settings → General → External Applications.';
-        showAlert('Pandoc Not Installed', status.error ?? fallbackMsg);
+        const fallbackMsg = t('Install Pandoc (https://pandoc.org) or configure its path in Settings → General → External Applications.');
+        showAlert(t('Pandoc Not Installed'), status.error ?? fallbackMsg);
         return;
       }
     }
@@ -241,20 +242,20 @@ export async function exportDocumentWithPandoc(format: PandocExportFormat): Prom
     });
 
     const successTitle = format === 'hwpx'
-      ? 'HWPX Export Complete'
+      ? t('HWPX Export Complete')
       : format === 'pages'
-        ? 'Apple Pages Export Complete'
-        : 'Pandoc Export Complete';
+        ? t('Apple Pages Export Complete')
+        : t('Pandoc Export Complete');
     showAlert(
       successTitle,
-      `Exported ${title} to:\n${outputPath}`,
+      tf('Exported {title} to:\n{path}', { title, path: outputPath }),
     );
   } catch (error) {
     const errorTitle = format === 'hwpx'
-      ? 'HWPX Export Failed'
+      ? t('HWPX Export Failed')
       : format === 'pages'
-        ? 'Apple Pages Export Failed'
-        : 'Pandoc Export Failed';
+        ? t('Apple Pages Export Failed')
+        : t('Pandoc Export Failed');
     showAlert(
       errorTitle,
       error instanceof Error ? error.message : String(error),

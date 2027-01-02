@@ -1,8 +1,10 @@
 import { getDocumentPath } from '../common/documentPath';
 import { getEditorText } from '../core';
+import { setCitations, type CitationEntry } from '../modules/completion/citationCompletion';
 import { hydrateDiagrams, renderDiagramWithPlugin } from '../modules/markdown-renderer/plugins/registry';
-import { superMarkdownEngine, type MarkdownRendererEngine } from '../modules/markdown-renderer';
+import { getActiveMarkdownRenderer, type MarkdownRendererEngine } from '../modules/markdown-renderer';
 import { getOpenTabTextMap } from './documentTabs';
+import { getCachedAuthoringState } from './authoring/authoringStore';
 import { normalizeCalloutLineForPandoc } from './pandocExport';
 import { diagramMediaToPngBase64 } from './previewClipboard';
 import {
@@ -31,6 +33,116 @@ export type SeparatorKind = 'page-break' | 'empty-line' | 'ornamental-break' | '
 export type PageBreakPolicy = 'auto' | 'always' | 'never';
 export type ReadingDirection = 'default' | 'ltr' | 'rtl';
 export type CompileGroup = 'frontMatter' | 'body' | 'backMatter';
+export type StoreTarget = 'standard' | 'apple-books' | 'kdp' | 'kobo' | 'kr-store';
+export type FootnoteMode = 'popup' | 'endnotes';
+
+export interface EpubContributor {
+  name: string;
+  role: 'aut' | 'trl' | 'edt' | 'ill';
+  fileAs?: string;
+}
+
+export interface EpubPreflightItem {
+  severity: 'pass' | 'warning' | 'error';
+  category: 'structure' | 'metadata' | 'accessibility' | 'media' | 'store';
+  code: string;
+  message: string;
+  path?: string;
+}
+
+export interface EpubPreflightReport {
+  score: number;
+  passCount: number;
+  warnCount: number;
+  errorCount: number;
+  items: EpubPreflightItem[];
+}
+
+export interface CollectedEndnote {
+  id: string;
+  backHref: string;
+  html: string;
+}
+
+export interface CollectedBibliographyItem {
+  id: string;
+  html: string;
+}
+
+export interface ExtractedMediaRef {
+  id: string;
+  title: string;
+  href: string;
+}
+
+export interface StoreTargetPreset {
+  id: StoreTarget;
+  label: string;
+  format: CompileFormat;
+  diagramFormat: 'png' | 'svg';
+  footnoteMode: FootnoteMode;
+  optimizeImages: boolean;
+  imageMaxDimension: number;
+  imageQuality: number;
+  includeAccessibilityMetadata?: boolean;
+  defaultLanguage?: string;
+}
+
+export const STORE_TARGET_PRESETS: StoreTargetPreset[] = [
+  {
+    id: 'standard',
+    label: 'Standard EPUB 3.3',
+    format: 'epub',
+    diagramFormat: 'png',
+    footnoteMode: 'popup',
+    optimizeImages: true,
+    imageMaxDimension: 1800,
+    imageQuality: 0.86,
+  },
+  {
+    id: 'apple-books',
+    label: 'Apple Books',
+    format: 'epub',
+    diagramFormat: 'svg',
+    footnoteMode: 'popup',
+    optimizeImages: true,
+    imageMaxDimension: 2048,
+    imageQuality: 0.88,
+    includeAccessibilityMetadata: true,
+  },
+  {
+    id: 'kdp',
+    label: 'Amazon KDP',
+    format: 'epub',
+    diagramFormat: 'png',
+    footnoteMode: 'popup',
+    optimizeImages: true,
+    imageMaxDimension: 1600,
+    imageQuality: 0.82,
+    includeAccessibilityMetadata: true,
+  },
+  {
+    id: 'kobo',
+    label: 'Kobo (KEPUB)',
+    format: 'kepub',
+    diagramFormat: 'png',
+    footnoteMode: 'popup',
+    optimizeImages: true,
+    imageMaxDimension: 1600,
+    imageQuality: 0.84,
+  },
+  {
+    id: 'kr-store',
+    label: '한국 서점 (리디·교보·예스24)',
+    format: 'epub',
+    diagramFormat: 'png',
+    footnoteMode: 'popup',
+    optimizeImages: true,
+    imageMaxDimension: 1400,
+    imageQuality: 0.82,
+    defaultLanguage: 'ko',
+  },
+];
 
 export interface SectionLayout {
   headingSource: HeadingSource;
@@ -54,6 +166,11 @@ export interface BookMetadata {
   subjects: string[];
   readingDirection: ReadingDirection;
   coverImage: string | null;
+  seriesName?: string;
+  seriesPosition?: number;
+  contributors?: EpubContributor[];
+  accessibilitySummary?: string;
+  includeAccessibilityMetadata?: boolean;
 }
 
 export interface PdfCompileOptions {
@@ -95,6 +212,15 @@ export function isDefaultProfileName(name: string): boolean {
     || /^Profile \d+$/.test(trimmed);
 }
 
+export interface CompileReplacement {
+  find: string;
+  replace: string;
+  regex?: boolean;
+  enabled: boolean;
+}
+
+export type ChapterOpeningStyle = 'classic' | 'centered' | 'ornamental' | 'dropcap';
+
 export interface CompileOptions {
   includeCoverPage: boolean;
   includeTitlePage: boolean;
@@ -110,6 +236,22 @@ export interface CompileOptions {
   embedFonts: boolean;
   diagramFormat: 'png' | 'svg';
   customCssPath: string | null;
+  chapterStyle?: ChapterOpeningStyle;
+  replacements?: CompileReplacement[];
+  showRevisionMarks?: boolean;
+  storeTarget?: StoreTarget;
+  footnoteMode?: FootnoteMode;
+  splitLevel?: 0 | 1 | 2;
+  optimizeImages?: boolean;
+  imageMaxDimension?: number;
+  imageQuality?: number;
+  fontPaths?: string[];
+  writingMode?: 'horizontal-tb' | 'vertical-rl';
+  includeLoiLot?: boolean;
+  autoGenerateColophon?: boolean;
+  dedicationText?: string;
+  epigraphText?: string;
+  epigraphAttribution?: string;
   pdf: PdfCompileOptions;
 }
 
@@ -198,6 +340,14 @@ export interface EpubPackagePayload {
   navItems: EpubNavItem[];
   sections: EpubSectionPayload[];
   assets: CompileAssetPayload[];
+  fonts?: CompileAssetPayload[];
+  hasSpecifiedFonts?: boolean;
+  storeTarget?: StoreTarget;
+  writingMode?: 'horizontal-tb' | 'vertical-rl';
+  loiItems?: EpubNavItem[];
+  lotItems?: EpubNavItem[];
+  loiTitle?: string;
+  lotTitle?: string;
   suggestedFileName: string;
 }
 
@@ -212,6 +362,7 @@ export interface CompileResult {
   outputPath?: string;
   byteSize?: number;
   warnings: string[];
+  preflight?: EpubPreflightItem[];
   cancelled?: boolean;
 }
 
@@ -224,6 +375,7 @@ export interface CompilePipelineOptions {
   invokeOverride?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
   renderHtmlOverride?: (markdown: string) => Promise<string>;
   rasterizeDiagramOverride?: (lang: string, code: string) => Promise<string | null>;
+  renderDiagramSvgOverride?: (lang: string, code: string) => Promise<string | null>;
 }
 
 const DIAGRAM_LANGS = new Set([
@@ -575,6 +727,12 @@ export function createDefaultCompileConfig(
       embedFonts: false,
       diagramFormat: 'png',
       customCssPath: null,
+      storeTarget: 'standard',
+      footnoteMode: 'popup',
+      splitLevel: 0,
+      optimizeImages: true,
+      imageMaxDimension: 1600,
+      imageQuality: 0.85,
       pdf: {
         pageSize: 'A5',
         orientation: 'portrait',
@@ -641,6 +799,643 @@ export function syncProfileWithWorkspaceFiles(
   }
 
   return { ...profile, frontMatter, body, backMatter };
+}
+
+export function applyStoreTargetPreset(profile: CompileProfile, target: StoreTarget): void {
+  const preset = STORE_TARGET_PRESETS.find(p => p.id === target);
+  if (preset === undefined) {
+    return;
+  }
+  profile.options.storeTarget = preset.id;
+  if (isDefaultProfileName(profile.name)) {
+    profile.name = defaultProfileNameForFormat(preset.format);
+  }
+  profile.format = preset.format;
+  profile.outputFileName = sanitizeOutputFileName(profile.metadata.title, preset.format);
+  profile.options.diagramFormat = preset.diagramFormat;
+  profile.options.footnoteMode = preset.footnoteMode;
+  profile.options.optimizeImages = preset.optimizeImages;
+  profile.options.imageMaxDimension = preset.imageMaxDimension;
+  profile.options.imageQuality = preset.imageQuality;
+  if (preset.includeAccessibilityMetadata !== undefined) {
+    profile.metadata.includeAccessibilityMetadata = preset.includeAccessibilityMetadata;
+  }
+  if (preset.defaultLanguage !== undefined && profile.metadata.language.trim().length === 0) {
+    profile.metadata.language = preset.defaultLanguage;
+  }
+}
+
+export function splitMarkdownByHeadingLevel(
+  markdown: string,
+  splitLevel: 1 | 2,
+): { title: string; level: number; markdown: string }[] {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const chunks: { title: string; level: number; lines: string[] }[] = [];
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+
+  for (const line of lines) {
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence !== null) {
+      if (!inFence) {
+        inFence = true;
+        fenceChar = fence[1][0];
+        fenceLen = fence[1].length;
+      } else if (fence[1][0] === fenceChar && fence[1].length >= fenceLen && line.trim().length === fence[1].length) {
+        inFence = false;
+      }
+      if (chunks.length === 0) {
+        chunks.push({ title: '', level: 1, lines: [] });
+      }
+      chunks[chunks.length - 1].lines.push(line);
+      continue;
+    }
+
+    if (!inFence) {
+      const heading = /^ {0,3}(#{1,6})\s+(.+?)\s*#*$/.exec(line);
+      if (heading !== null && heading[1].length <= splitLevel) {
+        const level = heading[1].length;
+        const title = stripInlineMarkdownForToc(heading[2]);
+        if (chunks.length === 1 && chunks[0].title.length === 0 && chunks[0].lines.join('').trim().length === 0) {
+          chunks[0] = { title, level, lines: [line] };
+        } else {
+          chunks.push({ title, level, lines: [line] });
+        }
+        continue;
+      }
+    }
+
+    if (chunks.length === 0) {
+      chunks.push({ title: '', level: 1, lines: [] });
+    }
+    chunks[chunks.length - 1].lines.push(line);
+  }
+
+  return chunks
+    .map(c => ({ title: c.title, level: c.level, markdown: c.lines.join('\n').trim() }))
+    .filter(c => c.markdown.length > 0);
+}
+
+export function isValidIsbn(raw: string): boolean {
+  const cleaned = raw
+    .trim()
+    .replace(/^urn:isbn:/i, '')
+    .replace(/[\s-]+/g, '')
+    .toUpperCase();
+  if (/^\d{9}[\dX]$/.test(cleaned)) {
+    let sum = 0;
+    for (let i = 0; i < 10; i += 1) {
+      const val = cleaned[i] === 'X' ? 10 : Number.parseInt(cleaned[i], 10);
+      sum += val * (10 - i);
+    }
+    return sum % 11 === 0;
+  }
+  if (/^\d{13}$/.test(cleaned)) {
+    let sum = 0;
+    for (let i = 0; i < 12; i += 1) {
+      sum += Number.parseInt(cleaned[i], 10) * (i % 2 === 0 ? 1 : 3);
+    }
+    const check = (10 - (sum % 10)) % 10;
+    return check === Number.parseInt(cleaned[12], 10);
+  }
+  return false;
+}
+
+function looksLikeIsbn(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (/^urn:isbn:/i.test(trimmed)) {
+    return true;
+  }
+  if (/^urn:uuid:/i.test(trimmed)) {
+    return false;
+  }
+  return /^[\dXx\s-]{10,17}$/.test(trimmed) && trimmed.replace(/\D/g, '').length >= 9;
+}
+
+function isInsideSkippedOrKobo(el: Element): boolean {
+  return el.closest('pre, code, math, svg') !== null;
+}
+
+function scopeFootnoteId(rawId: string, sectionId: string): string {
+  const clean = rawId.replace(/^fn(?:ref)?-/, '').trim();
+  const safeSection = sectionId.replace(/[^A-Za-z0-9_-]/g, '');
+  const safeClean = clean.replace(/[^A-Za-z0-9_-]/g, '') || 'note';
+  return `${safeSection}-${safeClean}`;
+}
+
+export function upgradeFootnotesInDocument(
+  doc: Document,
+  opts: {
+    epubVersion: '3' | '2';
+    sectionId: string;
+    sectionFileName?: string;
+    mode: FootnoteMode;
+  },
+): CollectedEndnote[] {
+  const collected: CollectedEndnote[] = [];
+  const isEpub3 = opts.epubVersion === '3';
+  const refLinks = Array.from(
+    doc.body.querySelectorAll<HTMLAnchorElement>(
+      'sup.markedit-preview-footnote-ref a[href^="#fn-"], sup.msm-fnref a[href^="#fn-"], a[href^="#fn-"]',
+    ),
+  );
+  const idMap = new Map<string, string>();
+  for (const link of refLinks) {
+    if (isInsideSkippedOrKobo(link)) {
+      continue;
+    }
+    const origHref = link.getAttribute('href') ?? '';
+    const origId = origHref.slice(1);
+    const scoped = scopeFootnoteId(origId, opts.sectionId);
+    const newFnId = `fn-${scoped}`;
+    const newRefId = `fnref-${scoped}`;
+    idMap.set(origId, scoped);
+    link.setAttribute('id', newRefId);
+    if (opts.mode === 'endnotes') {
+      link.setAttribute('href', `endnotes.xhtml#${newFnId}`);
+    } else {
+      link.setAttribute('href', `#${newFnId}`);
+    }
+    if (isEpub3) {
+      link.setAttribute('epub:type', 'noteref');
+      link.setAttribute('role', 'doc-noteref');
+    }
+  }
+
+  const footnoteSections = Array.from(
+    doc.body.querySelectorAll<HTMLElement>('section.markedit-preview-footnotes, section.msm-footnotes'),
+  );
+  for (const section of footnoteSections) {
+    const items = Array.from(section.querySelectorAll<HTMLLIElement>('ol > li, ul > li'));
+    if (items.length === 0) {
+      continue;
+    }
+    if (opts.mode === 'endnotes') {
+      const sourceFile = opts.sectionFileName ?? `${opts.sectionId}.xhtml`;
+      for (const li of items) {
+        const origId = li.getAttribute('id') ?? '';
+        const scoped = idMap.get(origId) ?? scopeFootnoteId(origId, opts.sectionId);
+        const newFnId = `fn-${scoped}`;
+        const backHref = `${sourceFile}#fnref-${scoped}`;
+        li.querySelectorAll<HTMLAnchorElement>('a.msm-footnote-back, a.markedit-preview-footnote-back').forEach(a => {
+          a.setAttribute('href', backHref);
+          a.setAttribute('class', 'sm-footnote-back');
+          if (isEpub3) {
+            a.setAttribute('role', 'doc-backlink');
+          }
+        });
+        collected.push({ id: newFnId, backHref, html: li.innerHTML });
+      }
+      section.remove();
+    } else {
+      const upgradedSection = doc.createElement('section');
+      upgradedSection.setAttribute('class', 'sm-epub-footnotes');
+      if (isEpub3) {
+        upgradedSection.setAttribute('epub:type', 'footnotes');
+        upgradedSection.setAttribute('role', 'doc-endnotes');
+      }
+      const hr = doc.createElement('hr');
+      upgradedSection.appendChild(hr);
+      for (const li of items) {
+        const origId = li.getAttribute('id') ?? '';
+        const scoped = idMap.get(origId) ?? scopeFootnoteId(origId, opts.sectionId);
+        const newFnId = `fn-${scoped}`;
+        const newRefId = `fnref-${scoped}`;
+        const aside = doc.createElement('aside');
+        aside.setAttribute('id', newFnId);
+        aside.setAttribute('class', 'sm-epub-footnote');
+        if (isEpub3) {
+          aside.setAttribute('epub:type', 'footnote');
+          aside.setAttribute('role', 'doc-footnote');
+        }
+        aside.innerHTML = li.innerHTML;
+        aside.querySelectorAll<HTMLAnchorElement>('a.msm-footnote-back, a.markedit-preview-footnote-back').forEach(a => {
+          a.setAttribute('href', `#${newRefId}`);
+          a.setAttribute('class', 'sm-footnote-back');
+          if (isEpub3) {
+            a.setAttribute('role', 'doc-backlink');
+          }
+        });
+        upgradedSection.appendChild(aside);
+      }
+      section.replaceWith(upgradedSection);
+    }
+  }
+  return collected;
+}
+
+export function runEpubPreflight(
+  profile: CompileProfile,
+  sourceMap: Map<string, string>,
+  knownAssetPaths?: Set<string>,
+  postBuildIssues?: EpubPreflightItem[],
+): EpubPreflightReport {
+  const items: EpubPreflightItem[] = [];
+  const baseDiags = runCompileDiagnostics(profile, sourceMap, knownAssetPaths);
+  for (const d of baseDiags) {
+    let category: EpubPreflightItem['category'] = 'structure';
+    if (d.code === 'missing-title' || d.code === 'missing-author' || d.code === 'missing-cover') {
+      category = 'metadata';
+    } else if (d.code === 'missing-image') {
+      category = 'media';
+    }
+    items.push({ severity: d.severity, category, code: d.code, message: d.message, path: d.path });
+  }
+
+  const identifier = profile.metadata.identifier.trim();
+  if (identifier.length > 0 && looksLikeIsbn(identifier)) {
+    if (isValidIsbn(identifier)) {
+      items.push({ severity: 'pass', category: 'metadata', code: 'valid-isbn', message: 'ISBN checksum is valid.' });
+    } else {
+      items.push({ severity: 'warning', category: 'metadata', code: 'invalid-isbn', message: `ISBN checksum looks invalid: ${identifier}` });
+    }
+  }
+
+  if (profile.metadata.coverImage !== null && profile.metadata.coverImage.trim().length > 0) {
+    items.push({ severity: 'pass', category: 'metadata', code: 'has-cover', message: 'Cover image configured.' });
+  } else {
+    items.push({ severity: 'warning', category: 'metadata', code: 'no-cover', message: 'No cover image configured (recommended for stores).' });
+  }
+
+  let missingAltCount = 0;
+  let skippedHeadingCount = 0;
+  let hasMathSyntax = false;
+  const includedItems = [...profile.frontMatter, ...profile.body, ...profile.backMatter].filter(i => i.include);
+  for (const item of includedItems) {
+    const raw = sourceMap.get(normalizeRelPosix(item.path)) ?? '';
+    const { body } = extractFrontmatter(raw);
+    const lines = body.replace(/\r\n?/g, '\n').split('\n');
+    let inFence = false;
+    let fenceChar = '';
+    let fenceLen = 0;
+    let prevHeadingLevel = 0;
+    for (const line of lines) {
+      const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (fence !== null) {
+        if (!inFence) {
+          inFence = true;
+          fenceChar = fence[1][0];
+          fenceLen = fence[1].length;
+        } else if (fence[1][0] === fenceChar && fence[1].length >= fenceLen && line.trim().length === fence[1].length) {
+          inFence = false;
+        }
+        continue;
+      }
+      if (inFence) {
+        continue;
+      }
+      if (/!\[\s*\]\([^)]+\)/.test(line)) {
+        missingAltCount += 1;
+        items.push({
+          severity: 'warning',
+          category: 'accessibility',
+          code: 'missing-image-alt',
+          message: `Image without alt text in ${item.path}`,
+          path: item.path,
+        });
+      }
+      const heading = /^ {0,3}(#{1,6})\s+/.exec(line);
+      if (heading !== null) {
+        const lvl = heading[1].length;
+        if (prevHeadingLevel > 0 && lvl > prevHeadingLevel + 1) {
+          skippedHeadingCount += 1;
+          items.push({
+            severity: 'warning',
+            category: 'accessibility',
+            code: 'skipped-heading-level',
+            message: `Skipped heading level (H${prevHeadingLevel} → H${lvl}) in ${item.path}`,
+            path: item.path,
+          });
+        }
+        prevHeadingLevel = lvl;
+      }
+      if (/\$\$|\$[^$\n]+\$/.test(line)) {
+        hasMathSyntax = true;
+      }
+    }
+  }
+
+  if (missingAltCount === 0 && includedItems.length > 0) {
+    items.push({ severity: 'pass', category: 'accessibility', code: 'alt-text-ok', message: 'All checked images have alt text.' });
+  }
+  if (skippedHeadingCount === 0 && includedItems.length > 0) {
+    items.push({ severity: 'pass', category: 'accessibility', code: 'headings-ok', message: 'Heading hierarchy is well-structured.' });
+  }
+  if (profile.metadata.includeAccessibilityMetadata !== false && profile.format !== 'epub2') {
+    items.push({ severity: 'pass', category: 'accessibility', code: 'a11y-meta', message: 'EPUB 3.3 / KDP accessibility metadata enabled.' });
+  }
+  if (profile.format === 'epub2' && (hasMathSyntax || profile.options.diagramFormat === 'svg')) {
+    items.push({
+      severity: 'warning',
+      category: 'store',
+      code: 'epub2-feature-compat',
+      message: 'EPUB 2 has limited support for MathML and SVG diagrams; consider EPUB 3.',
+    });
+  }
+  if (profile.options.writingMode === 'vertical-rl') {
+    if (profile.format === 'epub2') {
+      items.push({
+        severity: 'warning',
+        category: 'store',
+        code: 'epub2-vertical-compat',
+        message: 'EPUB 2 has limited support for CJK vertical-rl writing mode; consider EPUB 3.',
+      });
+    } else {
+      items.push({
+        severity: 'pass',
+        category: 'store',
+        code: 'cjk-vertical-rl',
+        message: 'CJK vertical-rl writing mode with RTL page progression enabled.',
+      });
+    }
+  }
+
+  if (postBuildIssues !== undefined && postBuildIssues.length > 0) {
+    items.push(...postBuildIssues);
+  }
+
+  const errorCount = items.filter(i => i.severity === 'error').length;
+  const warnCount = items.filter(i => i.severity === 'warning').length;
+  const passCount = items.filter(i => i.severity === 'pass').length;
+  const score = Math.max(0, Math.min(100, 100 - errorCount * 20 - warnCount * 6));
+  return { score, passCount, warnCount, errorCount, items };
+}
+
+/**
+ * Converts `{base|reading}` ruby notation into `<ruby>base<rp>(</rp><rt>reading</rt><rp>)</rp></ruby>`,
+ * ignoring fenced code blocks, inline code spans, math spans, and Pandoc `{#id .class}` attribute blocks.
+ */
+export function transformRubySyntax(markdown: string): string {
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
+  const out: string[] = [];
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+
+  for (const line of lines) {
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence !== null) {
+      if (!inFence) {
+        inFence = true;
+        fenceChar = fence[1][0];
+        fenceLen = fence[1].length;
+      } else if (fence[1][0] === fenceChar && fence[1].length >= fenceLen && line.trim().length === fence[1].length) {
+        inFence = false;
+      }
+      out.push(line);
+      continue;
+    }
+    if (inFence) {
+      out.push(line);
+      continue;
+    }
+    // Split out inline code spans and math spans so we never rewrite their contents.
+    const segments = line.split(/(`[^`]*`|\$\$[^$]+\$\$|\$[^$\n]+\$)/g);
+    const transformed = segments
+      .map((seg, idx) => {
+        if (idx % 2 === 1) {
+          return seg;
+        }
+        return seg.replace(/\{([^|{}\n=#.][^|{}\n=]*)\|([^|{}\n=]+)\}/g, (full, rawBase: string, rawReading: string) => {
+          const base = rawBase.trim();
+          const reading = rawReading.trim();
+          if (base.length === 0 || reading.length === 0) {
+            return full;
+          }
+          return `<ruby>${escapeXmlText(base)}<rp>(</rp><rt>${escapeXmlText(reading)}</rt><rp>)</rp></ruby>`;
+        });
+      })
+      .join('');
+    out.push(transformed);
+  }
+  return out.join('\n');
+}
+
+function parseYamlListValue(raw: string): string[] {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+    return trimmed
+      .slice(1, -1)
+      .split(',')
+      .map(s => s.trim().replace(/^["']|["']$/g, ''))
+      .filter(Boolean);
+  }
+  if (trimmed.length === 0) {
+    return [];
+  }
+  return trimmed
+    .split(',')
+    .map(s => s.trim().replace(/^["']|["']$/g, ''))
+    .filter(Boolean);
+}
+
+/**
+ * Extracts structured `BookMetadata` fields from YAML frontmatter,
+ * supporting inline arrays (`[A, B]`) and multi-line block lists (`- Item`).
+ */
+export function extractBookMetadataFromFrontmatter(markdown: string): Partial<BookMetadata> {
+  const normalized = markdown.replace(/\r\n?/g, '\n');
+  const match = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(normalized);
+  if (match === null) {
+    return {};
+  }
+  const map = new Map<string, string>();
+  const listMap = new Map<string, string[]>();
+  const lines = match[1].split('\n');
+  let currentKey: string | null = null;
+
+  for (const line of lines) {
+    const listItem = /^\s+-\s+(.*)$/.exec(line);
+    if (listItem !== null && currentKey !== null) {
+      const val = listItem[1].trim().replace(/^["']|["']$/g, '');
+      if (val.length > 0) {
+        const arr = listMap.get(currentKey) ?? [];
+        arr.push(val);
+        listMap.set(currentKey, arr);
+      }
+      continue;
+    }
+    const kv = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line.trim());
+    if (kv === null) {
+      currentKey = null;
+      continue;
+    }
+    const key = kv[1].toLowerCase();
+    const rawVal = kv[2].trim();
+    currentKey = key;
+    if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
+      listMap.set(key, parseYamlListValue(rawVal));
+    } else if (rawVal.length > 0) {
+      map.set(key, rawVal.replace(/^["']|["']$/g, ''));
+    }
+  }
+
+  const out: Partial<BookMetadata> = {};
+  const title = map.get('title');
+  if (title !== undefined) out.title = title;
+  const subtitle = map.get('subtitle');
+  if (subtitle !== undefined) out.subtitle = subtitle;
+
+  const authorList = listMap.get('authors') ?? listMap.get('author');
+  if (authorList !== undefined && authorList.length > 0) {
+    out.authors = authorList;
+  } else {
+    const authorStr = map.get('authors') ?? map.get('author');
+    if (authorStr !== undefined) {
+      const parsed = parseYamlListValue(authorStr);
+      if (parsed.length > 0) out.authors = parsed;
+    }
+  }
+
+  const lang = map.get('lang') ?? map.get('language');
+  if (lang !== undefined) out.language = lang;
+  const publisher = map.get('publisher');
+  if (publisher !== undefined) out.publisher = publisher;
+  const identifier = map.get('isbn') ?? map.get('identifier');
+  if (identifier !== undefined) out.identifier = identifier;
+  const date = map.get('date');
+  if (date !== undefined) out.date = date;
+  const rights = map.get('rights') ?? map.get('copyright');
+  if (rights !== undefined) out.rights = rights;
+  const description = map.get('description') ?? map.get('abstract');
+  if (description !== undefined) out.description = description;
+
+  const subjectList = listMap.get('subjects') ?? listMap.get('subject') ?? listMap.get('keywords') ?? listMap.get('tags');
+  if (subjectList !== undefined && subjectList.length > 0) {
+    out.subjects = subjectList;
+  } else {
+    const subjStr = map.get('subjects') ?? map.get('subject') ?? map.get('keywords') ?? map.get('tags');
+    if (subjStr !== undefined) {
+      const parsed = parseYamlListValue(subjStr);
+      if (parsed.length > 0) out.subjects = parsed;
+    }
+  }
+
+  const series = map.get('series') ?? map.get('series_name') ?? map.get('collection');
+  if (series !== undefined) out.seriesName = series;
+  const volRaw = map.get('volume') ?? map.get('series_position') ?? map.get('group_position');
+  if (volRaw !== undefined) {
+    const vol = Number.parseInt(volRaw, 10);
+    if (Number.isFinite(vol) && vol > 0) {
+      out.seriesPosition = vol;
+    }
+  }
+  const cover = map.get('cover') ?? map.get('cover-image') ?? map.get('cover_image');
+  if (cover !== undefined) out.coverImage = cover;
+  return out;
+}
+
+export function syncMetadataFromFrontmatter(
+  profile: CompileProfile,
+  sourceMap: Map<string, string>,
+  overwriteExisting = false,
+): { updatedFields: string[] } {
+  const candidates = [...profile.frontMatter, ...profile.body, ...profile.backMatter].filter(i => i.include);
+  let extracted: Partial<BookMetadata> = {};
+  for (const item of candidates) {
+    const raw = sourceMap.get(normalizeRelPosix(item.path));
+    if (raw === undefined) continue;
+    const partial = extractBookMetadataFromFrontmatter(raw);
+    if (Object.keys(partial).length > 0) {
+      extracted = partial;
+      break;
+    }
+  }
+
+  const updatedFields: string[] = [];
+  const meta = profile.metadata;
+  const applyStr = (key: keyof BookMetadata, next: string | undefined, curr: string) => {
+    if (next !== undefined && next.trim().length > 0 && (overwriteExisting || curr.trim().length === 0)) {
+      (meta as unknown as Record<string, unknown>)[key] = next.trim();
+      updatedFields.push(String(key));
+    }
+  };
+
+  applyStr('title', extracted.title, meta.title);
+  applyStr('subtitle', extracted.subtitle, meta.subtitle);
+  applyStr('language', extracted.language, meta.language);
+  applyStr('publisher', extracted.publisher, meta.publisher);
+  applyStr('identifier', extracted.identifier, meta.identifier);
+  applyStr('date', extracted.date, meta.date);
+  applyStr('rights', extracted.rights, meta.rights);
+  applyStr('description', extracted.description, meta.description);
+
+  if (extracted.authors !== undefined && extracted.authors.length > 0 && (overwriteExisting || meta.authors.length === 0)) {
+    meta.authors = [...extracted.authors];
+    updatedFields.push('authors');
+  }
+  if (extracted.subjects !== undefined && extracted.subjects.length > 0 && (overwriteExisting || meta.subjects.length === 0)) {
+    meta.subjects = [...extracted.subjects];
+    updatedFields.push('subjects');
+  }
+  if (extracted.seriesName !== undefined && extracted.seriesName.trim().length > 0 && (overwriteExisting || (meta.seriesName?.trim().length ?? 0) === 0)) {
+    meta.seriesName = extracted.seriesName.trim();
+    updatedFields.push('seriesName');
+  }
+  if (extracted.seriesPosition !== undefined && extracted.seriesPosition > 0 && (overwriteExisting || meta.seriesPosition === undefined)) {
+    meta.seriesPosition = extracted.seriesPosition;
+    updatedFields.push('seriesPosition');
+  }
+  if (extracted.coverImage !== undefined && extracted.coverImage !== null && extracted.coverImage.trim().length > 0 && (overwriteExisting || (meta.coverImage?.trim().length ?? 0) === 0)) {
+    meta.coverImage = extracted.coverImage.trim();
+    updatedFields.push('coverImage');
+  }
+  return { updatedFields };
+}
+
+export function buildColophonHtml(metadata: BookMetadata): string {
+  const isKo = metadata.language.toLowerCase().startsWith('ko');
+  const heading = isKo ? '판권지' : 'Colophon';
+  const rows: string[] = [];
+  const pushRow = (label: string, value: string) => {
+    const clean = value.trim();
+    if (clean.length > 0) {
+      rows.push(`<p><strong>${escapeXmlText(label)}</strong>: ${escapeXmlText(clean)}</p>`);
+    }
+  };
+  pushRow(isKo ? '도서명' : 'Title', metadata.subtitle.trim().length > 0 ? `${metadata.title} — ${metadata.subtitle}` : metadata.title);
+  if (metadata.authors.length > 0) {
+    pushRow(isKo ? '지은이' : 'Author', metadata.authors.join(', '));
+  }
+  if (metadata.contributors !== undefined && metadata.contributors.length > 0) {
+    const roleMap: Record<string, string> = isKo
+      ? { aut: '저자', trl: '옮긴이', edt: '편집', ill: '그림' }
+      : { aut: 'Author', trl: 'Translator', edt: 'Editor', ill: 'Illustrator' };
+    for (const c of metadata.contributors) {
+      if (c.name.trim().length > 0) {
+        pushRow(roleMap[c.role] ?? c.role, c.name);
+      }
+    }
+  }
+  pushRow(isKo ? '출판사' : 'Publisher', metadata.publisher);
+  pushRow(isKo ? '발행일' : 'Date', metadata.date);
+  pushRow('ISBN / ID', metadata.identifier);
+  pushRow(isKo ? '저작권' : 'Rights', metadata.rights);
+  return `<div class="compile-colophon"><h1 id="colophon-title">${escapeXmlText(heading)}</h1>${rows.join('\n')}</div>`;
+}
+
+export function buildDedicationHtml(
+  dedicationText: string,
+  epigraphText?: string,
+  epigraphAttribution?: string,
+): string {
+  const parts: string[] = ['<div class="sm-dedication">'];
+  const ded = dedicationText.trim();
+  if (ded.length > 0) {
+    parts.push(`<p class="sm-dedication-text">${escapeXmlText(ded).replace(/\n/g, '<br/>')}</p>`);
+  }
+  const epi = epigraphText?.trim() ?? '';
+  if (epi.length > 0) {
+    parts.push(`<blockquote class="sm-epigraph"><p>${escapeXmlText(epi).replace(/\n/g, '<br/>')}</p>`);
+    const attr = epigraphAttribution?.trim() ?? '';
+    if (attr.length > 0) {
+      parts.push(`<p class="sm-epigraph-attr">— ${escapeXmlText(attr)}</p>`);
+    }
+    parts.push('</blockquote>');
+  }
+  parts.push('</div>');
+  return parts.join('\n');
 }
 
 export function extractFrontmatter(markdown: string): {
@@ -993,7 +1788,7 @@ export function resolveCrossChapterWikilinks(
   mode: 'epub' | 'single-page',
 ): { markdown: string; unresolved: string[] } {
   const unresolved: string[] = [];
-  const transformed = markdown.replace(/(?<!!)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g, (full, rawNote: string, rawHeading?: string, rawAlias?: string) => {
+  const transformed = markdown.replace(/(?<!!)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g, (_full, rawNote: string, rawHeading?: string, rawAlias?: string) => {
     const note = rawNote.trim();
     const key = note.replace(/\\/g, '/').replace(/\.md$/i, '').toLowerCase();
     const baseKey = stemName(key);
@@ -1107,11 +1902,18 @@ function serializeXmlNode(
       hasXmlns = true;
     }
     const rawVal = attr.value;
+    if (name === 'role' && epubVersion === '2') {
+      continue;
+    }
     if (BOOLEAN_HTML_ATTRS.has(name) && rawVal === '') {
       attrs.push(`${name}="${name}"`);
-    } else if (name === 'class' || name === 'id' || name === 'style' || name === 'href' || name === 'src' || name === 'alt' || name === 'title' || name === 'colspan' || name === 'rowspan' || name === 'scope' || name === 'lang' || name === 'dir' || name === 'type' || name === 'start' || name === 'value' || name === 'checked' || name === 'disabled' || name === 'xmlns' || name === 'viewbox' || name === 'width' || name === 'height' || name === 'fill' || name === 'stroke' || name === 'd' || name === 'cx' || name === 'cy' || name === 'r' || name === 'x' || name === 'y' || name === 'x1' || name === 'y1' || name === 'x2' || name === 'y2' || name === 'points' || name === 'transform' || name === 'display' || name === 'mathvariant' || name === 'accent' || name === 'stretchy' || name === 'fence' || name === 'separator' || name === 'lspace' || name === 'rspace' || name === 'encoding' || name.startsWith('data-') || name.startsWith('aria-') || name.startsWith('epub:')) {
-      // Preserve camelCase SVG viewBox for strict XML/SVG renderers.
-      const outName = name === 'viewbox' ? 'viewBox' : attr.name;
+    } else if (name === 'class' || name === 'id' || name === 'style' || name === 'href' || name === 'src' || name === 'alt' || name === 'title' || name === 'role' || name === 'colspan' || name === 'rowspan' || name === 'scope' || name === 'lang' || name === 'dir' || name === 'type' || name === 'start' || name === 'value' || name === 'checked' || name === 'disabled' || name === 'xmlns' || name === 'xmlns:xlink' || name === 'xlink:href' || name === 'viewbox' || name === 'preserveaspectratio' || name === 'width' || name === 'height' || name === 'fill' || name === 'fill-opacity' || name === 'stroke' || name === 'stroke-width' || name === 'stroke-dasharray' || name === 'stroke-linecap' || name === 'stroke-linejoin' || name === 'stroke-opacity' || name === 'opacity' || name === 'd' || name === 'cx' || name === 'cy' || name === 'r' || name === 'rx' || name === 'ry' || name === 'x' || name === 'y' || name === 'x1' || name === 'y1' || name === 'x2' || name === 'y2' || name === 'points' || name === 'transform' || name === 'font-size' || name === 'font-family' || name === 'text-anchor' || name === 'dominant-baseline' || name === 'display' || name === 'mathvariant' || name === 'accent' || name === 'stretchy' || name === 'fence' || name === 'separator' || name === 'lspace' || name === 'rspace' || name === 'encoding' || name.startsWith('data-') || name.startsWith('aria-') || name.startsWith('epub:')) {
+      // Preserve camelCase SVG attributes for strict XML/SVG renderers.
+      const outName = name === 'viewbox'
+        ? 'viewBox'
+        : name === 'preserveaspectratio'
+          ? 'preserveAspectRatio'
+          : attr.name;
       if (name === 'class') {
         hasClass = true;
         const filteredClasses = rawVal.split(/\s+/).filter(isAsciiClassToken).join(' ');
@@ -1158,14 +1960,28 @@ export interface ExtractedHeading {
 
 export function htmlToStrictXhtml(
   html: string,
-  options?: { epubVersion?: '3' | '2'; sectionId?: string; usedIds?: Set<string> },
+  options?: {
+    epubVersion?: '3' | '2';
+    sectionId?: string;
+    sectionFileName?: string;
+    footnoteMode?: FootnoteMode;
+    includeBibliography?: boolean;
+    hrefMode?: 'epub' | 'single-page';
+    usedIds?: Set<string>;
+  },
 ): {
   xhtml: string;
   hasMathml: boolean;
   hasSvg: boolean;
   headings: ExtractedHeading[];
+  endnotes: CollectedEndnote[];
+  bibliographyItems: CollectedBibliographyItem[];
+  illustrations: ExtractedMediaRef[];
+  tables: ExtractedMediaRef[];
 } {
   const epubVersion: '3' | '2' = options?.epubVersion === '2' ? '2' : '3';
+  const hrefMode: 'epub' | 'single-page' = options?.hrefMode ?? 'epub';
+  const includeBibliography = options?.includeBibliography !== false;
   const parser = new DOMParser();
   const doc = parser.parseFromString(`<!DOCTYPE html><html><body>${html}</body></html>`, 'text/html');
   // Strip preview-only chrome (e.g. `#` heading anchor links, copy buttons, bookmark badges).
@@ -1177,6 +1993,83 @@ export function htmlToStrictXhtml(
 
   const usedIds = options?.usedIds ?? new Set<string>();
   const prefix = options?.sectionId ?? 'sec';
+  const sectionFile = options?.sectionFileName ?? `${prefix}.xhtml`;
+  const endnotes = upgradeFootnotesInDocument(doc, {
+    epubVersion,
+    sectionId: prefix,
+    sectionFileName: sectionFile,
+    mode: options?.footnoteMode ?? 'popup',
+  });
+
+  // Consolidate bibliography sections and rewrite inline citation links.
+  const bibliographyItems: CollectedBibliographyItem[] = [];
+  doc.body
+    .querySelectorAll<HTMLElement>('section.markedit-preview-bibliography, section.msm-bibliography')
+    .forEach(bibSec => {
+      bibSec.querySelectorAll<HTMLLIElement>('ol > li, ul > li').forEach(li => {
+        const id = (li.getAttribute('id') ?? '').trim();
+        if (id.length > 0 && includeBibliography) {
+          bibliographyItems.push({ id, html: li.innerHTML });
+        }
+      });
+      bibSec.remove();
+    });
+  doc.body.querySelectorAll<HTMLAnchorElement>('a[href^="#bib-"]').forEach(a => {
+    const rawHref = a.getAttribute('href') ?? '';
+    if (includeBibliography) {
+      a.setAttribute('href', hrefMode === 'epub' ? `bibliography.xhtml${rawHref}` : rawHref);
+      if (epubVersion === '3') {
+        a.setAttribute('role', 'doc-biblioref');
+      }
+    } else {
+      const span = doc.createElement('span');
+      span.innerHTML = a.innerHTML;
+      a.replaceWith(span);
+    }
+  });
+
+  const makeUniqueId = (baseId: string): string => {
+    let finalId = baseId;
+    let suffix = 2;
+    while (usedIds.has(finalId)) {
+      finalId = `${baseId}-${suffix}`;
+      suffix += 1;
+    }
+    usedIds.add(finalId);
+    return finalId;
+  };
+
+  // Extract figures for List of Illustrations (LOI).
+  const illustrations: ExtractedMediaRef[] = [];
+  doc.body.querySelectorAll<HTMLElement>('figure').forEach((fig, idx) => {
+    const cap = fig.querySelector('figcaption')?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+    const imgAlt = fig.querySelector('img')?.getAttribute('alt')?.trim() ?? '';
+    const title = cap.length > 0 ? cap : imgAlt;
+    if (title.length === 0) {
+      return;
+    }
+    const existingId = (fig.getAttribute('id') ?? '').trim();
+    const id = existingId.length > 0 ? (usedIds.add(existingId), existingId) : makeUniqueId(`fig-${prefix}-${idx + 1}`);
+    fig.setAttribute('id', id);
+    illustrations.push({ id, title, href: hrefMode === 'epub' ? `${sectionFile}#${id}` : `#${id}` });
+  });
+
+  // Extract captioned tables for List of Tables (LOT).
+  const tables: ExtractedMediaRef[] = [];
+  doc.body.querySelectorAll<HTMLTableElement>('table').forEach((tbl, idx) => {
+    if (tbl.closest('.markedit-preview-frontmatter') !== null) {
+      return;
+    }
+    const cap = tbl.querySelector('caption')?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+    if (cap.length === 0) {
+      return;
+    }
+    const existingId = (tbl.getAttribute('id') ?? '').trim();
+    const id = existingId.length > 0 ? (usedIds.add(existingId), existingId) : makeUniqueId(`tbl-${prefix}-${idx + 1}`);
+    tbl.setAttribute('id', id);
+    tables.push({ id, title: cap, href: hrefMode === 'epub' ? `${sectionFile}#${id}` : `#${id}` });
+  });
+
   const headings: ExtractedHeading[] = [];
   const headingEls = doc.body.querySelectorAll('h1, h2, h3, h4, h5, h6');
   headingEls.forEach((el, idx) => {
@@ -1189,13 +2082,7 @@ export function htmlToStrictXhtml(
     const baseId = existingId.length > 0
       ? existingId
       : `${prefix}-${slugifyHeading(text) || String(idx + 1)}`;
-    let finalId = baseId;
-    let suffix = 2;
-    while (usedIds.has(finalId)) {
-      finalId = `${baseId}-${suffix}`;
-      suffix += 1;
-    }
-    usedIds.add(finalId);
+    const finalId = makeUniqueId(baseId);
     el.setAttribute('id', finalId);
     headings.push({ level, id: finalId, text });
   });
@@ -1205,7 +2092,7 @@ export function htmlToStrictXhtml(
   for (let i = 0; i < doc.body.childNodes.length; i += 1) {
     xhtml += serializeXmlNode(doc.body.childNodes[i], state, epubVersion);
   }
-  return { xhtml, hasMathml: state.hasMathml, hasSvg: state.hasSvg, headings };
+  return { xhtml, hasMathml: state.hasMathml, hasSvg: state.hasSvg, headings, endnotes, bibliographyItems, illustrations, tables };
 }
 
 export function buildNestedNavItems(
@@ -1382,6 +2269,14 @@ export function buildTocPreview(
         displayTitle = formatNumberingPattern(layout.numberingPattern, appendixIdx, baseTitle);
       }
 
+      const splitLevel = profile.options.splitLevel ?? 0;
+      if (splitLevel === 1 || splitLevel === 2) {
+        const chunks = splitMarkdownByHeadingLevel(body, splitLevel);
+        if (chunks.length > 1) {
+          chapterCount += chunks.filter(c => c.level === 1 && c.title.length > 0).length - (secType === 'chapter' ? 1 : 0);
+        }
+      }
+
       if (secType !== 'scene' && displayTitle.length > 0) {
         entries.push({
           id: `toc-${entries.length + 1}`,
@@ -1551,12 +2446,58 @@ export function runCompileDiagnostics(
 /**
  * Generates reader-dark-mode-safe CSS (never hardcodes white backgrounds or black text on body).
  */
+export function applyCompileReplacements(
+  markdown: string,
+  replacements?: ReadonlyArray<CompileReplacement>,
+): string {
+  if (replacements === undefined || replacements.length === 0) {
+    return markdown;
+  }
+  const active = replacements.filter(r => r.enabled && r.find.length > 0);
+  if (active.length === 0) {
+    return markdown;
+  }
+  const segments = markdown.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g);
+  return segments
+    .map((seg, idx) => {
+      if (idx % 2 === 1) {
+        return seg;
+      }
+      let out = seg;
+      for (const rule of active) {
+        if (rule.regex === true) {
+          try {
+            out = out.replace(new RegExp(rule.find, 'g'), rule.replace);
+          } catch {
+            // ignore invalid regex
+          }
+        } else {
+          out = out.split(rule.find).join(rule.replace);
+        }
+      }
+      return out;
+    })
+    .join('');
+}
+
 export function buildCompileCss(
   preset: CompileStylePreset,
-  options: { language?: string; customCss?: string } = {},
+  options: {
+    language?: string;
+    customCss?: string;
+    chapterStyle?: ChapterOpeningStyle;
+    storeTarget?: StoreTarget;
+    writingMode?: 'horizontal-tb' | 'vertical-rl';
+  } = {},
 ): string {
-  const isKorean = (options.language ?? 'ko').toLowerCase().startsWith('ko');
-  const wordBreakRule = isKorean ? 'word-break: keep-all; overflow-wrap: break-word;' : 'overflow-wrap: break-word;';
+  const langLower = (options.language ?? 'ko').toLowerCase();
+  const isKorean = langLower.startsWith('ko');
+  const isCjk = isKorean || langLower.startsWith('ja') || langLower.startsWith('zh');
+  const wordBreakRule = isKorean
+    ? 'word-break: keep-all; overflow-wrap: break-word; line-break: strict;'
+    : isCjk
+      ? 'overflow-wrap: break-word; line-break: strict;'
+      : 'overflow-wrap: break-word;';
 
   const base = `/* SuperMark Compiled Book Stylesheet (Dark-Mode Safe) */
 html, body {
@@ -1578,7 +2519,7 @@ h1, h2, h3, h4, h5, h6 {
 h1 { font-size: 1.75em; }
 h2 { font-size: 1.38em; }
 h3 { font-size: 1.15em; }
-p { margin: 0 0 0.85em 0; }
+p { margin: 0 0 0.85em 0; orphans: 2; widows: 2; }
 img, svg { max-width: 100%; height: auto; }
 figure {
   margin: 1.2em auto;
@@ -1776,6 +2717,35 @@ math[display="block"] {
   display: block;
   margin: 0 auto;
 }
+.sm-cover-svg {
+  width: 100%;
+  height: 100vh;
+  margin: 0;
+  padding: 0;
+  text-align: center;
+}
+.sm-cover-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.sm-epub-footnotes {
+  margin-top: 2em;
+  font-size: 0.9em;
+  line-height: 1.55;
+}
+.sm-epub-footnote {
+  margin: 0.55em 0;
+}
+.sm-footnote-back {
+  margin-left: 0.35em;
+  text-decoration: none;
+  opacity: 0.72;
+}
+sup a[epub|type="noteref"] {
+  text-decoration: none;
+  padding: 0 0.12em;
+}
 .sm-titlepage {
   text-align: center;
   padding: 18% 8% 10%;
@@ -1810,8 +2780,101 @@ p { text-align: justify; }
 `;
   }
 
+  let chapterCss = '';
+  const chStyle = options.chapterStyle ?? 'classic';
+  if (chStyle === 'centered') {
+    chapterCss = '\nh1 { text-align: center; border-bottom: none; margin-top: 2.4em; margin-bottom: 1.4em; }\n';
+  } else if (chStyle === 'ornamental') {
+    chapterCss = '\nh1 { text-align: center; border-bottom: none; margin-top: 2.2em; }\nh1::after { content: "✦"; display: block; margin-top: 0.5em; font-size: 0.72em; opacity: 0.55; letter-spacing: 0.4em; }\n';
+  } else if (chStyle === 'dropcap') {
+    chapterCss = '\nh1 { margin-top: 2em; }\nh1 + p::first-letter { float: left; font-size: 3.1em; line-height: 0.9; padding-right: 0.14em; font-weight: 700; }\n';
+  }
+
+  const storeCss = options.storeTarget === 'kdp'
+    ? '\n/* Amazon KDP / KF8 compatibility overrides */\n.markedit-preview-alert-title { display: block; }\n.markedit-preview-alert, .msm-callout { border-radius: 0; }\n'
+    : '';
+  const bookMatterCss = `
+ruby rt { font-size: 0.55em; }
+.sm-dedication { text-align: center; padding: 24% 12% 12%; }
+.sm-dedication-text { font-style: italic; font-size: 1.08em; line-height: 1.8; margin-bottom: 2em; }
+.sm-epigraph { border-left: none; background: transparent; margin: 1.6em auto; max-width: 82%; text-align: center; font-style: italic; }
+.sm-epigraph-attr { font-style: normal; opacity: 0.78; font-size: 0.92em; margin-top: 0.6em; }
+.sm-epub-bibliography { margin-top: 1.4em; }
+.sm-epub-bibliography ol { padding-left: 1.5em; }
+.sm-epub-bibliography li { margin: 0.55em 0; line-height: 1.55; }
+`;
+  const verticalCss = options.writingMode === 'vertical-rl'
+    ? `
+/* CJK Vertical Writing Mode */
+html {
+  writing-mode: vertical-rl;
+  -webkit-writing-mode: vertical-rl;
+  -epub-writing-mode: vertical-rl;
+}
+body {
+  text-combine-upright: digits 2;
+}
+.tcy {
+  text-combine-upright: all;
+  -webkit-text-combine: horizontal;
+  -epub-text-combine: horizontal;
+}
+blockquote {
+  border-left: none;
+  border-top: 3px solid rgba(128, 128, 128, 0.5);
+  padding: 0.8em 0.35em;
+}
+`
+    : '';
+  const revCss = '\n.sm-rev-changed { border-left: 3px solid var(--sm-rev-color, #2563eb); padding-left: 10px; }\n';
   const custom = options.customCss?.trim() ?? '';
-  return custom.length > 0 ? `${base}${presetCss}\n/* Custom CSS */\n${custom}\n` : `${base}${presetCss}`;
+  return custom.length > 0
+    ? `${base}${presetCss}${chapterCss}${storeCss}${bookMatterCss}${verticalCss}${revCss}\n/* Custom CSS */\n${custom}\n`
+    : `${base}${presetCss}${chapterCss}${storeCss}${bookMatterCss}${verticalCss}${revCss}`;
+}
+
+export function markRevisionBlocksInHtml(
+  html: string,
+  baselineMarkdown: string,
+  currentMarkdown: string,
+  color: string,
+): string {
+  const norm = (s: string) => s
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/[#*_`>~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const baseSet = new Set(
+    baselineMarkdown
+      .split(/\r?\n/)
+      .map(l => norm(l))
+      .filter(l => l.length > 0),
+  );
+  const currLines = currentMarkdown
+    .split(/\r?\n/)
+    .map(l => norm(l))
+    .filter(l => l.length > 0);
+  const hasAnyChange = currLines.some(l => !baseSet.has(l));
+  if (!hasAnyChange) {
+    return html;
+  }
+
+  return html.replace(/<(p|li|blockquote)(\s[^>]*)?>([\s\S]*?)<\/\1>/gi, (full, tag: string, attrs: string | undefined, inner: string) => {
+    const plain = norm(inner);
+    if (plain.length === 0 || baseSet.has(plain)) {
+      return full;
+    }
+    const baseAttrs = attrs ?? '';
+    const withClass = /class="([^"]*)"/i.test(baseAttrs)
+      ? baseAttrs.replace(/class="([^"]*)"/i, 'class="$1 sm-rev-changed"')
+      : `${baseAttrs} class="sm-rev-changed"`;
+    return `<${tag}${withClass} style="--sm-rev-color:${escapeXmlAttr(color)}">${inner}</${tag}>`;
+  });
 }
 
 function parseDiagramBlockLang(info: string): string | null {
@@ -1851,11 +2914,67 @@ async function defaultRasterizeDiagram(lang: string, code: string): Promise<stri
   }
 }
 
+function encodeUtf8Base64(text: string): string {
+  if (typeof TextEncoder !== 'undefined') {
+    return uint8ArrayToBase64(new TextEncoder().encode(text));
+  }
+  const encoded = encodeURIComponent(text);
+  const bytes: number[] = [];
+  for (let i = 0; i < encoded.length; i += 1) {
+    if (encoded[i] === '%') {
+      bytes.push(Number.parseInt(encoded.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else {
+      bytes.push(encoded.charCodeAt(i));
+    }
+  }
+  return uint8ArrayToBase64(new Uint8Array(bytes));
+}
+
+async function defaultRenderDiagramSvg(lang: string, code: string): Promise<string | null> {
+  if (typeof document === 'undefined' || typeof XMLSerializer === 'undefined') {
+    return null;
+  }
+  const html = renderDiagramWithPlugin(lang, code);
+  if (html === null) {
+    return null;
+  }
+  const host = document.createElement('div');
+  host.style.position = 'fixed';
+  host.style.left = '-99999px';
+  host.style.top = '0';
+  host.style.width = '900px';
+  host.innerHTML = html;
+  document.body.appendChild(host);
+  try {
+    await hydrateDiagrams(host);
+    const svg = host.querySelector('svg');
+    if (svg === null) {
+      return null;
+    }
+    svg.querySelectorAll('script').forEach(el => el.remove());
+    if (!svg.hasAttribute('xmlns')) {
+      svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    }
+    if (!svg.hasAttribute('viewBox')) {
+      const rect = svg.getBoundingClientRect();
+      const w = Math.max(100, Math.round(rect.width || 600));
+      const h = Math.max(60, Math.round(rect.height || 300));
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    }
+    return new XMLSerializer().serializeToString(svg);
+  } finally {
+    host.remove();
+  }
+}
+
 async function preprocessDiagrams(
   markdown: string,
   assets: CompileAssetPayload[],
   seenHashes: Map<string, CompileAssetPayload>,
   rasterize: (lang: string, code: string) => Promise<string | null>,
+  diagramFormat: 'png' | 'svg' = 'png',
+  renderSvg?: (lang: string, code: string) => Promise<string | null>,
 ): Promise<string> {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
@@ -1881,6 +3000,32 @@ async function preprocessDiagrams(
         const lang = parseDiagramBlockLang(info);
         if (lang !== null) {
           const code = blockLines.filter(l => !/^\s*#\|\s*/.test(l)).join('\n');
+          const capMatch = /caption\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(info);
+          const cap = capMatch?.[1] ?? capMatch?.[2] ?? `${lang} diagram`;
+          if (diagramFormat === 'svg' && renderSvg !== undefined) {
+            const svgText = await renderSvg(lang, code);
+            if (svgText?.includes('<svg') === true) {
+              const svgB64 = encodeUtf8Base64(svgText);
+              const existingSvg = seenHashes.get(svgB64);
+              let asset: CompileAssetPayload;
+              if (existingSvg !== undefined) {
+                asset = existingSvg;
+              } else {
+                const id = `diagram-${assets.length + 1}`;
+                asset = {
+                  id,
+                  fileName: `images/${id}.svg`,
+                  mimeType: 'image/svg+xml',
+                  base64Data: svgB64,
+                };
+                seenHashes.set(svgB64, asset);
+                assets.push(asset);
+              }
+              out.push(`![${cap}](${asset.fileName})`);
+              i = closeIndex + 1;
+              continue;
+            }
+          }
           const b64 = await rasterize(lang, code);
           if (b64 !== null) {
             const existing = seenHashes.get(b64);
@@ -1898,8 +3043,6 @@ async function preprocessDiagrams(
               seenHashes.set(b64, asset);
               assets.push(asset);
             }
-            const capMatch = /caption\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(info);
-            const cap = capMatch?.[1] ?? capMatch?.[2] ?? `${lang} diagram`;
             out.push(`![${cap}](${asset.fileName})`);
             i = closeIndex + 1;
             continue;
@@ -2164,7 +3307,7 @@ export async function buildActiveDocumentPrintHtml(
     : 'Untitled';
   const rawMd = getEditorText();
   const { body } = extractFrontmatter(rawMd);
-  const engine: MarkdownRendererEngine = superMarkdownEngine;
+  const engine: MarkdownRendererEngine = getActiveMarkdownRenderer();
   const rawHtml = engine.renderAsync !== undefined
     ? await engine.renderAsync(body)
     : engine.render(body);
@@ -2375,6 +3518,7 @@ export async function runCompilePipeline(
       md = expandCompileEmbeds(md, sourceMap);
     }
     md = stripCompileArtifacts(md, profile.options);
+    md = applyCompileReplacements(md, profile.options.replacements);
 
     const rawTitle = resolveItemTitle(p.item, p.layout, p.frontmatter, md);
     let finalTitle = rawTitle;
@@ -2408,6 +3552,7 @@ export async function runCompilePipeline(
         warnings.push(`Unresolved wikilink [[${miss}]] in ${p.normPath}`);
       }
     }
+    md = transformRubySyntax(md);
 
     if (isUnitFirst) {
       targetUnit.title = finalTitle.length > 0 ? finalTitle : stemName(p.normPath);
@@ -2417,16 +3562,55 @@ export async function runCompilePipeline(
     }
   }
 
+  // Optional single-file heading split (e.g., H1 or H2 splits one long document into multiple Spine chapters).
+  const splitLevel = profile.options.splitLevel ?? 0;
+  if (splitLevel === 1 || splitLevel === 2) {
+    const expandedUnits: CompiledUnit[] = [];
+    let splitSeq = 0;
+    for (const unit of units) {
+      const parts = splitMarkdownByHeadingLevel(unit.markdown, splitLevel);
+      if (parts.length <= 1) {
+        splitSeq += 1;
+        const id = `sec-${String(splitSeq).padStart(3, '0')}`;
+        expandedUnits.push({ ...unit, id, fileName: `${id}.xhtml` });
+      } else {
+        for (const part of parts) {
+          splitSeq += 1;
+          const id = `sec-${String(splitSeq).padStart(3, '0')}`;
+          expandedUnits.push({
+            id,
+            fileName: `${id}.xhtml`,
+            title: part.title.length > 0 ? part.title : unit.title,
+            level: part.level,
+            markdown: part.markdown,
+            sourcePaths: [...unit.sourcePaths],
+            epubType: unit.epubType,
+          });
+        }
+      }
+    }
+    units.length = 0;
+    units.push(...expandedUnits);
+  }
+
   emit('assets', 50, 'Collecting images & diagrams…');
 
   const assets: CompileAssetPayload[] = [];
   const seenAssetData = new Map<string, CompileAssetPayload>();
   let coverAsset: CompileAssetPayload | null = options.coverOverride ?? null;
   const rasterize = options.rasterizeDiagramOverride ?? defaultRasterizeDiagram;
+  const renderSvg = options.renderDiagramSvgOverride ?? defaultRenderDiagramSvg;
 
-  // Rasterize diagrams across compiled units.
+  // Render diagrams (SVG vector or PNG raster) across compiled units.
   for (const unit of units) {
-    unit.markdown = await preprocessDiagrams(unit.markdown, assets, seenAssetData, rasterize);
+    unit.markdown = await preprocessDiagrams(
+      unit.markdown,
+      assets,
+      seenAssetData,
+      rasterize,
+      profile.options.diagramFormat,
+      renderSvg,
+    );
   }
 
   // Gather referenced local image paths and optional cover image.
@@ -2465,8 +3649,15 @@ export async function runCompilePipeline(
       const resp = (await inv('compile_read_asset_bytes', {
         folder: options.folderPath,
         paths: [...localImgRelPaths],
+        optimize: {
+          enabled: profile.options.optimizeImages !== false,
+          maxDimensionPx: profile.options.imageMaxDimension ?? 1600,
+          jpegQuality: profile.options.imageQuality ?? 0.85,
+          convertOpaquePngToJpeg: true,
+          coverPath: coverRel,
+        },
       })) as {
-        assets?: Record<string, { mime: string; base64: string }>;
+        assets?: Record<string, { mime: string; base64: string; ext?: string }>;
         missing?: string[];
       };
       if (resp.assets !== undefined) {
@@ -2480,7 +3671,9 @@ export async function runCompilePipeline(
             }
             continue;
           }
-          const rawExt = normRel.split('.').pop()?.toLowerCase() ?? '';
+          const rawExt = (typeof entry.ext === 'string' && entry.ext.length > 0)
+            ? entry.ext.toLowerCase()
+            : (normRel.split('.').pop()?.toLowerCase() ?? '');
           const ext = rawExt.length > 0 ? rawExt : 'png';
           const isCover = coverRel !== null && normRel === coverRel;
           const id = isCover ? 'cover-image' : `img-${String(assets.length + 1).padStart(3, '0')}`;
@@ -2598,7 +3791,7 @@ export async function runCompilePipeline(
 
   emit('render', 68, 'Rendering chapters to XHTML5…');
 
-  const engine: MarkdownRendererEngine = superMarkdownEngine;
+  const engine: MarkdownRendererEngine = getActiveMarkdownRenderer();
   const renderHtml: (md: string) => Promise<string> = options.renderHtmlOverride
     ?? (async (md: string): Promise<string> => (
       engine.renderAsync !== undefined
@@ -2610,14 +3803,158 @@ export async function runCompilePipeline(
   const usedIds = new Set<string>();
   const hrefMode: 'epub' | 'single-page' = isEpub ? 'epub' : 'single-page';
 
+  const activeRevision = profile.options.showRevisionMarks === true
+    ? (() => {
+      const st = getCachedAuthoringState();
+      if (st.activeRevisionSetId === null) {
+        return null;
+      }
+      return st.revisionSets.find(r => r.id === st.activeRevisionSetId) ?? null;
+    })()
+    : null;
+
+  // Load optional embedded fonts when enabled for EPUB outputs.
+  const fontAssets: CompileAssetPayload[] = [];
+  let fontFaceCss = '';
+  if (isEpub && profile.options.embedFonts) {
+    let fontCandidates = (profile.options.fontPaths ?? []).map(normalizeRelPosix).filter(Boolean);
+    if (fontCandidates.length === 0 && options.folderPath !== null && options.folderPath.trim().length > 0) {
+      try {
+        const idxEntries = (await inv('workspace_file_index', {
+          folder: options.folderPath,
+          limit: 2000,
+        })) as { relativePath?: string; relative_path?: string }[];
+        if (Array.isArray(idxEntries)) {
+          fontCandidates = idxEntries
+            .map(e => normalizeRelPosix(e.relativePath ?? e.relative_path ?? ''))
+            .filter(p => /\.(woff2|woff|ttf|otf)$/i.test(p) && (/^fonts\//i.test(p) || !p.includes('/')));
+        }
+      } catch {
+        // Ignore font discovery errors.
+      }
+    }
+    if (fontCandidates.length > 0 && options.folderPath !== null && options.folderPath.trim().length > 0) {
+      try {
+        const fontResp = (await inv('compile_read_asset_bytes', {
+          folder: options.folderPath,
+          paths: fontCandidates,
+        })) as { assets?: Record<string, { mime: string; base64: string }> };
+        if (fontResp.assets !== undefined) {
+          const rules: string[] = [];
+          let primaryFamily: string | null = null;
+          let fontSeq = 0;
+          for (const [relPath, entry] of Object.entries(fontResp.assets)) {
+            fontSeq += 1;
+            const rawName = baseName(relPath).replace(/[^A-Za-z0-9._-]/g, '-');
+            const stem = rawName.replace(/\.(woff2|woff|ttf|otf)$/i, '');
+            const ext = rawName.split('.').pop()?.toLowerCase() ?? 'woff2';
+            const format = ext === 'woff2' ? 'woff2' : ext === 'woff' ? 'woff' : ext === 'otf' ? 'opentype' : 'truetype';
+            const lowerStem = stem.toLowerCase();
+            const isBold = /(bold|semibold|700|600)/.test(lowerStem);
+            const isItalic = /(italic|oblique)/.test(lowerStem);
+            const family = stem.replace(/[-_ ]?(regular|bold|italic|oblique|medium|light|semibold|\d{3})/gi, '').replace(/[-_]+/g, ' ').trim() || 'EmbeddedBookFont';
+            if (primaryFamily === null) {
+              primaryFamily = family;
+            }
+            const id = `font-${String(fontSeq).padStart(2, '0')}`;
+            const fileName = `fonts/${rawName}`;
+            const mimeType = entry.mime || (ext === 'woff2' ? 'font/woff2' : ext === 'woff' ? 'font/woff' : ext === 'otf' ? 'font/otf' : 'font/ttf');
+            fontAssets.push({ id, fileName, mimeType, base64Data: entry.base64 });
+            rules.push(
+              `@font-face {\n  font-family: "${family}";\n  src: url("../${fileName}") format("${format}");\n  font-weight: ${isBold ? '700' : '400'};\n  font-style: ${isItalic ? 'italic' : 'normal'};\n}`,
+            );
+          }
+          if (rules.length > 0) {
+            fontFaceCss = `${rules.join('\n')}\nbody { font-family: "${primaryFamily ?? 'EmbeddedBookFont'}", serif; }\n`;
+          }
+        }
+      } catch {
+        warnings.push('Could not load embedded font assets.');
+      }
+    }
+  }
+
+  // Load workspace citations for [@citekey] resolution when bibliography generation is enabled.
+  if (profile.options.includeBibliography && options.folderPath !== null && options.folderPath.trim().length > 0) {
+    try {
+      const citResp = (await inv('workspace_citations', { folder: options.folderPath })) as { entries?: CitationEntry[] };
+      if (Array.isArray(citResp.entries)) {
+        setCitations(citResp.entries);
+      }
+    } catch {
+      // Ignore missing citation index in workspaces without .bib files.
+    }
+  }
+
+  const footnoteMode: FootnoteMode = profile.options.footnoteMode ?? 'popup';
+  const collectedEndnotes: CollectedEndnote[] = [];
+  const bibliographyMap = new Map<string, CollectedBibliographyItem>();
+  const loiItems: EpubNavItem[] = [];
+  const lotItems: EpubNavItem[] = [];
+  const includeLoiLot = profile.options.includeLoiLot !== false;
+  const isKo = profile.metadata.language.toLowerCase().startsWith('ko');
+
+  const dedicationRaw = profile.options.dedicationText?.trim() ?? '';
+  const epigraphRaw = profile.options.epigraphText?.trim() ?? '';
+  if (dedicationRaw.length > 0 || epigraphRaw.length > 0) {
+    const dedicationTitle = isKo ? '헌사' : 'Dedication';
+    sections.push({
+      id: 'dedication',
+      fileName: 'dedication.xhtml',
+      title: dedicationTitle,
+      xhtmlBody: buildDedicationHtml(dedicationRaw, epigraphRaw, profile.options.epigraphAttribution),
+      hasMathml: false,
+      hasSvg: false,
+      linear: true,
+      epubType: 'dedication',
+    });
+  }
+
   for (const unit of units) {
     const rawHtml = await renderHtml(unit.markdown);
-    const { xhtml, hasMathml, hasSvg, headings } = htmlToStrictXhtml(rawHtml, {
+    const {
+      xhtml,
+      hasMathml,
+      hasSvg,
+      headings,
+      endnotes,
+      bibliographyItems,
+      illustrations,
+      tables,
+    } = htmlToStrictXhtml(rawHtml, {
       epubVersion,
       sectionId: unit.id,
+      sectionFileName: unit.fileName,
+      footnoteMode,
+      includeBibliography: profile.options.includeBibliography,
+      hrefMode,
       usedIds,
     });
-    const rawBody = isKepub ? instrumentXhtmlForKepub(xhtml) : xhtml;
+    if (endnotes.length > 0) {
+      collectedEndnotes.push(...endnotes);
+    }
+    for (const bibItem of bibliographyItems) {
+      if (!bibliographyMap.has(bibItem.id)) {
+        bibliographyMap.set(bibItem.id, bibItem);
+      }
+    }
+    if (includeLoiLot) {
+      for (const fig of illustrations) {
+        loiItems.push({ id: fig.id, title: fig.title, href: fig.href, level: 1, children: [] });
+      }
+      for (const tbl of tables) {
+        lotItems.push({ id: tbl.id, title: tbl.title, href: tbl.href, level: 1, children: [] });
+      }
+    }
+    let rawBody = isKepub ? instrumentXhtmlForKepub(xhtml) : xhtml;
+    if (activeRevision !== null) {
+      const baselineParts = unit.sourcePaths
+        .map(sp => activeRevision.baselineByPath[sp] ?? '')
+        .filter(s => s.length > 0);
+      if (baselineParts.length > 0) {
+        rawBody = markRevisionBlocksInHtml(rawBody, baselineParts.join('\n\n'), unit.markdown, activeRevision.color);
+      }
+    }
     const xhtmlBody = unit.epubType === 'colophon'
       ? `<div class="compile-colophon">${rawBody}</div>`
       : rawBody;
@@ -2643,11 +3980,92 @@ export async function runCompilePipeline(
     );
   }
 
+  if (footnoteMode === 'endnotes' && collectedEndnotes.length > 0) {
+    const endnotesTitle = isKo ? '미주' : 'Endnotes';
+    const endnotesBody = [
+      '<section epub:type="endnotes" role="doc-endnotes" class="sm-epub-footnotes">',
+      `  <h1 id="endnotes-title">${escapeXmlText(endnotesTitle)}</h1>`,
+      ...collectedEndnotes.map(n => `  <aside id="${escapeXmlAttr(n.id)}" epub:type="endnote" role="doc-footnote" class="sm-epub-footnote">${n.html}</aside>`),
+      '</section>',
+    ].join('\n');
+    sections.push({
+      id: 'endnotes',
+      fileName: 'endnotes.xhtml',
+      title: endnotesTitle,
+      xhtmlBody: endnotesBody,
+      hasMathml: false,
+      hasSvg: false,
+      linear: true,
+      epubType: 'endnotes',
+    });
+    navItems.push({
+      id: 'endnotes-title',
+      title: endnotesTitle,
+      href: hrefMode === 'epub' ? 'endnotes.xhtml#endnotes-title' : '#endnotes-title',
+      level: 1,
+      children: [],
+    });
+  }
+
+  if (profile.options.includeBibliography && bibliographyMap.size > 0) {
+    const bibTitle = isKo ? '참고문헌' : 'Bibliography';
+    const bibBody = [
+      '<section epub:type="bibliography" role="doc-bibliography" class="sm-epub-bibliography">',
+      `  <h1 id="bibliography-title">${escapeXmlText(bibTitle)}</h1>`,
+      '  <ol>',
+      ...Array.from(bibliographyMap.values()).map(item => `    <li id="${escapeXmlAttr(item.id)}">${item.html}</li>`),
+      '  </ol>',
+      '</section>',
+    ].join('\n');
+    sections.push({
+      id: 'bibliography',
+      fileName: 'bibliography.xhtml',
+      title: bibTitle,
+      xhtmlBody: bibBody,
+      hasMathml: false,
+      hasSvg: false,
+      linear: true,
+      epubType: 'bibliography',
+    });
+    navItems.push({
+      id: 'bibliography-title',
+      title: bibTitle,
+      href: hrefMode === 'epub' ? 'bibliography.xhtml#bibliography-title' : '#bibliography-title',
+      level: 1,
+      children: [],
+    });
+  }
+
+  if (profile.options.autoGenerateColophon === true && !sections.some(s => s.epubType === 'colophon')) {
+    const colophonTitle = isKo ? '판권지' : 'Colophon';
+    sections.push({
+      id: 'colophon',
+      fileName: 'colophon.xhtml',
+      title: colophonTitle,
+      xhtmlBody: buildColophonHtml(profile.metadata),
+      hasMathml: false,
+      hasSvg: false,
+      linear: true,
+      epubType: 'colophon',
+    });
+    navItems.push({
+      id: 'colophon-title',
+      title: colophonTitle,
+      href: hrefMode === 'epub' ? 'colophon.xhtml#colophon-title' : '#colophon-title',
+      level: 1,
+      children: [],
+    });
+  }
+
   const baseCss = buildCompileCss(profile.stylePreset, {
     language: profile.metadata.language,
     customCss,
+    chapterStyle: profile.options.chapterStyle,
+    storeTarget: profile.options.storeTarget,
+    writingMode: profile.options.writingMode,
   });
-  const css = isKepub ? `${baseCss}${KEPUB_EXTRA_CSS}` : baseCss;
+  const cssWithFonts = fontFaceCss.length > 0 ? `${fontFaceCss}\n${baseCss}` : baseCss;
+  const css = isKepub ? `${cssWithFonts}${KEPUB_EXTRA_CSS}` : cssWithFonts;
 
   emit('package', 88, `Packaging ${profile.format.toUpperCase()}…`);
 
@@ -2658,13 +4076,21 @@ export async function runCompilePipeline(
       css,
       cover: coverAsset,
       titlePageHtml: profile.options.includeTitlePage ? buildTitlePageHtml(profile.metadata) : null,
-      tocTitle: profile.metadata.language.toLowerCase().startsWith('ko') ? '목차' : 'Contents',
+      tocTitle: isKo ? '목차' : 'Contents',
       includeCoverPage: profile.options.includeCoverPage && coverAsset !== null,
       includeTitlePage: profile.options.includeTitlePage,
       includeTocPage: profile.options.includeTocPage,
       navItems,
       sections,
       assets,
+      fonts: fontAssets.length > 0 ? fontAssets : undefined,
+      hasSpecifiedFonts: fontAssets.length > 0,
+      storeTarget: profile.options.storeTarget,
+      writingMode: profile.options.writingMode,
+      loiItems: includeLoiLot && loiItems.length > 0 ? loiItems : undefined,
+      lotItems: includeLoiLot && lotItems.length > 0 ? lotItems : undefined,
+      loiTitle: isKo ? '그림 목록' : 'List of Illustrations',
+      lotTitle: isKo ? '표 목록' : 'List of Tables',
       suggestedFileName,
     };
     const res = (await inv('compile_package_epub', { payload })) as {
@@ -2672,6 +4098,7 @@ export async function runCompilePipeline(
       outputPath?: string;
       byteSize?: number;
       warnings?: string[];
+      preflight?: EpubPreflightItem[];
       cancelled?: boolean;
     };
     const mergedWarnings = [...warnings, ...(Array.isArray(res.warnings) ? res.warnings : [])];
@@ -2683,6 +4110,7 @@ export async function runCompilePipeline(
       byteSize: res.byteSize,
       cancelled: res.cancelled,
       warnings: mergedWarnings,
+      preflight: Array.isArray(res.preflight) ? res.preflight : undefined,
     };
   }
 

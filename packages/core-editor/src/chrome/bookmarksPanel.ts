@@ -20,6 +20,7 @@ import {
   type BookmarkEntry,
 } from './bookmarks';
 import { createButton, createElement, setupModalTitleBar } from './utils';
+import { t, tf } from './i18n';
 
 export interface BookmarkHostHooks {
   getFolderPath: () => string | null;
@@ -115,7 +116,7 @@ function resolveTargetLocation(options: OpenBookmarkPickerOptions = {}): {
 } | null {
   const filePath = getDocumentPath();
   if (filePath === null || filePath.trim() === '') {
-    showBookmarkToast('먼저 문서를 저장하거나 열어 주세요.');
+    showBookmarkToast(t('Save or open a document first.'));
     return null;
   }
   const folderPath = hooks.getFolderPath();
@@ -198,7 +199,7 @@ export async function markCurrentAsNextRead(options: OpenBookmarkPickerOptions =
     anchorText: target.anchorText,
     tag: 'reading',
   });
-  showBookmarkToast(`📍 다음 읽을 곳 저장 (L${target.line + 1})`);
+  showBookmarkToast(tf('Saved Next Read (L{line})', { line: target.line + 1 }));
   return true;
 }
 
@@ -214,7 +215,7 @@ export async function jumpToBookmark(entry: BookmarkEntry): Promise<void> {
       await new Promise(resolve => setTimeout(resolve, 220));
     } catch (error) {
       console.error('[MarkEdit] Failed to open bookmarked document:', error);
-      showBookmarkToast(`파일을 찾을 수 없습니다: ${baseName(entry.path)}`);
+      showBookmarkToast(tf('File not found: {name}', { name: baseName(entry.path) }));
       return;
     }
   }
@@ -250,7 +251,7 @@ export async function jumpToNextReadPosition(): Promise<boolean> {
   const fallbackReading = entries.find(entry => entry.tag === 'reading');
   const target = readingForDoc ?? fallbackReading;
   if (target === undefined) {
-    showBookmarkToast('저장된 ‘다음 읽을 곳’이 없습니다.');
+    showBookmarkToast(t('No saved Next Read position.'));
     return false;
   }
   await jumpToBookmark(target);
@@ -291,7 +292,7 @@ export function openBookmarkTagPicker(options: OpenBookmarkPickerOptions = {}): 
   activePickerClose = close;
 
   const titleRow = createElement('div', 'markedit-chrome-settings-title-row markedit-bookmark-modal-title-row', dialog);
-  const titleEl = createElement('div', 'markedit-chrome-settings-title', titleRow, '북마크 / 태그 저장');
+  const titleEl = createElement('div', 'markedit-chrome-settings-title', titleRow, t('Bookmark / Tag'));
   setupModalTitleBar(titleRow, titleEl, close, { centeredTitle: false });
 
   const body = createElement('div', 'markedit-bookmark-modal-body', dialog);
@@ -304,7 +305,7 @@ export function openBookmarkTagPicker(options: OpenBookmarkPickerOptions = {}): 
 
   const noteInput = createElement('input', 'markedit-chrome-input markedit-bookmark-modal-input') as HTMLInputElement;
   noteInput.type = 'text';
-  noteInput.placeholder = '메모 (선택 사항)';
+  noteInput.placeholder = t('Note (optional)');
 
   const saveWithTag = async (tag: string) => {
     const cleaned = tag.trim().replace(/^#+/, '');
@@ -321,10 +322,10 @@ export function openBookmarkTagPicker(options: OpenBookmarkPickerOptions = {}): 
       note: noteInput.value.trim(),
     });
     close();
-    showBookmarkToast(`${meta.icon} ${meta.label} 저장 (L${target.line + 1})`);
+    showBookmarkToast(tf('Saved {label} (L{line})', { label: `${meta.icon} ${meta.label}`, line: target.line + 1 }));
   };
 
-  createElement('div', 'markedit-bookmark-modal-label', body, '프리셋 태그 (탭하면 즉시 저장)');
+  createElement('div', 'markedit-bookmark-modal-label', body, t('Preset tags (tap to save immediately)'));
   const presetGrid = createElement('div', 'markedit-bookmark-preset-grid', body);
   for (const preset of getConfiguredBookmarkTags()) {
     const btn = createElement('button', 'markedit-bookmark-preset-btn', presetGrid) as HTMLButtonElement;
@@ -337,7 +338,7 @@ export function openBookmarkTagPicker(options: OpenBookmarkPickerOptions = {}): 
       'span',
       'markedit-bookmark-preset-hint',
       info,
-      preset.mode === 'single' ? '문서당 1개' : '여러 위치 저장',
+      preset.mode === 'single' ? t('One per document') : t('Multiple locations'),
     );
     btn.addEventListener('click', () => {
       void saveWithTag(preset.id);
@@ -346,7 +347,7 @@ export function openBookmarkTagPicker(options: OpenBookmarkPickerOptions = {}): 
 
   const customTags = getCustomBookmarkTags(getCachedBookmarks());
   if (customTags.length > 0) {
-    createElement('div', 'markedit-bookmark-modal-label', body, '최근 커스텀 태그');
+    createElement('div', 'markedit-bookmark-modal-label', body, t('Recent custom tags'));
     const chips = createElement('div', 'markedit-bookmark-chip-row', body);
     for (const tag of customTags) {
       const chip = createElement('button', 'markedit-bookmark-chip', chips, `🏷️ ${tag}`) as HTMLButtonElement;
@@ -357,16 +358,16 @@ export function openBookmarkTagPicker(options: OpenBookmarkPickerOptions = {}): 
     }
   }
 
-  createElement('div', 'markedit-bookmark-modal-label', body, '직접 태그 입력 & 메모');
+  createElement('div', 'markedit-bookmark-modal-label', body, t('Custom tag & note'));
   const tagInput = createElement('input', 'markedit-chrome-input markedit-bookmark-modal-input') as HTMLInputElement;
   tagInput.type = 'text';
-  tagInput.placeholder = '커스텀 태그 (예: 발표참고, 2장요약)';
+  tagInput.placeholder = t('Custom tag (e.g. reference, ch2-summary)');
   body.appendChild(tagInput);
   body.appendChild(noteInput);
 
   const footer = createElement('div', 'markedit-bookmark-modal-footer', dialog);
-  const cancelBtn = createButton('취소', close);
-  const saveBtn = createButton('저장', () => {
+  const cancelBtn = createButton(t('Cancel'), close);
+  const saveBtn = createButton(t('Save'), () => {
     const customTag = tagInput.value.trim();
     void saveWithTag(customTag.length > 0 ? customTag : 'revisit');
   });
@@ -385,7 +386,7 @@ export async function openBookmarkConfigJson(): Promise<void> {
   const folderPath = hooks.getFolderPath();
   const inv = tauriInvoke();
   if (folderPath === null || folderPath.trim() === '' || inv === undefined) {
-    showBookmarkToast('폴더를 먼저 열면 .supermark/bookmark.json을 편집할 수 있습니다.');
+    showBookmarkToast(t('Open a folder first to edit .supermark/bookmark.json.'));
     return;
   }
   const existing = await ensureBookmarksLoaded(folderPath);
@@ -401,27 +402,27 @@ export function renderBookmarksPanel(container: HTMLElement): void {
 
   const root = createElement('div', 'markedit-bookmarks-panel', container);
   const quickBar = createElement('div', 'markedit-bookmarks-quickbar', root);
-  const nextReadBtn = createElement('button', 'markedit-chrome-button markedit-bookmarks-quick-btn', quickBar, '📍 여기까지 읽음') as HTMLButtonElement;
+  const nextReadBtn = createElement('button', 'markedit-chrome-button markedit-bookmarks-quick-btn', quickBar, `📍 ${t('Mark Read Here')}`) as HTMLButtonElement;
   nextReadBtn.type = 'button';
   nextReadBtn.addEventListener('click', () => {
     void markCurrentAsNextRead();
   });
 
-  const addBtn = createElement('button', 'markedit-chrome-button markedit-bookmarks-quick-btn', quickBar, '+ 태그 추가') as HTMLButtonElement;
+  const addBtn = createElement('button', 'markedit-chrome-button markedit-bookmarks-quick-btn', quickBar, t('+ Add Tag')) as HTMLButtonElement;
   addBtn.type = 'button';
   addBtn.addEventListener('click', () => {
     openBookmarkTagPicker();
   });
 
   const scopeRow = createElement('div', 'markedit-bookmarks-scope', root);
-  const docScopeBtn = createElement('button', 'markedit-bookmarks-scope-btn', scopeRow, '현재 문서') as HTMLButtonElement;
+  const docScopeBtn = createElement('button', 'markedit-bookmarks-scope-btn', scopeRow, t('Current Document')) as HTMLButtonElement;
   docScopeBtn.type = 'button';
-  const allScopeBtn = createElement('button', 'markedit-bookmarks-scope-btn', scopeRow, '전체 폴더') as HTMLButtonElement;
+  const allScopeBtn = createElement('button', 'markedit-bookmarks-scope-btn', scopeRow, t('All Folders')) as HTMLButtonElement;
   allScopeBtn.type = 'button';
 
   const filterInput = createElement('input', 'markedit-chrome-input markedit-bookmarks-filter') as HTMLInputElement;
   filterInput.type = 'search';
-  filterInput.placeholder = '태그, 메모, 파일 검색…';
+  filterInput.placeholder = t('Search tags, notes, files…');
   root.appendChild(filterInput);
 
   const chipRow = createElement('div', 'markedit-bookmarks-chips', root);
@@ -465,7 +466,7 @@ export function renderBookmarksPanel(container: HTMLElement): void {
       });
     };
 
-    makeChip(null, '전체', scoped.length);
+    makeChip(null, t('All'), scoped.length);
     for (const preset of getConfiguredBookmarkTags()) {
       const count = counts.get(preset.id) ?? 0;
       if (count > 0 || activeTagFilter === preset.id) {
@@ -500,8 +501,8 @@ export function renderBookmarksPanel(container: HTMLElement): void {
         'markedit-bookmarks-empty',
         listEl,
         scope === 'doc' && activeDoc === null
-          ? '문서를 열면 해당 문서의 북마크가 표시됩니다.'
-          : '저장된 북마크가 없습니다. Preview 텍스트 선택 메뉴나 상단 버튼으로 위치를 저장하세요.',
+          ? t('Open a document to view its bookmarks.')
+          : t('No bookmarks saved yet. Use the toolbar button or selection menu to add one.'),
       );
       return;
     }
@@ -517,8 +518,8 @@ export function renderBookmarksPanel(container: HTMLElement): void {
 
       const removeBtn = createElement('button', 'markedit-bookmarks-delete', header, '×') as HTMLButtonElement;
       removeBtn.type = 'button';
-      removeBtn.title = 'Remove bookmark';
-      removeBtn.setAttribute('aria-label', 'Remove bookmark');
+      removeBtn.title = t('Remove bookmark');
+      removeBtn.setAttribute('aria-label', t('Remove bookmark'));
       removeBtn.addEventListener('click', event => {
         event.stopPropagation();
         void deleteBookmarkById(entry.id, hooks.getFolderPath());
@@ -604,6 +605,20 @@ export function renderBookmarksPanel(container: HTMLElement): void {
     void refresh();
   };
 
+  const onLangChange = () => {
+    if (!container.isConnected) {
+      window.removeEventListener('markedit-language-changed', onLangChange);
+      return;
+    }
+    nextReadBtn.textContent = `📍 ${t('Mark Read Here')}`;
+    addBtn.textContent = t('+ Add Tag');
+    docScopeBtn.textContent = t('Current Document');
+    allScopeBtn.textContent = t('All Folders');
+    filterInput.placeholder = t('Search tags, notes, files…');
+    renderContent();
+  };
+  window.addEventListener('markedit-language-changed', onLangChange);
+
   renderContent();
   void refresh();
 }
@@ -684,7 +699,7 @@ export async function addBookmarkAtCurrentPosition(
     anchorText: target.anchorText,
     tag: cleaned,
   });
-  showBookmarkToast(`${meta.icon} ${meta.label} 저장 (L${target.line + 1})`);
+  showBookmarkToast(tf('Saved {label} (L{line})', { label: `${meta.icon} ${meta.label}`, line: target.line + 1 }));
   return true;
 }
 

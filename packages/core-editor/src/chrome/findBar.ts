@@ -2,6 +2,7 @@ import SearchOptions, { SearchSelectionRange } from '../modules/search/options';
 import SearchCounterInfo from '../modules/search/counterInfo';
 import { SearchOperation } from '../modules/search/operations';
 import { createButton, createElement } from './utils';
+import { t, tf } from './i18n';
 
 // Official MIT-licensed VS Code Codicons (microsoft/vscode-codicons, 16x16 viewBox).
 const CHEVRON_RIGHT_ICON = '<svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true" focusable="false"><path d="M6.14601 3.14579C5.95101 3.34079 5.95101 3.65779 6.14601 3.85279L10.292 7.99879L6.14601 12.1448C5.95101 12.3398 5.95101 12.6568 6.14601 12.8518C6.34101 13.0468 6.65801 13.0468 6.85301 12.8518L11.353 8.35179C11.548 8.15679 11.548 7.83979 11.353 7.64478L6.85301 3.14479C6.65801 2.94979 6.34101 2.95079 6.14601 3.14579Z"/></svg>';
@@ -143,7 +144,7 @@ export function createFindBar(
   // Left full-height chevron toggle (mirrors VS Code's find widget).
   const replaceToggle = createIconButton(
     replaceVisible ? CHEVRON_DOWN_ICON : CHEVRON_RIGHT_ICON,
-    'Toggle Replace (Ctrl+H)',
+    t('Toggle Replace (Ctrl+H)'),
     () => setReplaceVisible(!replaceVisible),
     'markedit-chrome-findbar-toggle',
   );
@@ -155,13 +156,13 @@ export function createFindBar(
   const findBox = createElement('div', 'markedit-chrome-findbar-input-box', header);
   const searchInput = createElement('input', 'markedit-chrome-input markedit-chrome-findbar-input', findBox);
   searchInput.type = 'text';
-  searchInput.placeholder = 'Find';
+  searchInput.placeholder = t('Find');
   searchInput.value = state.query;
 
   const findInlineToggles = createElement('div', 'markedit-chrome-findbar-inline-toggles', findBox);
   const caseToggle = createIconToggle(
     MATCH_CASE_ICON,
-    'Match Case (Alt+C)',
+    t('Match Case (Alt+C)'),
     state.caseSensitive,
     () => {
       state.caseSensitive = !state.caseSensitive;
@@ -172,7 +173,7 @@ export function createFindBar(
   );
   const wordToggle = createIconToggle(
     WHOLE_WORD_ICON,
-    'Match Whole Word (Alt+W)',
+    t('Match Whole Word (Alt+W)'),
     state.wholeWord,
     () => {
       state.wholeWord = !state.wholeWord;
@@ -183,7 +184,7 @@ export function createFindBar(
   );
   const regexToggle = createIconToggle(
     REGEX_ICON,
-    'Use Regular Expression (Alt+R)',
+    t('Use Regular Expression (Alt+R)'),
     state.regexp,
     () => {
       state.regexp = !state.regexp;
@@ -195,12 +196,12 @@ export function createFindBar(
   findInlineToggles.append(caseToggle.button, wordToggle.button, regexToggle.button);
 
   const headerControls = createElement('div', 'markedit-chrome-findbar-controls', header);
-  const counter = createElement('span', 'markedit-chrome-counter', headerControls, 'No results');
-  const previousButton = createIconButton(PREV_MATCH_ICON, 'Previous Match (Shift+Enter)', () => find('previous'));
-  const nextButton = createIconButton(NEXT_MATCH_ICON, 'Next Match (Enter)', () => find('next'));
+  const counter = createElement('span', 'markedit-chrome-counter', headerControls, t('No results'));
+  const previousButton = createIconButton(PREV_MATCH_ICON, t('Previous Match (Shift+Enter)'), () => find('previous'));
+  const nextButton = createIconButton(NEXT_MATCH_ICON, t('Next Match (Enter)'), () => find('next'));
   const selectionToggle = createIconToggle(
     IN_SELECTION_ICON,
-    'Find in Selection (Alt+L)',
+    t('Find in Selection (Alt+L)'),
     state.inSelection,
     () => {
       state.inSelection = !state.inSelection;
@@ -211,7 +212,7 @@ export function createFindBar(
     },
     'markedit-chrome-findbar-in-selection',
   );
-  const closeButton = createIconButton(CLOSE_ICON, 'Close (Esc)', onClose, 'markedit-chrome-close-button');
+  const closeButton = createIconButton(CLOSE_ICON, t('Close (Esc)'), onClose, 'markedit-chrome-close-button');
   headerControls.append(previousButton, nextButton, selectionToggle.button, closeButton);
 
   // Row 2: Replace input box (with Preserve Case) + Replace / Replace All actions.
@@ -219,13 +220,13 @@ export function createFindBar(
   const replaceBox = createElement('div', 'markedit-chrome-findbar-input-box', replaceRow);
   const replaceInput = createElement('input', 'markedit-chrome-input markedit-chrome-findbar-input', replaceBox);
   replaceInput.type = 'text';
-  replaceInput.placeholder = 'Replace';
+  replaceInput.placeholder = t('Replace');
   replaceInput.value = state.replace;
 
   const replaceInlineToggles = createElement('div', 'markedit-chrome-findbar-inline-toggles', replaceBox);
   const preserveCaseToggle = createIconToggle(
     PRESERVE_CASE_ICON,
-    'Preserve Case (Alt+P)',
+    t('Preserve Case (Alt+P)'),
     state.preserveCase,
     () => {
       state.preserveCase = !state.preserveCase;
@@ -237,8 +238,8 @@ export function createFindBar(
   replaceInlineToggles.appendChild(preserveCaseToggle.button);
 
   const replaceActions = createElement('div', 'markedit-chrome-replace-actions', replaceRow);
-  const replaceButton = createIconButton(REPLACE_ICON, 'Replace', () => performReplace(false));
-  const replaceAllButton = createIconButton(REPLACE_ALL_ICON, 'Replace All', () => performReplace(true));
+  const replaceButton = createIconButton(REPLACE_ICON, t('Replace'), () => performReplace(false));
+  const replaceAllButton = createIconButton(REPLACE_ALL_ICON, t('Replace All'), () => performReplace(true));
   replaceActions.append(replaceButton, replaceAllButton);
 
   // Row 3: Regex validation message (visible only when regex syntax is invalid).
@@ -292,11 +293,11 @@ export function createFindBar(
     const hasMatches = valid && hasQuery && numberOfItems > 0;
     const isEmptyResults = hasQuery && numberOfItems === 0;
     if (numberOfItems === 0) {
-      counter.textContent = 'No results';
+      counter.textContent = t('No results');
     } else if (currentIndex >= 0) {
-      counter.textContent = `${currentIndex + 1} of ${numberOfItems}`;
+      counter.textContent = tf('{current} of {total}', { current: currentIndex + 1, total: numberOfItems });
     } else {
-      counter.textContent = `${numberOfItems} results`;
+      counter.textContent = tf('{total} results', { total: numberOfItems });
     }
     counter.classList.toggle('is-no-results', isEmptyResults);
     for (const button of [previousButton, nextButton, replaceButton, replaceAllButton]) {
@@ -508,6 +509,29 @@ export function createFindBar(
     event.preventDefault();
   });
 
+  const applyLocalizedLabels = () => {
+    const setBtnLabel = (btn: HTMLButtonElement, key: string) => {
+      const label = t(key);
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+    };
+    searchInput.placeholder = t('Find');
+    replaceInput.placeholder = t('Replace');
+    setBtnLabel(replaceToggle, 'Toggle Replace (Ctrl+H)');
+    setBtnLabel(caseToggle.button, 'Match Case (Alt+C)');
+    setBtnLabel(wordToggle.button, 'Match Whole Word (Alt+W)');
+    setBtnLabel(regexToggle.button, 'Use Regular Expression (Alt+R)');
+    setBtnLabel(previousButton, 'Previous Match (Shift+Enter)');
+    setBtnLabel(nextButton, 'Next Match (Enter)');
+    setBtnLabel(selectionToggle.button, 'Find in Selection (Alt+L)');
+    setBtnLabel(closeButton, 'Close (Esc)');
+    setBtnLabel(preserveCaseToggle.button, 'Preserve Case (Alt+P)');
+    setBtnLabel(replaceButton, 'Replace');
+    setBtnLabel(replaceAllButton, 'Replace All');
+    refreshCounter();
+  };
+  window.addEventListener('markedit-language-changed', applyLocalizedLabels);
+
   return {
     element: root,
     focus(target: 'find' | 'replace' = 'find') {
@@ -527,6 +551,7 @@ export function createFindBar(
       return { ...state };
     },
     dispose() {
+      window.removeEventListener('markedit-language-changed', applyLocalizedLabels);
       search.setState({ enabled: false });
     },
   };

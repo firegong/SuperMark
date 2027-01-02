@@ -20,6 +20,7 @@ import { getMarkdownPreviewMode } from './markdownPreview';
 import { hidePdfViewer, releasePdfViewerPath, showPdfViewerForPath } from './pdfViewerPane';
 import { getStatusBarDocumentMeta, setStatusBarDocumentMeta } from './statusBar';
 import { createElement } from './utils';
+import { t, tf } from './i18n';
 
 export interface DocumentTab {
   id: string;
@@ -228,12 +229,13 @@ function syncPropertiesBtnState(): void {
   const active = tabs.find(t => t.id === activeTabId);
   const isMd = !isMediaTab(active) && isMarkdownFilePath(getDocumentPath());
   propertiesBtnEl.hidden = !isMd;
-  const hasYaml = isMd && hasActiveDocumentFrontmatter();
-  propertiesBtnEl.classList.toggle('is-active', hasYaml);
-  propertiesBtnEl.setAttribute('aria-pressed', String(hasYaml));
-  propertiesBtnEl.title = hasYaml
-    ? 'Document Properties (YAML Present)'
-    : 'Document Properties (YAML)';
+  const hasFm = isMd && hasActiveDocumentFrontmatter();
+  propertiesBtnEl.classList.toggle('is-active', hasFm);
+  propertiesBtnEl.setAttribute('aria-pressed', String(hasFm));
+  propertiesBtnEl.title = hasFm
+    ? t('Document Properties (YAML Present)')
+    : t('Document Properties (YAML)');
+  propertiesBtnEl.setAttribute('aria-label', propertiesBtnEl.title);
 }
 
 function syncHybridBtnState(forcedValue?: boolean): void {
@@ -244,8 +246,9 @@ function syncHybridBtnState(forcedValue?: boolean): void {
   hybridBtnEl.classList.toggle('is-active', active);
   hybridBtnEl.setAttribute('aria-pressed', String(active));
   hybridBtnEl.title = active
-    ? 'Hybrid View (Live Preview in Editor: On)'
-    : 'Hybrid View (Live Preview in Editor: Off)';
+    ? t('Hybrid View (Live Preview in Editor: On)')
+    : t('Hybrid View (Live Preview in Editor: Off)');
+  hybridBtnEl.setAttribute('aria-label', hybridBtnEl.title);
 }
 
 function closeToolsMenu(): void {
@@ -288,7 +291,7 @@ export function openToolsMenu(anchor: HTMLButtonElement): void {
   const entries: (ToolsMenuEntry | ToolsMenuSeparator)[] = [
     {
       type: 'item',
-      label: 'Save',
+      label: t('Save'),
       run: () => {
         const invoke = invokeHost();
         if (typeof invoke === 'function') {
@@ -301,7 +304,7 @@ export function openToolsMenu(anchor: HTMLButtonElement): void {
     },
     {
       type: 'item',
-      label: 'Live Preview in Editor (Hybrid)',
+      label: t('Live Preview in Editor (Hybrid)'),
       checked: liveActive,
       run: () => {
         getToolsChromeUI()?.toggleEditorLivePreview?.();
@@ -309,28 +312,28 @@ export function openToolsMenu(anchor: HTMLButtonElement): void {
     },
     {
       type: 'item',
-      label: 'Document Properties (YAML)…',
+      label: t('Document Properties (YAML)…'),
       run: () => {
         getToolsChromeUI()?.openDocumentProperties?.();
       },
     },
     {
       type: 'item',
-      label: 'Mark as Next Read (다음 읽을 곳)',
+      label: t('Mark as Next Read'),
       run: () => {
         void getToolsChromeUI()?.markReadingPosition?.();
       },
     },
     {
       type: 'item',
-      label: 'Bookmark / Tag Position…',
+      label: t('Bookmark / Tag Position…'),
       run: () => {
         getToolsChromeUI()?.openBookmarkPicker?.();
       },
     },
     {
       type: 'item',
-      label: 'Show Bookmarks',
+      label: t('Show Bookmarks'),
       run: () => {
         getToolsChromeUI()?.openBookmarksPanel?.();
       },
@@ -338,35 +341,35 @@ export function openToolsMenu(anchor: HTMLButtonElement): void {
     { type: 'separator' },
     {
       type: 'item',
-      label: 'Knowledge Graph',
+      label: t('Knowledge Graph'),
       run: () => {
         getToolsChromeUI()?.openGraphModal?.('workspace');
       },
     },
     {
       type: 'item',
-      label: 'Reference Note Pane',
+      label: t('Reference Note Pane'),
       run: () => {
         getToolsChromeUI()?.toggleReferencePane?.();
       },
     },
     {
       type: 'item',
-      label: 'Command Palette',
+      label: t('Command Palette'),
       run: () => {
         getToolsChromeUI()?.openCommandPalette?.();
       },
     },
     {
       type: 'item',
-      label: 'Open from Git Server…',
+      label: t('Open from Git Server…'),
       run: () => {
         getToolsChromeUI()?.openGitCloneModal?.();
       },
     },
     {
       type: 'item',
-      label: 'Manage Theme…',
+      label: t('Manage Theme…'),
       run: () => {
         getToolsChromeUI()?.openExtensionsManager?.('installed');
       },
@@ -374,14 +377,14 @@ export function openToolsMenu(anchor: HTMLButtonElement): void {
     { type: 'separator' },
     {
       type: 'item',
-      label: 'Export PDF…',
+      label: t('Export PDF…'),
       run: () => {
         getToolsChromeUI()?.exportPdf?.();
       },
     },
     {
       type: 'item',
-      label: 'Print…',
+      label: t('Print…'),
       run: () => {
         if (typeof window.print === 'function') {
           window.print();
@@ -391,7 +394,7 @@ export function openToolsMenu(anchor: HTMLButtonElement): void {
     { type: 'separator' },
     {
       type: 'item',
-      label: 'Settings…',
+      label: t('Settings…'),
       run: () => {
         getToolsChromeUI()?.openSettings?.();
       },
@@ -400,7 +403,7 @@ export function openToolsMenu(anchor: HTMLButtonElement): void {
 
   const menu = createElement('div', 'markedit-chrome-panel markedit-tools-dropdown');
   menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-label', 'Tools');
+  menu.setAttribute('aria-label', t('Tools'));
 
   for (const entry of entries) {
     if (entry.type === 'separator') {
@@ -686,8 +689,9 @@ export function renderDocumentTabs(): void {
     if (!tab.pinned) {
       const closeBtn = createElement('button', 'markedit-doc-tab-close', item, '×');
       closeBtn.type = 'button';
-      closeBtn.title = 'Close Tab';
-      closeBtn.setAttribute('aria-label', `Close ${tab.title}`);
+      closeBtn.title = t('Close Tab');
+      const displayTitle = tab.filePath === null && tab.title === 'Untitled' ? t('Untitled') : tab.title;
+      closeBtn.setAttribute('aria-label', tf('Close {title}', { title: displayTitle }));
       closeBtn.addEventListener('click', event => {
         event.stopPropagation();
         void closeTab(tab.id);
@@ -727,10 +731,10 @@ export function renderDocumentTabs(): void {
       document.addEventListener('keydown', onEscape, true);
 
       const menuActions: { label: string; enabled: boolean; run: () => void }[] = [
-        { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', enabled: true, run: () => togglePinTab(tab.id) },
-        { label: 'Close Tab', enabled: !tab.pinned, run: () => { void closeTab(tab.id); } },
-        { label: 'Close Other Tabs', enabled: tabs.length > 1, run: () => { void closeOtherTabs(tab.id); } },
-        { label: 'Reopen Closed Tab', enabled: closedTabs.length > 0, run: () => { void reopenLastClosedTab(); } },
+        { label: tab.pinned ? t('Unpin Tab') : t('Pin Tab'), enabled: true, run: () => togglePinTab(tab.id) },
+        { label: t('Close Tab'), enabled: !tab.pinned, run: () => { void closeTab(tab.id); } },
+        { label: t('Close Other Tabs'), enabled: tabs.length > 1, run: () => { void closeOtherTabs(tab.id); } },
+        { label: t('Reopen Closed Tab'), enabled: closedTabs.length > 0, run: () => { void reopenLastClosedTab(); } },
       ];
 
       for (const entry of menuActions) {
@@ -1086,10 +1090,11 @@ export async function closeTab(tabId: string, options: { force?: boolean } = {})
   if (target.isDirty && options.force !== true) {
     const ui = window.chromeUI;
     if (ui !== undefined) {
+      const displayTitle = target.filePath === null && target.title === 'Untitled' ? t('Untitled') : target.title;
       const choice = await ui.showAlert({
-        title: 'Unsaved Changes',
-        message: `"${target.title}" has unsaved changes. Do you want to save them before closing?`,
-        buttons: ['Save', "Don't Save", 'Cancel'],
+        title: t('Unsaved Changes'),
+        message: tf('"{title}" has unsaved changes. Do you want to save them before closing?', { title: displayTitle }),
+        buttons: [t('Save'), t("Don't Save"), t('Cancel')],
       });
       if (choice === 2) {
         return false;
@@ -1488,7 +1493,7 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
   const strip = createElement('div', 'markedit-doc-tab-strip');
   strip.id = TAB_STRIP_ID;
   strip.setAttribute('role', 'tablist');
-  strip.setAttribute('aria-label', 'Open Documents');
+  strip.setAttribute('aria-label', t('Open Documents'));
 
   const list = createElement('div', 'markedit-doc-tab-list', strip);
   list.addEventListener('dblclick', event => {
@@ -1499,8 +1504,8 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
 
   const addBtn = createElement('button', 'markedit-doc-tab-new-btn', strip, '+');
   addBtn.type = 'button';
-  addBtn.title = 'New Tab';
-  addBtn.setAttribute('aria-label', 'New Tab');
+  addBtn.title = t('New Tab');
+  addBtn.setAttribute('aria-label', t('New Tab'));
   addBtn.addEventListener('click', () => {
     createNewTab();
   });
@@ -1516,7 +1521,7 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
       actions,
     );
     propsBtn.type = 'button';
-    propsBtn.setAttribute('aria-label', 'Document Properties (YAML)');
+    propsBtn.setAttribute('aria-label', t('Document Properties (YAML)'));
     propsBtn.appendChild(buildPropertiesIcon());
     propsBtn.addEventListener('click', () => {
       getToolsChromeUI()?.openDocumentProperties?.();
@@ -1530,7 +1535,7 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
       actions,
     );
     hybridBtn.type = 'button';
-    hybridBtn.setAttribute('aria-label', 'Hybrid View (Live Preview in Editor)');
+    hybridBtn.setAttribute('aria-label', t('Hybrid View (Live Preview in Editor)'));
     hybridBtn.appendChild(buildHybridToggleIcon());
     hybridBtn.addEventListener('click', () => {
       getToolsChromeUI()?.toggleEditorLivePreview?.();
@@ -1544,8 +1549,8 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
       actions,
     );
     toolsBtn.type = 'button';
-    toolsBtn.title = 'Tools';
-    toolsBtn.setAttribute('aria-label', 'Tools');
+    toolsBtn.title = t('Tools');
+    toolsBtn.setAttribute('aria-label', t('Tools'));
     toolsBtn.setAttribute('aria-haspopup', 'menu');
     toolsBtn.setAttribute('aria-expanded', 'false');
     toolsBtn.appendChild(buildEllipsisCircleIcon());
@@ -1597,6 +1602,19 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
     onDocumentPathChange(() => {
       refreshActiveTabStateFromEditor();
       syncPropertiesBtnState();
+    });
+
+    window.addEventListener('markedit-language-changed', () => {
+      strip.setAttribute('aria-label', t('Open Documents'));
+      addBtn.title = t('New Tab');
+      addBtn.setAttribute('aria-label', t('New Tab'));
+      if (toolsBtnEl !== null) {
+        toolsBtnEl.title = t('Tools');
+        toolsBtnEl.setAttribute('aria-label', t('Tools'));
+      }
+      syncPropertiesBtnState();
+      syncHybridBtnState();
+      renderDocumentTabs();
     });
 
     window.addEventListener('keydown', event => {

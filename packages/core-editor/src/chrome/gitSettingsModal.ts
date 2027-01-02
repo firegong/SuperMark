@@ -1,4 +1,5 @@
 import { createElement } from './utils';
+import { t, tf } from './i18n';
 
 export type GitSettingsSection = 'identity' | 'remotes' | 'tokens';
 
@@ -61,7 +62,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
   const dialog = createElement('div', 'markedit-chrome-panel markedit-chrome-modal markedit-git-settings-modal', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', 'Git Settings');
+  dialog.setAttribute('aria-label', t('Git Settings'));
 
   const close = () => {
     document.removeEventListener('keydown', onKeyDown, true);
@@ -83,7 +84,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
     }
   });
 
-  createElement('div', 'markedit-chrome-modal-title', dialog, 'Git Settings');
+  createElement('div', 'markedit-chrome-modal-title', dialog, t('Git Settings'));
 
   const tabBar = createElement('div', 'markedit-git-settings-tabs', dialog);
   const tabButtons = new Map<GitSettingsSection, HTMLButtonElement>();
@@ -116,15 +117,15 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
     'div',
     'markedit-git-clone-subtitle',
     identityPane,
-    'Name and email recorded on Git commits in this repository.',
+    t('Name and email recorded on Git commits in this repository.'),
   );
 
-  const nameLabel = createElement('label', 'markedit-git-clone-label', identityPane, 'Author Name (user.name)');
+  const nameLabel = createElement('label', 'markedit-git-clone-label', identityPane, t('Author Name (user.name)'));
   const nameInput = createElement('input', 'markedit-chrome-input markedit-git-clone-input', nameLabel) as HTMLInputElement;
   nameInput.type = 'text';
-  nameInput.placeholder = 'Your Name';
+  nameInput.placeholder = t('Your Name');
 
-  const emailLabel = createElement('label', 'markedit-git-clone-label', identityPane, 'Author Email (user.email)');
+  const emailLabel = createElement('label', 'markedit-git-clone-label', identityPane, t('Author Email (user.email)'));
   const emailInput = createElement('input', 'markedit-chrome-input markedit-git-clone-input', emailLabel) as HTMLInputElement;
   emailInput.type = 'email';
   emailInput.placeholder = 'you@example.com';
@@ -137,11 +138,11 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
     'span',
     '',
     saveDefaultRow,
-    isIPadHost() ? 'Save as default author for all repositories' : 'Also update global Git default (~/.gitconfig)',
+    isIPadHost() ? t('Save as default author for all repositories') : t('Also update global Git default (~/.gitconfig)'),
   );
 
   const identityActions = createElement('div', 'markedit-git-settings-row-actions', identityPane);
-  const saveIdentityBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', identityActions, 'Save Author') as HTMLButtonElement;
+  const saveIdentityBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', identityActions, t('Save Author')) as HTMLButtonElement;
   saveIdentityBtn.type = 'button';
 
   saveIdentityBtn.addEventListener('click', () => {
@@ -160,7 +161,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
           nameInput.value = saved.userName;
           emailInput.value = saved.userEmail;
         }
-        setFeedback('Git author settings saved.', 'ok');
+        setFeedback(t('Git author settings saved.'), 'ok');
         await options.onChanged?.();
       } catch (err) {
         setFeedback(String(err), 'error');
@@ -174,19 +175,19 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
     'div',
     'markedit-git-clone-subtitle',
     remotesPane,
-    'Connect or update remote Git servers (such as origin) for Fetch, Pull, and Push.',
+    t('Connect or update remote Git servers (such as origin) for Fetch, Pull, and Push.'),
   );
 
   const remotesList = createElement('div', 'markedit-git-settings-list', remotesPane);
 
   const remoteForm = createElement('div', 'markedit-git-settings-form', remotesPane);
-  const remoteNameLabel = createElement('label', 'markedit-git-clone-label', remoteForm, 'Remote Name');
+  const remoteNameLabel = createElement('label', 'markedit-git-clone-label', remoteForm, t('Remote Name'));
   const remoteNameInput = createElement('input', 'markedit-chrome-input markedit-git-clone-input', remoteNameLabel) as HTMLInputElement;
   remoteNameInput.type = 'text';
   remoteNameInput.value = 'origin';
   remoteNameInput.placeholder = 'origin';
 
-  const remoteUrlLabel = createElement('label', 'markedit-git-clone-label', remoteForm, 'Remote URL');
+  const remoteUrlLabel = createElement('label', 'markedit-git-clone-label', remoteForm, t('Remote URL'));
   const remoteUrlInput = createElement('input', 'markedit-chrome-input markedit-git-clone-input', remoteUrlLabel) as HTMLInputElement;
   remoteUrlInput.type = 'text';
   remoteUrlInput.autocomplete = 'off';
@@ -194,13 +195,13 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
   remoteUrlInput.placeholder = 'https://github.com/owner/repo.git';
 
   const remoteActions = createElement('div', 'markedit-git-settings-row-actions', remoteForm);
-  const saveRemoteBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', remoteActions, 'Save Remote') as HTMLButtonElement;
+  const saveRemoteBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', remoteActions, t('Save Remote')) as HTMLButtonElement;
   saveRemoteBtn.type = 'button';
 
   const renderRemotes = () => {
     remotesList.innerHTML = '';
     if (remotesState.length === 0) {
-      createElement('div', 'markedit-git-empty', remotesList, 'No remotes configured. Add "origin" below to push or pull.');
+      createElement('div', 'markedit-git-empty', remotesList, t('No remotes configured. Add "origin" below to push or pull.'));
       return;
     }
     for (const remote of remotesState) {
@@ -210,7 +211,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
       createElement('span', 'markedit-git-item-dir', info, remote.url);
 
       const rowBtns = createElement('div', 'markedit-git-item-actions', row);
-      const editBtn = createElement('button', 'markedit-git-action', rowBtns, 'Edit') as HTMLButtonElement;
+      const editBtn = createElement('button', 'markedit-git-action', rowBtns, t('Edit')) as HTMLButtonElement;
       editBtn.type = 'button';
       editBtn.addEventListener('click', () => {
         remoteNameInput.value = remote.name;
@@ -218,7 +219,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
         remoteUrlInput.focus();
       });
 
-      const removeBtn = createElement('button', 'markedit-git-action markedit-git-action-danger', rowBtns, 'Remove') as HTMLButtonElement;
+      const removeBtn = createElement('button', 'markedit-git-action markedit-git-action-danger', rowBtns, t('Remove')) as HTMLButtonElement;
       removeBtn.type = 'button';
       removeBtn.addEventListener('click', () => {
         void (async () => {
@@ -232,7 +233,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
             })) as GitRemoteInfoPayload[] | undefined;
             remotesState = Array.isArray(next) ? next : remotesState.filter(r => r.name !== remote.name);
             renderRemotes();
-            setFeedback(`Removed remote "${remote.name}".`, 'ok');
+            setFeedback(tf('Removed remote "{name}".', { name: remote.name }), 'ok');
             await options.onChanged?.();
           } catch (err) {
             setFeedback(String(err), 'error');
@@ -249,7 +250,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
       const name = remoteNameInput.value.trim();
       const url = remoteUrlInput.value.trim();
       if (name.length === 0 || url.length === 0) {
-        setFeedback('Enter both remote name and URL.', 'error');
+        setFeedback(t('Enter both remote name and URL.'), 'error');
         return;
       }
       setFeedback('', 'clear');
@@ -265,7 +266,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
         if (typeof savedHost === 'string' && savedHost.length > 0 && tokenHostInput.value.trim().length === 0) {
           tokenHostInput.value = savedHost;
         }
-        setFeedback(`Saved remote "${name}".`, 'ok');
+        setFeedback(tf('Saved remote "{name}".', { name }), 'ok');
         await options.onChanged?.();
       } catch (err) {
         setFeedback(String(err), 'error');
@@ -279,13 +280,13 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
     'div',
     'markedit-git-clone-subtitle',
     tokensPane,
-    'Personal Access Tokens are stored in secure OS storage (Keychain) and used automatically for HTTPS Fetch, Pull, Push, and Clone.',
+    t('Personal Access Tokens are stored in secure OS storage (Keychain) and used automatically for HTTPS Fetch, Pull, Push, and Clone.'),
   );
 
   const tokensList = createElement('div', 'markedit-git-settings-list', tokensPane);
 
   const tokenForm = createElement('div', 'markedit-git-settings-form', tokensPane);
-  const tokenHostLabel = createElement('label', 'markedit-git-clone-label', tokenForm, 'Git Server Host');
+  const tokenHostLabel = createElement('label', 'markedit-git-clone-label', tokenForm, t('Git Server Host'));
   const tokenHostInput = createElement('input', 'markedit-chrome-input markedit-git-clone-input', tokenHostLabel) as HTMLInputElement;
   tokenHostInput.type = 'text';
   tokenHostInput.autocomplete = 'off';
@@ -302,7 +303,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
     });
   }
 
-  const tokenValueLabel = createElement('label', 'markedit-git-clone-label', tokenForm, 'Personal Access Token');
+  const tokenValueLabel = createElement('label', 'markedit-git-clone-label', tokenForm, t('Personal Access Token'));
   const tokenValueRow = createElement('div', 'markedit-git-clone-inline-row', tokenValueLabel);
   const tokenValueInput = createElement('input', 'markedit-chrome-input markedit-git-clone-input', tokenValueRow) as HTMLInputElement;
   tokenValueInput.type = 'password';
@@ -310,16 +311,16 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
   tokenValueInput.spellcheck = false;
   tokenValueInput.placeholder = 'ghp_… / glpat-…';
 
-  const showTokenBtn = createElement('button', 'markedit-chrome-button', tokenValueRow, 'Show') as HTMLButtonElement;
+  const showTokenBtn = createElement('button', 'markedit-chrome-button', tokenValueRow, t('Show')) as HTMLButtonElement;
   showTokenBtn.type = 'button';
   showTokenBtn.addEventListener('click', () => {
     const visible = tokenValueInput.type === 'text';
     tokenValueInput.type = visible ? 'password' : 'text';
-    showTokenBtn.textContent = visible ? 'Show' : 'Hide';
+    showTokenBtn.textContent = visible ? t('Show') : t('Hide');
   });
 
   const tokenActions = createElement('div', 'markedit-git-settings-row-actions', tokenForm);
-  const saveTokenBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', tokenActions, 'Save Token') as HTMLButtonElement;
+  const saveTokenBtn = createElement('button', 'markedit-chrome-button markedit-chrome-action-button', tokenActions, t('Save Token')) as HTMLButtonElement;
   saveTokenBtn.type = 'button';
 
   const syncTokenPlaceholder = () => {
@@ -328,8 +329,8 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
     if (matched !== undefined) {
       const previewText = typeof matched.maskedPreview === 'string' && matched.maskedPreview.length > 0
         ? matched.maskedPreview
-        : 'Saved';
-      tokenValueInput.placeholder = `Saved (${previewText}) — enter new token to replace`;
+        : t('Saved');
+      tokenValueInput.placeholder = tf('Saved ({preview}) — enter new token to replace', { preview: previewText });
     } else {
       tokenValueInput.placeholder = 'ghp_… / github_pat_… / glpat-…';
     }
@@ -339,7 +340,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
   const runVerifyToken = async (host: string) => {
     const inv = invoke();
     if (inv === undefined) return;
-    setFeedback(`Verifying saved token for ${host}…`, 'ok');
+    setFeedback(tf('Verifying saved token for {host}…', { host }), 'ok');
     try {
       const res = (await inv('git_verify_token', {
         host,
@@ -348,7 +349,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
       if (res !== undefined && typeof res.message === 'string') {
         setFeedback(res.message, res.ok ? 'ok' : 'error');
       } else {
-        setFeedback(`Token is saved for ${host}.`, 'ok');
+        setFeedback(tf('Token is saved for {host}.', { host }), 'ok');
       }
     } catch (err) {
       setFeedback(String(err), 'error');
@@ -358,7 +359,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
   const renderTokens = () => {
     tokensList.innerHTML = '';
     if (tokensState.length === 0) {
-      createElement('div', 'markedit-git-empty', tokensList, 'No saved access tokens yet.');
+      createElement('div', 'markedit-git-empty', tokensList, t('No saved access tokens yet.'));
       syncTokenPlaceholder();
       return;
     }
@@ -367,19 +368,19 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
       const info = createElement('div', 'markedit-git-item-labelwrap', row);
       createElement('span', 'markedit-git-item-name', info, `✓ ${entry.host}`);
       const previewLabel = typeof entry.maskedPreview === 'string' && entry.maskedPreview.length > 0
-        ? `Saved · ${entry.maskedPreview}`
-        : 'Token saved in secure storage';
+        ? tf('Saved · {preview}', { preview: entry.maskedPreview })
+        : t('Token saved in secure storage');
       createElement('span', 'markedit-git-item-dir', info, previewLabel);
 
       const rowBtns = createElement('div', 'markedit-git-item-actions', row);
-      const testBtn = createElement('button', 'markedit-git-action', rowBtns, 'Test') as HTMLButtonElement;
+      const testBtn = createElement('button', 'markedit-git-action', rowBtns, t('Test')) as HTMLButtonElement;
       testBtn.type = 'button';
-      testBtn.title = 'Verify token authentication and push access';
+      testBtn.title = t('Verify token authentication and push access');
       testBtn.addEventListener('click', () => {
         void runVerifyToken(entry.host);
       });
 
-      const replaceBtn = createElement('button', 'markedit-git-action', rowBtns, 'Update') as HTMLButtonElement;
+      const replaceBtn = createElement('button', 'markedit-git-action', rowBtns, t('Update')) as HTMLButtonElement;
       replaceBtn.type = 'button';
       replaceBtn.addEventListener('click', () => {
         tokenHostInput.value = entry.host;
@@ -387,7 +388,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
         tokenValueInput.focus();
       });
 
-      const delBtn = createElement('button', 'markedit-git-action markedit-git-action-danger', rowBtns, 'Delete') as HTMLButtonElement;
+      const delBtn = createElement('button', 'markedit-git-action markedit-git-action-danger', rowBtns, t('Delete')) as HTMLButtonElement;
       delBtn.type = 'button';
       delBtn.addEventListener('click', () => {
         void (async () => {
@@ -398,7 +399,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
             await inv('git_delete_token', { host: entry.host });
             tokensState = tokensState.filter(item => item.host !== entry.host);
             renderTokens();
-            setFeedback(`Deleted token for ${entry.host}.`, 'ok');
+            setFeedback(tf('Deleted token for {host}.', { host: entry.host }), 'ok');
             await options.onChanged?.();
           } catch (err) {
             setFeedback(String(err), 'error');
@@ -423,7 +424,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
       const host = tokenHostInput.value.trim();
       const token = tokenValueInput.value.trim();
       if (host.length === 0 || token.length === 0) {
-        setFeedback('Enter both server host and Personal Access Token.', 'error');
+        setFeedback(t('Enter both server host and Personal Access Token.'), 'error');
         return;
       }
       setFeedback('', 'clear');
@@ -440,7 +441,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
           ].sort((a, b) => a.host.localeCompare(b.host));
         }
         renderTokens();
-        setFeedback(`Saved Personal Access Token for ${saved?.host ?? host}.`, 'ok');
+        setFeedback(tf('Saved Personal Access Token for {host}.', { host: saved?.host ?? host }), 'ok');
         await options.onChanged?.();
       } catch (err) {
         setFeedback(String(err), 'error');
@@ -468,7 +469,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
   };
 
   for (const def of tabDefs) {
-    const btn = createElement('button', 'markedit-git-settings-tab', tabBar, def.label) as HTMLButtonElement;
+    const btn = createElement('button', 'markedit-git-settings-tab', tabBar, t(def.label)) as HTMLButtonElement;
     btn.type = 'button';
     btn.dataset.section = def.id;
     btn.addEventListener('click', () => setActiveSection(def.id));
@@ -477,7 +478,7 @@ export function createGitSettingsModal(options: GitSettingsModalOptions): GitSet
   setActiveSection(activeSection);
 
   const footer = createElement('div', 'markedit-chrome-modal-footer', dialog);
-  const closeBtn = createElement('button', 'markedit-chrome-button', footer, 'Close') as HTMLButtonElement;
+  const closeBtn = createElement('button', 'markedit-chrome-button', footer, t('Close')) as HTMLButtonElement;
   closeBtn.type = 'button';
   closeBtn.addEventListener('click', close);
 
