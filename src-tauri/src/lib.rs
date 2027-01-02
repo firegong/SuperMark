@@ -64,7 +64,7 @@ async fn follow_link<R: Runtime>(window: &WebviewWindow<R>, href: &str) {
                 format!("The linked file was not found:\n{}", path.display())
             };
             rfd::AsyncMessageDialog::new()
-                .set_title("SuperMark")
+                .set_title("SuperMark-Edit")
                 .set_description(message)
                 .set_level(MessageLevel::Warning)
                 .set_buttons(MessageButtons::Ok)
@@ -100,7 +100,7 @@ async fn show_alert(params: &Value) -> i64 {
     let buttons = params.get("buttons").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
     let title = text("title");
     let result = rfd::AsyncMessageDialog::new()
-        .set_title(if title.is_empty() { "SuperMark" } else { title.as_str() })
+        .set_title(if title.is_empty() { "SuperMark-Edit" } else { title.as_str() })
         .set_description(text("message"))
         .set_level(MessageLevel::Info)
         .set_buttons(alert_buttons(buttons))
@@ -1784,7 +1784,7 @@ fn reload_extensions_everywhere(window: &WebviewWindow, mgr: &extensions::Extens
 pub fn report_open_failure(path: &std::path::Path, error: &str) {
     diagnostics::log(&format!("failed to open {}: {error}", path.display()));
     let _ = MessageDialog::new()
-        .set_title("SuperMark")
+        .set_title("SuperMark-Edit")
         .set_description(format!("The document could not be opened:\n{}\n\n{error}", path.display()))
         .set_level(MessageLevel::Error)
         .set_buttons(MessageButtons::Ok)
@@ -2580,7 +2580,7 @@ async fn open_document(window: WebviewWindow, app: AppHandle, path: String) -> R
         Err(error) => {
             let _ = rfd::AsyncMessageDialog::new()
                 .set_parent(&window)
-                .set_title("SuperMark")
+                .set_title("SuperMark-Edit")
                 .set_description(format!("Failed to open file:\n{error}"))
                 .set_level(rfd::MessageLevel::Error)
                 .set_buttons(rfd::MessageButtons::Ok)
@@ -3032,9 +3032,9 @@ fn recover_unsaved_work<R: Runtime>(app: &AppHandle<R>, main_is_free: bool) {
         })
         .collect();
     let answer = MessageDialog::new()
-        .set_title("SuperMark")
+        .set_title("SuperMark-Edit")
         .set_description(format!(
-            "SuperMark did not close normally. Restore unsaved changes in {} document(s)?\n\n{}",
+            "SuperMark-Edit did not close normally. Restore unsaved changes in {} document(s)?\n\n{}",
             plan.len(),
             names.join("\n")
         ))
@@ -3168,7 +3168,7 @@ fn fit_window_to_screen<R: Runtime>(window: &WebviewWindow<R>, center: bool) {
 fn set_macos_process_name() {
     use objc2_foundation::{NSProcessInfo, NSString};
     let info = NSProcessInfo::processInfo();
-    info.setProcessName(&NSString::from_str("SuperMark"));
+    info.setProcessName(&NSString::from_str("SuperMark-Edit"));
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -3462,7 +3462,7 @@ pub fn run() {
             std::thread::spawn(move || {
                 let base = dirs::config_dir()
                     .unwrap_or_else(|| std::path::PathBuf::from("."))
-                    .join("SuperMark");
+                    .join("SuperMark-Edit");
                 let mgr = crate::extensions::ExtensionManager::new(base);
                 let config = mgr.config();
                 let behavior = config.read().update_behavior();
@@ -3491,7 +3491,7 @@ pub fn run() {
                                 updates.len()
                             );
                             let result = MessageDialog::new()
-                                .set_title("SuperMark")
+                                .set_title("SuperMark-Edit")
                                 .set_description(&prompt)
                                 .set_level(MessageLevel::Info)
                                 .set_buttons(MessageButtons::OkCancel)
@@ -3581,7 +3581,7 @@ pub fn run() {
                 if is_dirty {
                     api.prevent_close();
                     let result = MessageDialog::new()
-                        .set_title("SuperMark")
+                        .set_title("SuperMark-Edit")
                         .set_description("Do you want to save the changes made to this document?")
                         .set_level(MessageLevel::Warning)
                         .set_buttons(MessageButtons::YesNoCancel)
@@ -3746,7 +3746,7 @@ pub fn run() {
             open_link
         ])
         .build(tauri::generate_context!())
-        .expect("error while building SuperMark")
+        .expect("error while building SuperMark-Edit")
         .run(|app_handle, event| handle_opened_files(app_handle, event));
 }
 

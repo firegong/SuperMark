@@ -291,8 +291,8 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
     let lang = i18n::active_menu_language();
     let mt = |key: &'static str| i18n::translate_menu(lang, key);
 
-    let app_menu = SubmenuBuilder::new(app, "SuperMark")
-        .item(&MenuItemBuilder::with_id("app.about", mt("About SuperMark")).build(app)?)
+    let app_menu = SubmenuBuilder::new(app, "SuperMark-Edit")
+        .item(&MenuItemBuilder::with_id("app.about", mt("About SuperMark-Edit")).build(app)?)
         .item(&MenuItemBuilder::with_id("app.updates", mt("Check for Updates...")).build(app)?)
         .separator()
         .item(
@@ -306,7 +306,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
         )
         .separator()
         .item(
-            &MenuItemBuilder::with_id("app.quit", mt("Quit SuperMark"))
+            &MenuItemBuilder::with_id("app.quit", mt("Quit SuperMark-Edit"))
                 .accelerator("CmdOrCtrl+Q")
                 .build(app)?,
         )
@@ -968,7 +968,7 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
 
     let help_menu = SubmenuBuilder::new(app, mt("Help"))
         .item(&MenuItemBuilder::with_id("help.manual", mt("User Manual...")).build(app)?)
-        .item(&MenuItemBuilder::with_id("help.homepage", mt("SuperMark Home Page")).build(app)?)
+        .item(&MenuItemBuilder::with_id("help.homepage", mt("SuperMark-Edit Home Page")).build(app)?)
         .item(&MenuItemBuilder::with_id("help.releases", mt("Version History & Releases")).build(app)?)
         .item(&MenuItemBuilder::with_id("help.issue", mt("Report an Issue...")).build(app)?)
         .separator()
@@ -1428,7 +1428,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
                 let is_dirty = doc_mgr.with_session(&label, |s| s.is_dirty);
                 if is_dirty {
                     let result = rfd::MessageDialog::new()
-                        .set_title("SuperMark")
+                        .set_title("SuperMark-Edit")
                         .set_description("The current document has unsaved changes. Discard them and open the selected file?")
                         .set_level(rfd::MessageLevel::Warning)
                         .set_buttons(rfd::MessageButtons::OkCancel)
@@ -1487,7 +1487,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
                 refresh_app_menu(app);
             } else {
                 let _ = MessageDialog::new()
-                    .set_title("SuperMark")
+                    .set_title("SuperMark-Edit")
                     .set_description("Please choose a `.textbundle` folder.")
                     .set_level(MessageLevel::Info)
                     .set_buttons(MessageButtons::Ok)
@@ -1594,7 +1594,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
         }
         let Some(path) = current_path else {
             let _ = MessageDialog::new()
-                .set_title("SuperMark")
+                .set_title("SuperMark-Edit")
                 .set_description("Save or open a file on disk before reopening with a specific encoding.")
                 .set_level(MessageLevel::Info)
                 .set_buttons(MessageButtons::Ok)
@@ -1651,7 +1651,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
             let count = doc_mgr.versions().list_versions(&path).len();
             if count == 0 {
                 let _ = MessageDialog::new()
-                    .set_title("SuperMark")
+                    .set_title("SuperMark-Edit")
                     .set_description("No local versions exist for this document.")
                     .set_level(MessageLevel::Info)
                     .set_buttons(MessageButtons::Ok)
@@ -1659,7 +1659,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
                 return;
             }
             let choice = MessageDialog::new()
-                .set_title("SuperMark")
+                .set_title("SuperMark-Edit")
                 .set_description(format!(
                     "Delete all {count} local version snapshot(s) for this document?"
                 ))
@@ -1679,7 +1679,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
             reveal_in_file_manager(&path);
         } else {
             let _ = MessageDialog::new()
-                .set_title("SuperMark")
+                .set_title("SuperMark-Edit")
                 .set_description("This document has not been saved to disk yet.")
                 .set_level(MessageLevel::Info)
                 .set_buttons(MessageButtons::Ok)
@@ -1719,7 +1719,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
             copy_to_clipboard(&cmd);
         } else {
             let _ = MessageDialog::new()
-                .set_title("SuperMark")
+                .set_title("SuperMark-Edit")
                 .set_description("Please save the document first before generating a Pandoc command.")
                 .set_level(MessageLevel::Info)
                 .set_buttons(MessageButtons::Ok)
@@ -1809,9 +1809,9 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
             }
         }
         let _ = MessageDialog::new()
-            .set_title("About SuperMark")
+            .set_title("About SuperMark-Edit")
             .set_description(format!(
-                "SuperMark v{}\n\n{}\n\nCreated by firegong",
+                "SuperMark-Edit v{}\n\n{}\n\nCreated by firegong",
                 env!("CARGO_PKG_VERSION"),
                 "Fast, lightweight Markdown editor powered by Tauri v2 (Rust) and CodeMirror 6 CoreEditor.",
             ))
@@ -1829,7 +1829,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, menu_id: &str) {
             }
         }
         let _ = MessageDialog::new()
-            .set_title("Open Source Licenses — SuperMark")
+            .set_title("Open Source Licenses — SuperMark-Edit")
             .set_description(crate::licenses::all_licenses_text())
             .set_level(MessageLevel::Info)
             .set_buttons(MessageButtons::Ok)
@@ -1978,7 +1978,7 @@ fn shortcut_hint(label: &str, shortcut: &str) -> String {
 
 fn show_info(message: &str) {
     let _ = MessageDialog::new()
-        .set_title("SuperMark")
+        .set_title("SuperMark-Edit")
         .set_description(message)
         .set_level(MessageLevel::Info)
         .set_buttons(MessageButtons::Ok)
@@ -1994,7 +1994,7 @@ fn confirm_discard_changes<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool 
     }
 
     let choice = MessageDialog::new()
-        .set_title("SuperMark")
+        .set_title("SuperMark-Edit")
         .set_description("This document has unsaved changes. Discard them and reload the file?")
         .set_level(MessageLevel::Warning)
         .set_buttons(MessageButtons::OkCancel)
@@ -2090,7 +2090,7 @@ pub fn open_document_path_from<R: Runtime>(
 
     if !path.exists() {
         let _ = MessageDialog::new()
-            .set_title("SuperMark")
+            .set_title("SuperMark-Edit")
             .set_description(format!("File not found:\n{}", path.display()))
             .set_level(MessageLevel::Warning)
             .set_buttons(MessageButtons::Ok)
@@ -2231,7 +2231,7 @@ pub fn extensions_install_url_script() -> &'static str {
       var label = installed && (installed.id || installed.file) ? (installed.id || installed.file) : trimmed;
       if (typeof ui.showAlert === 'function') {
         ui.showAlert({
-          title: 'SuperMark',
+          title: 'SuperMark-Edit',
           message: 'Installed extension "' + label + '".',
           buttons: ['OK']
         });
@@ -2240,7 +2240,7 @@ pub fn extensions_install_url_script() -> &'static str {
       var msg = err && err.message ? err.message : String(err);
       if (typeof ui.showAlert === 'function') {
         ui.showAlert({
-          title: 'SuperMark',
+          title: 'SuperMark-Edit',
           message: 'Failed to install extension from URL:\n\n' + msg,
           buttons: ['OK']
         });
@@ -2318,7 +2318,7 @@ fn check_extension_updates<R: Runtime>(
     if check.updates.is_empty() {
         if !check.any_succeeded && !check.errors.is_empty() {
             let _ = MessageDialog::new()
-                .set_title("SuperMark")
+                .set_title("SuperMark-Edit")
                 .set_description(format!(
                     "Could not check for extension updates:\n\n{}",
                     check.errors.join("\n")
@@ -2338,7 +2338,7 @@ fn check_extension_updates<R: Runtime>(
             )
         };
         let _ = MessageDialog::new()
-            .set_title("SuperMark")
+            .set_title("SuperMark-Edit")
             .set_description(description)
             .set_level(MessageLevel::Info)
             .set_buttons(MessageButtons::Ok)
@@ -2356,7 +2356,7 @@ fn check_extension_updates<R: Runtime>(
         .collect();
 
     let confirm = MessageDialog::new()
-        .set_title("SuperMark")
+        .set_title("SuperMark-Edit")
         .set_description(format!(
             "{} extension update(s) available:\n\n{}\n\nInstall updates now?",
             check.updates.len(),
@@ -2400,14 +2400,14 @@ fn check_extension_updates<R: Runtime>(
             )
         };
         let _ = MessageDialog::new()
-            .set_title("SuperMark")
+            .set_title("SuperMark-Edit")
             .set_description(summary)
             .set_level(MessageLevel::Error)
             .set_buttons(MessageButtons::Ok)
             .show();
     } else if succeeded > 0 {
         let _ = MessageDialog::new()
-            .set_title("SuperMark")
+            .set_title("SuperMark-Edit")
             .set_description(format!("Successfully updated {succeeded} extension(s)."))
             .set_level(MessageLevel::Info)
             .set_buttons(MessageButtons::Ok)

@@ -18,11 +18,11 @@ struct MenuTranslation {
 
 const MENU_TRANSLATIONS: &[MenuTranslation] = &[
     // App Menu
-    MenuTranslation { en: "About SuperMark", ko: "SuperMark 정보", ja: "SuperMark について", zh_hans: "关于 SuperMark", zh_hant: "關於 SuperMark", es: "Acerca de SuperMark", fr: "À propos de SuperMark", de: "Über SuperMark" },
+    MenuTranslation { en: "About SuperMark-Edit", ko: "SuperMark-Edit 정보", ja: "SuperMark-Edit について", zh_hans: "关于 SuperMark-Edit", zh_hant: "關於 SuperMark-Edit", es: "Acerca de SuperMark-Edit", fr: "À propos de SuperMark-Edit", de: "Über SuperMark-Edit" },
     MenuTranslation { en: "Check for Updates...", ko: "업데이트 확인...", ja: "アップデートを確認...", zh_hans: "检查更新...", zh_hant: "檢查更新...", es: "Buscar actualizaciones...", fr: "Rechercher les mises à jour...", de: "Nach Updates suchen..." },
     MenuTranslation { en: "Settings...", ko: "설정...", ja: "設定...", zh_hans: "设置...", zh_hant: "設定...", es: "Ajustes...", fr: "Réglages...", de: "Einstellungen..." },
     MenuTranslation { en: "Open settings.json...", ko: "settings.json 열기...", ja: "settings.json を開く...", zh_hans: "打开 settings.json...", zh_hant: "開啟 settings.json...", es: "Abrir settings.json...", fr: "Ouvrir settings.json...", de: "settings.json öffnen..." },
-    MenuTranslation { en: "Quit SuperMark", ko: "SuperMark 종료", ja: "SuperMark を終了", zh_hans: "退出 SuperMark", zh_hant: "結束 SuperMark", es: "Salir de SuperMark", fr: "Quitter SuperMark", de: "SuperMark beenden" },
+    MenuTranslation { en: "Quit SuperMark-Edit", ko: "SuperMark-Edit 종료", ja: "SuperMark-Edit を終了", zh_hans: "退出 SuperMark-Edit", zh_hant: "結束 SuperMark-Edit", es: "Salir de SuperMark-Edit", fr: "Quitter SuperMark-Edit", de: "SuperMark-Edit beenden" },
 
     // Top-level Menus
     MenuTranslation { en: "File", ko: "파일", ja: "ファイル", zh_hans: "文件", zh_hant: "檔案", es: "Archivo", fr: "Fichier", de: "Datei" },
@@ -208,7 +208,7 @@ const MENU_TRANSLATIONS: &[MenuTranslation] = &[
 
     // Help Menu
     MenuTranslation { en: "User Manual...", ko: "사용자 매뉴얼...", ja: "ユーザーマニュアル...", zh_hans: "用户手册...", zh_hant: "使用手冊...", es: "Manual de usuario...", fr: "Manuel d’utilisation...", de: "Benutzerhandbuch..." },
-    MenuTranslation { en: "SuperMark Home Page", ko: "SuperMark 홈페이지", ja: "SuperMark ホームページ", zh_hans: "SuperMark 主页", zh_hant: "SuperMark 首頁", es: "Página principal de SuperMark", fr: "Site web de SuperMark", de: "SuperMark-Webseite" },
+    MenuTranslation { en: "SuperMark-Edit Home Page", ko: "SuperMark-Edit 홈페이지", ja: "SuperMark-Edit ホームページ", zh_hans: "SuperMark-Edit 主页", zh_hant: "SuperMark-Edit 首頁", es: "Página principal de SuperMark-Edit", fr: "Site web de SuperMark-Edit", de: "SuperMark-Edit-Webseite" },
     MenuTranslation { en: "Version History & Releases", ko: "버전 기록 및 릴리즈", ja: "更新履歴とリリース", zh_hans: "版本历史与发布", zh_hant: "版本紀錄與發佈", es: "Historial de versiones", fr: "Historique des versions", de: "Versionsverlauf & Releases" },
     MenuTranslation { en: "Report an Issue...", ko: "문제 보고...", ja: "問題を報告...", zh_hans: "报告问题...", zh_hant: "回報問題...", es: "Informar de un problema...", fr: "Signaler un problème...", de: "Problem melden..." },
     MenuTranslation { en: "Licenses...", ko: "라이선스...", ja: "ライセンス...", zh_hans: "许可证...", zh_hant: "授權條款...", es: "Licencias...", fr: "Licences...", de: "Lizenzen..." },

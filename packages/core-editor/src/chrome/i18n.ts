@@ -534,7 +534,7 @@ const MESSAGES: Record<string, TranslationMap> = {
   Auto: { ko: '자동', ja: '自動', 'zh-Hans': '自动', 'zh-Hant': '自動', es: 'Auto', fr: 'Auto', de: 'Auto' },
 
   // --- About & Licenses Modals ---
-  'About SuperMark': { ko: 'SuperMark 정보', ja: 'SuperMark について', 'zh-Hans': '关于 SuperMark', 'zh-Hant': '關於 SuperMark', es: 'Acerca de SuperMark', fr: 'À propos de SuperMark', de: 'Über SuperMark' },
+  'About SuperMark-Edit': { ko: 'SuperMark-Edit 정보', ja: 'SuperMark-Edit について', 'zh-Hans': '关于 SuperMark-Edit', 'zh-Hant': '關於 SuperMark-Edit', es: 'Acerca de SuperMark-Edit', fr: 'À propos de SuperMark-Edit', de: 'Über SuperMark-Edit' },
   'Created by': { ko: '제작', ja: '制作', 'zh-Hans': '开发者', 'zh-Hant': '開發者', es: 'Creado por', fr: 'Créé par', de: 'Erstellt von' },
   'Licenses...': { ko: '라이선스…', ja: 'ライセンス…', 'zh-Hans': '许可证…', 'zh-Hant': '授權條款…', es: 'Licencias…', fr: 'Licences…', de: 'Lizenzen…' },
   'Open Source Licenses': { ko: '오픈소스 라이선스', ja: 'オープンソースライセンス', 'zh-Hans': '开源许可证', 'zh-Hant': '開放原始碼授權', es: 'Licencias de código abierto', fr: 'Licences open source', de: 'Open-Source-Lizenzen' },

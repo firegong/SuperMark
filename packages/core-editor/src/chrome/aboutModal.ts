@@ -28,7 +28,7 @@ const DEFAULT_FALLBACK_LICENSES = [
   '',
   'Copyright (c) 2026 firegong',
   '',
-  'SuperMark is built on top of MarkEdit (MIT License, Copyright (c) 2023 MarkEdit.app / cyanzhong and contributors).',
+  'SuperMark-Edit is built on top of MarkEdit (MIT License, Copyright (c) 2023 MarkEdit.app / cyanzhong and contributors).',
   '',
   'Bundled fonts:',
   '- Pretendard (OFL-1.1, Copyright (c) 2021 Kil Hyung-jin)',
@@ -60,7 +60,7 @@ async function fetchAppLicenseInfo(): Promise<AppLicenseInfoPayload | null> {
 }
 
 /**
- * Displays the custom About SuperMark modal featuring the Disney-style author illustration
+ * Displays the custom About SuperMark-Edit modal featuring the Disney-style author illustration
  * with `firegong` attribution underneath.
  */
 export function createAboutModal(
@@ -71,20 +71,20 @@ export function createAboutModal(
   const dialog = createElement('div', 'markedit-chrome-panel markedit-chrome-modal-dialog markedit-about-dialog', backdrop);
   dialog.setAttribute('role', 'dialog');
   dialog.setAttribute('aria-modal', 'true');
-  dialog.setAttribute('aria-label', t('About SuperMark'));
+  dialog.setAttribute('aria-label', t('About SuperMark-Edit'));
 
   const header = createElement('div', 'markedit-chrome-modal-header', dialog);
-  const aboutTitleEl = createElement('h2', 'markedit-chrome-modal-title', header, t('About SuperMark'));
+  const aboutTitleEl = createElement('h2', 'markedit-chrome-modal-title', header, t('About SuperMark-Edit'));
 
   const body = createElement('div', 'markedit-about-body', dialog);
 
   const appMeta = createElement('div', 'markedit-about-meta', body);
-  createElement('div', 'markedit-about-app-name', appMeta, 'SuperMark');
+  createElement('div', 'markedit-about-app-name', appMeta, 'SuperMark-Edit');
   const versionBadge = createElement(
     'span',
     'markedit-about-version',
     appMeta,
-    options.version !== undefined && options.version.trim().length > 0 ? `v${options.version.trim()}` : 'v1.0.0',
+    options.version !== undefined && options.version.trim().length > 0 ? `v${options.version.trim()}` : 'v1.0.1',
   );
   const descEl = createElement(
     'p',
@@ -123,8 +123,8 @@ export function createAboutModal(
   footer.append(licensesBtn, okBtn);
 
   const onLangChange = () => {
-    dialog.setAttribute('aria-label', t('About SuperMark'));
-    aboutTitleEl.textContent = t('About SuperMark');
+    dialog.setAttribute('aria-label', t('About SuperMark-Edit'));
+    aboutTitleEl.textContent = t('About SuperMark-Edit');
     descEl.textContent = t('Fast, lightweight Markdown editor powered by Tauri v2 (Rust) and CodeMirror 6 CoreEditor.');
     img.alt = tf('{author} illustration', { author: authorName.textContent.trim() || 'firegong' });
     createdByEl.textContent = t('Created by');
@@ -186,7 +186,7 @@ export function createLicensesModal(
     : '';
   const formatLicensesTitle = () => (
     activeVersion.length > 0
-      ? tf('Open Source Licenses — SuperMark v{version}', { version: activeVersion })
+      ? tf('Open Source Licenses — SuperMark-Edit v{version}', { version: activeVersion })
       : t('Open Source Licenses')
   );
 

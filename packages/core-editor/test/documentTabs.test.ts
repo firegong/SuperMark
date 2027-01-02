@@ -343,4 +343,65 @@ describe('Document Tabs & Session Restoration (M8.4)', () => {
 
     view.destroy();
   });
+
+  test('long-pressing the Hybrid View button opens a submenu to toggle sub-elements without toggling Hybrid mode', () => {
+    jest.useFakeTimers();
+    try {
+      const hybridBtn = document.querySelector<HTMLButtonElement>('.markedit-hybrid-toggle-btn');
+      expect(hybridBtn).not.toBeNull();
+
+      const toggleEditorLivePreview = jest.fn();
+      const setLivePreviewElementsMock = jest.fn();
+      const invokeMock = jest.fn<(...args: unknown[]) => Promise<unknown>>(async () => null);
+      (window as unknown as {
+        __TAURI_INTERNALS__?: { invoke: typeof invokeMock };
+      }).__TAURI_INTERNALS__ = { invoke: invokeMock };
+      (window as unknown as {
+        chromeUI?: {
+          toggleEditorLivePreview: typeof toggleEditorLivePreview;
+          setLivePreviewElements: typeof setLivePreviewElementsMock;
+        };
+      }).chromeUI = {
+        toggleEditorLivePreview,
+        setLivePreviewElements: setLivePreviewElementsMock,
+      };
+      (window.config as { livePreviewElements?: Record<string, boolean> }).livePreviewElements = {
+        tables: true,
+        images: true,
+        diagrams: true,
+        math: true,
+        embeds: true,
+        callouts: true,
+        tasks: true,
+        inlineSyntax: true,
+      };
+
+      hybridBtn?.dispatchEvent(new MouseEvent('pointerdown', { button: 0, bubbles: true }));
+      jest.advanceTimersByTime(460);
+      hybridBtn?.dispatchEvent(new MouseEvent('pointerup', { button: 0, bubbles: true }));
+      hybridBtn?.click();
+
+      expect(toggleEditorLivePreview).not.toHaveBeenCalled();
+
+      const submenu = document.querySelector('.markedit-hybrid-elements-dropdown');
+      expect(submenu).not.toBeNull();
+      const items = Array.from(submenu?.querySelectorAll<HTMLButtonElement>('.markedit-tools-dropdown-item') ?? []);
+      expect(items).toHaveLength(8);
+
+      const imagesItem = items.find(el => el.dataset.elementKey === 'images');
+      expect(imagesItem?.getAttribute('aria-checked')).toBe('true');
+      imagesItem?.click();
+
+      expect(imagesItem?.getAttribute('aria-checked')).toBe('false');
+      expect(setLivePreviewElementsMock).toHaveBeenCalledWith(expect.objectContaining({ images: false }));
+      expect(invokeMock).toHaveBeenCalledWith('settings_update', {
+        patch: { livePreviewElements: expect.objectContaining({ images: false }) },
+      });
+
+      document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      expect(document.querySelector('.markedit-hybrid-elements-dropdown')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

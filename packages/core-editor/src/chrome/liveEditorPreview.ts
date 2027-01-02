@@ -74,6 +74,15 @@ function disableImageDragging(root: ParentNode): void {
   });
 }
 
+function requestMeasureOnImageSettle(root: ParentNode, view: EditorView): void {
+  root.querySelectorAll('img').forEach(img => {
+    if (!img.complete) {
+      img.addEventListener('load', () => view.requestMeasure(), { once: true });
+      img.addEventListener('error', () => view.requestMeasure(), { once: true });
+    }
+  });
+}
+
 function isSafeImageSrc(src: string): boolean {
   const trimmed = src.trim().toLowerCase();
   if (trimmed === '' || trimmed.startsWith('javascript:') || trimmed.startsWith('vbscript:')) {
@@ -466,6 +475,8 @@ class DiagramWidget extends WidgetType {
         await hydrateDiagrams(wrapper);
         if (wrapper.querySelector('svg, img') !== null) {
           diagramHtmlCache.set(cacheKey, wrapper.innerHTML);
+          requestMeasureOnImageSettle(wrapper, view);
+          view.requestMeasure();
         }
       })();
     }
@@ -502,6 +513,7 @@ class NoteEmbedWidget extends WidgetType {
     wrapper.innerHTML = rendered;
     resolvePreviewImages(wrapper);
     disableImageDragging(wrapper);
+    requestMeasureOnImageSettle(wrapper, view);
     attachClickToEdit(wrapper, view, () => this.editPos);
     return wrapper;
   }
@@ -692,7 +704,12 @@ class TableWidget extends WidgetType {
     });
     resolvePreviewImages(tableHolder);
     disableImageDragging(tableHolder);
-    void hydrateDiagrams(tableHolder);
+    requestMeasureOnImageSettle(tableHolder, view);
+    void (async () => {
+      await hydrateDiagrams(tableHolder);
+      requestMeasureOnImageSettle(tableHolder, view);
+      view.requestMeasure();
+    })();
 
     tableHolder.addEventListener('mouseover', event => {
       const cell = (event.target as HTMLElement | null)?.closest('th, td') as HTMLTableCellElement | null;
@@ -781,7 +798,12 @@ class SuperMarkBlockWidget extends WidgetType {
     }
     resolvePreviewImages(wrapper);
     disableImageDragging(wrapper);
-    void hydrateDiagrams(wrapper);
+    requestMeasureOnImageSettle(wrapper, view);
+    void (async () => {
+      await hydrateDiagrams(wrapper);
+      requestMeasureOnImageSettle(wrapper, view);
+      view.requestMeasure();
+    })();
 
     // Wire interactive tabsets inside fenced divs without forcing source unfold.
     wrapper.querySelectorAll<HTMLButtonElement>('.msm-tab-button').forEach(btn => {
@@ -910,6 +932,7 @@ class ImageWidget extends WidgetType {
     img.addEventListener('load', () => {
       img.style.display = '';
       wrapper.querySelector('.cm-live-image-fallback')?.remove();
+      view.requestMeasure();
     });
     wrapper.appendChild(img);
 
@@ -930,6 +953,7 @@ class ImageWidget extends WidgetType {
       fallback.className = 'cm-live-image-fallback';
       fallback.textContent = tf('Image not found: {target}', { target: this.alt || this.src });
       wrapper.appendChild(fallback);
+      view.requestMeasure();
     });
     disableImageDragging(wrapper);
     attachClickToEdit(wrapper, view, event => {
@@ -1311,6 +1335,7 @@ function addInlineSyntaxDecorations(
     }
     pushHidden(start, start + 2);
     pushHidden(end - 2, end);
+    decorations.push(Decoration.mark({ class: 'cm-md-bold' }).range(start + 2, end - 2));
   }
 
   // 6. Strikethrough (~~text~~)
@@ -1325,6 +1350,7 @@ function addInlineSyntaxDecorations(
       }
       pushHidden(start, start + 2);
       pushHidden(end - 2, end);
+      decorations.push(Decoration.mark({ class: 'cm-md-strikethrough' }).range(start + 2, end - 2));
     }
   }
 
@@ -1340,6 +1366,7 @@ function addInlineSyntaxDecorations(
     }
     pushHidden(start, start + 1);
     pushHidden(end - 1, end);
+    decorations.push(Decoration.mark({ class: 'cm-md-italic' }).range(start + 1, end - 1));
   }
 
   // 8. SuperMark extended inline syntax: ==highlight==, ^sup^, ~sub~

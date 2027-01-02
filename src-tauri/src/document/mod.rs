@@ -309,9 +309,9 @@ impl DocumentSession {
             .unwrap_or("Untitled");
 
         if self.is_dirty {
-            format!("● {file_name} — SuperMark")
+            format!("● {file_name} — SuperMark-Edit")
         } else {
-            format!("{file_name} — SuperMark")
+            format!("{file_name} — SuperMark-Edit")
         }
     }
 
@@ -624,7 +624,7 @@ impl DocumentManager {
     pub fn new() -> Self {
         let base = dirs::config_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("SuperMark");
+            .join("SuperMark-Edit");
         Self::with_data_dir(base)
     }
 
@@ -1270,10 +1270,10 @@ mod tests {
         assert_eq!(session.bom, BomKind::Utf8);
         assert_eq!(session.line_endings, LineEndings::CRLF);
         assert_eq!(loaded, "# Title\n\n- [ ] Task 1\n");
-        assert_eq!(session.display_title(), "note.md — SuperMark");
+        assert_eq!(session.display_title(), "note.md — SuperMark-Edit");
 
         session.is_dirty = true;
-        assert_eq!(session.display_title(), "● note.md — SuperMark");
+        assert_eq!(session.display_title(), "● note.md — SuperMark-Edit");
 
         session
             .save_to_disk("# Title\n\n- [x] Task 1\n")

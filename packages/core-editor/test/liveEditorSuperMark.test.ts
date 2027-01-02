@@ -2,6 +2,8 @@
  * @jest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import fs from 'node:fs';
+import path from 'node:path';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import {
@@ -455,5 +457,41 @@ describe('Hybrid View SuperMark Specification Alignment', () => {
     expect(() => setEditorLivePreview(false)).not.toThrow();
 
     delete (window as unknown as { editor?: unknown }).editor;
+  });
+
+  test('applies cm-md-italic, cm-md-bold, and cm-md-strikethrough marks directly and requests measure on image settle', () => {
+    const doc = [
+      'Cursor line',
+      '*수심 숫자는 보기일 뿐이며, 점선은 현장에서 확인할 가설이다.*',
+      '[^1]: Reference with *Micropterus salmoides*, **bold**, and ~~strike~~.',
+      '![Diagram](diagram.png)',
+    ].join('\n');
+
+    const { view } = mountHybridView(doc, 0);
+    const measureSpy = jest.spyOn(view, 'requestMeasure');
+
+    const italicTexts = Array.from(view.dom.querySelectorAll('.cm-md-italic')).map(el => el.textContent);
+    expect(italicTexts).toContain('수심 숫자는 보기일 뿐이며, 점선은 현장에서 확인할 가설이다.');
+    expect(italicTexts).toContain('Micropterus salmoides');
+    expect(view.dom.querySelector('.cm-md-bold')?.textContent).toBe('bold');
+    expect(view.dom.querySelector('.cm-md-strikethrough')?.textContent).toBe('strike');
+
+    const img = view.dom.querySelector<HTMLImageElement>('.cm-live-image-wrap img');
+    expect(img).not.toBeNull();
+    img?.dispatchEvent(new Event('load'));
+    expect(measureSpy).toHaveBeenCalled();
+
+    measureSpy.mockRestore();
+    view.destroy();
+  });
+
+  test('Hybrid View block widgets avoid vertical CSS margin drift and give image hover outline left clearance', () => {
+    const chromeCss = fs.readFileSync(path.resolve(__dirname, '../src/chrome/index.css'), 'utf8');
+    const rootCss = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
+
+    expect(rootCss).toContain('.cm-md-italic {\n  font-style: italic;\n}');
+    expect(chromeCss).toContain('.cm-live-image-wrap {\n  display: block;\n  width: 100%;\n  box-sizing: border-box;\n  margin: 0;\n  padding: 6px 3px;');
+    expect(chromeCss).toContain('.cm-live-table-wrap {\n  position: relative;\n  margin: 0;\n  padding: 6px 3px;');
+    expect(chromeCss).toContain('.cm-live-callout-block,\n.cm-live-div-block {\n  margin: 0;\n  padding: 6px 0;\n}');
   });
 });

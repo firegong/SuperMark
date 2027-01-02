@@ -15,7 +15,12 @@ import { getLineBreak, normalizeLineBreaks } from '../modules/lineEndings';
 import { isImageFilePath, isMarkdownFilePath, isPdfFilePath } from '../common/documentKind';
 import { hasActiveDocumentFrontmatter } from './frontmatterCard';
 import { hideImageViewer, releaseImageViewerPath, showImageViewerForPath } from './imageViewerPane';
-import { isEditorLivePreview, reconfigureLivePreviewForDocument } from './liveEditorPreview';
+import {
+  getLivePreviewElements,
+  isEditorLivePreview,
+  type LivePreviewElements,
+  reconfigureLivePreviewForDocument,
+} from './liveEditorPreview';
 import { getMarkdownPreviewMode } from './markdownPreview';
 import { hidePdfViewer, releasePdfViewerPath, showPdfViewerForPath } from './pdfViewerPane';
 import { getStatusBarDocumentMeta, setStatusBarDocumentMeta } from './statusBar';
@@ -88,6 +93,7 @@ let suppressStateSync = false;
 
 interface ToolsChromeUI {
   toggleEditorLivePreview?: () => void;
+  setLivePreviewElements?: (elements: Partial<LivePreviewElements>) => void;
   openDocumentProperties?: () => void;
   markReadingPosition?: () => Promise<boolean> | void;
   openBookmarkPicker?: () => void;
@@ -245,10 +251,11 @@ function syncHybridBtnState(forcedValue?: boolean): void {
   const active = forcedValue ?? isEditorLivePreview();
   hybridBtnEl.classList.toggle('is-active', active);
   hybridBtnEl.setAttribute('aria-pressed', String(active));
-  hybridBtnEl.title = active
+  const baseTitle = active
     ? t('Hybrid View (Live Preview in Editor: On)')
     : t('Hybrid View (Live Preview in Editor: Off)');
-  hybridBtnEl.setAttribute('aria-label', hybridBtnEl.title);
+  hybridBtnEl.title = `${baseTitle} (${t('Long press for options')})`;
+  hybridBtnEl.setAttribute('aria-label', baseTitle);
 }
 
 function closeToolsMenu(): void {
@@ -280,10 +287,146 @@ interface ToolsMenuSeparator {
   type: 'separator';
 }
 
-export function openToolsMenu(anchor: HTMLButtonElement): void {
-  if (toolsMenuEl !== null) {
+const HYBRID_ELEMENT_ITEMS: ReadonlyArray<{ key: keyof LivePreviewElements; label: string }> = [
+  { key: 'tables', label: 'Tables' },
+  { key: 'images', label: 'Images' },
+  { key: 'diagrams', label: 'Diagrams (Mermaid / PlantUML / D2 / Dot)' },
+  { key: 'math', label: 'Math (LaTeX)' },
+  { key: 'embeds', label: 'Note Embeds (![[note]])' },
+  { key: 'callouts', label: 'Callouts, Blockquotes & Rules' },
+  { key: 'tasks', label: 'Task Checkboxes' },
+  { key: 'inlineSyntax', label: 'Hide Inactive Markdown Syntax' },
+];
+
+function positionDropdownMenu(menu: HTMLElement, anchor: HTMLButtonElement): void {
+  const anchorRect = anchor.getBoundingClientRect();
+  const top = Math.max(4, anchorRect.bottom + 4);
+  const right = Math.max(8, window.innerWidth - anchorRect.right);
+  menu.style.top = `${top}px`;
+  menu.style.right = `${right}px`;
+
+  const menuRect = menu.getBoundingClientRect();
+  if (menuRect.bottom > window.innerHeight - 8) {
+    const clampedTop = Math.max(4, window.innerHeight - menuRect.height - 8);
+    menu.style.top = `${clampedTop}px`;
+  }
+  if (menuRect.left < 8) {
+    menu.style.right = 'auto';
+    menu.style.left = '8px';
+  }
+}
+
+function attachDropdownDismissListeners(menu: HTMLElement, anchor: HTMLButtonElement): void {
+  const onPointerDown = (event: Event) => {
+    const target = event.target;
+    if (target instanceof Node && (menu.contains(target) || anchor.contains(target))) {
+      return;
+    }
+    closeToolsMenu();
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      closeToolsMenu();
+      anchor.focus();
+    }
+  };
+  const onResize = () => {
+    closeToolsMenu();
+  };
+
+  document.addEventListener('pointerdown', onPointerDown, true);
+  window.addEventListener('keydown', onKeyDown, true);
+  window.addEventListener('resize', onResize);
+
+  toolsMenuCleanup = () => {
+    document.removeEventListener('pointerdown', onPointerDown, true);
+    window.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('resize', onResize);
+  };
+}
+
+export function openHybridElementsMenu(anchor: HTMLButtonElement): void {
+  if (toolsMenuEl !== null && toolsMenuAnchorEl === anchor) {
     closeToolsMenu();
     return;
+  }
+  if (toolsMenuEl !== null) {
+    closeToolsMenu();
+  }
+  toolsMenuAnchorEl = anchor;
+
+  const menu = createElement(
+    'div',
+    'markedit-chrome-panel markedit-tools-dropdown markedit-hybrid-elements-dropdown',
+  );
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', t('Hybrid View Elements'));
+
+  createElement('div', 'markedit-tools-dropdown-header', menu, t('Hybrid View Elements'));
+
+  let current = getLivePreviewElements();
+  for (const spec of HYBRID_ELEMENT_ITEMS) {
+    const item = createElement('button', 'markedit-tools-dropdown-item', menu);
+    item.type = 'button';
+    item.dataset.elementKey = spec.key;
+    item.setAttribute('role', 'menuitemcheckbox');
+    item.setAttribute('aria-checked', String(current[spec.key]));
+
+    const check = createElement(
+      'span',
+      'markedit-tools-dropdown-check',
+      item,
+      current[spec.key] ? '✓' : '',
+    );
+    check.setAttribute('aria-hidden', 'true');
+    createElement('span', 'markedit-tools-dropdown-label', item, t(spec.label));
+
+    item.addEventListener('click', event => {
+      event.stopPropagation();
+      const nextValue = !current[spec.key];
+      const nextElements: LivePreviewElements = {
+        ...current,
+        [spec.key]: nextValue,
+      };
+      current = nextElements;
+      item.setAttribute('aria-checked', String(nextValue));
+      check.textContent = nextValue ? '✓' : '';
+
+      const chrome = getToolsChromeUI();
+      if (typeof chrome?.setLivePreviewElements === 'function') {
+        chrome.setLivePreviewElements(nextElements);
+      }
+      const markEdit = (window as unknown as {
+        MarkEdit?: { userSettings?: Record<string, unknown> };
+      }).MarkEdit;
+      if (markEdit?.userSettings !== undefined) {
+        markEdit.userSettings.livePreviewElements = nextElements;
+      }
+      const invoke = invokeHost();
+      if (typeof invoke === 'function') {
+        void invoke('settings_update', { patch: { livePreviewElements: nextElements } });
+      }
+    });
+  }
+
+  const hostRoot = document.querySelector('.markedit-chrome-root') ?? document.body;
+  hostRoot.appendChild(menu);
+  toolsMenuEl = menu;
+  anchor.setAttribute('aria-expanded', 'true');
+
+  positionDropdownMenu(menu, anchor);
+  attachDropdownDismissListeners(menu, anchor);
+}
+
+export function openToolsMenu(anchor: HTMLButtonElement): void {
+  if (toolsMenuEl !== null) {
+    const sameAnchor = toolsMenuAnchorEl === anchor;
+    closeToolsMenu();
+    if (sameAnchor) {
+      return;
+    }
   }
   toolsMenuAnchorEl = anchor;
 
@@ -437,50 +580,8 @@ export function openToolsMenu(anchor: HTMLButtonElement): void {
   toolsMenuEl = menu;
   anchor.setAttribute('aria-expanded', 'true');
 
-  const anchorRect = anchor.getBoundingClientRect();
-  const top = Math.max(4, anchorRect.bottom + 4);
-  const right = Math.max(8, window.innerWidth - anchorRect.right);
-  menu.style.top = `${top}px`;
-  menu.style.right = `${right}px`;
-
-  const menuRect = menu.getBoundingClientRect();
-  if (menuRect.bottom > window.innerHeight - 8) {
-    const clampedTop = Math.max(4, window.innerHeight - menuRect.height - 8);
-    menu.style.top = `${clampedTop}px`;
-  }
-  if (menuRect.left < 8) {
-    menu.style.right = 'auto';
-    menu.style.left = '8px';
-  }
-
-  const onPointerDown = (event: Event) => {
-    const target = event.target;
-    if (target instanceof Node && (menu.contains(target) || anchor.contains(target))) {
-      return;
-    }
-    closeToolsMenu();
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeToolsMenu();
-      anchor.focus();
-    }
-  };
-  const onResize = () => {
-    closeToolsMenu();
-  };
-
-  document.addEventListener('pointerdown', onPointerDown, true);
-  window.addEventListener('keydown', onKeyDown, true);
-  window.addEventListener('resize', onResize);
-
-  toolsMenuCleanup = () => {
-    document.removeEventListener('pointerdown', onPointerDown, true);
-    window.removeEventListener('keydown', onKeyDown, true);
-    window.removeEventListener('resize', onResize);
-  };
+  positionDropdownMenu(menu, anchor);
+  attachDropdownDismissListeners(menu, anchor);
 }
 
 function invokeHost(): ((cmd: string, args?: Record<string, unknown>) => Promise<unknown>) | undefined {
@@ -1536,8 +1637,46 @@ export function initDocumentTabs(container?: HTMLElement | null): HTMLElement {
     );
     hybridBtn.type = 'button';
     hybridBtn.setAttribute('aria-label', t('Hybrid View (Live Preview in Editor)'));
+    hybridBtn.setAttribute('aria-haspopup', 'menu');
+    hybridBtn.setAttribute('aria-expanded', 'false');
     hybridBtn.appendChild(buildHybridToggleIcon());
-    hybridBtn.addEventListener('click', () => {
+
+    let hybridLongPressTimer: ReturnType<typeof setTimeout> | null = null;
+    let hybridDidLongPress = false;
+    const clearHybridLongPress = (): void => {
+      if (hybridLongPressTimer !== null) {
+        clearTimeout(hybridLongPressTimer);
+        hybridLongPressTimer = null;
+      }
+    };
+    hybridBtn.addEventListener('pointerdown', event => {
+      if (event.button !== 0) {
+        return;
+      }
+      hybridDidLongPress = false;
+      clearHybridLongPress();
+      hybridLongPressTimer = setTimeout(() => {
+        hybridLongPressTimer = null;
+        hybridDidLongPress = true;
+        openHybridElementsMenu(hybridBtn);
+      }, 450);
+    });
+    hybridBtn.addEventListener('pointerup', clearHybridLongPress);
+    hybridBtn.addEventListener('pointerleave', clearHybridLongPress);
+    hybridBtn.addEventListener('pointercancel', clearHybridLongPress);
+    hybridBtn.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      clearHybridLongPress();
+      openHybridElementsMenu(hybridBtn);
+    });
+    hybridBtn.addEventListener('click', event => {
+      if (hybridDidLongPress) {
+        hybridDidLongPress = false;
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       getToolsChromeUI()?.toggleEditorLivePreview?.();
     });
     hybridBtnEl = hybridBtn;

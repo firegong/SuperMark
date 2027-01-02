@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>SuperMark</string>
+	<string>SuperMark-Edit</string>
 	<key>CFBundleName</key>
-	<string>SuperMark</string>
+	<string>SuperMark-Edit</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

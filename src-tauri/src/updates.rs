@@ -60,9 +60,9 @@ pub fn offer_message(version: &str, current: &str, notes: &str, portable: bool) 
     let choices = if portable {
         "This portable copy cannot update itself.\n\nYes: open the download page\nNo: remind me later\nCancel: skip this version"
     } else {
-        "Yes: download and install now (SuperMark restarts)\nNo: remind me later\nCancel: skip this version"
+        "Yes: download and install now (SuperMark-Edit restarts)\nNo: remind me later\nCancel: skip this version"
     };
-    format!("SuperMark {version} is available (you have {current}).\n\n{notes}{separator}{choices}")
+    format!("SuperMark-Edit {version} is available (you have {current}).\n\n{notes}{separator}{choices}")
 }
 
 /// Whether the automatic check should offer `version` (not skipped by the user).
@@ -88,7 +88,7 @@ pub fn check_for_updates<R: Runtime>(app: AppHandle<R>, interactive: bool) {
             crate::diagnostics::log(&format!("update check failed: {error}"));
             if interactive {
                 info(
-                    "SuperMark",
+                    "SuperMark-Edit",
                     format!("Could not check for updates.\n\n{error}\n\nReleases: {RELEASES_PAGE}"),
                 )
                 .await;
@@ -102,8 +102,8 @@ async fn run<R: Runtime>(app: &AppHandle<R>, interactive: bool) -> Result<(), St
     let Some(update) = updater.check().await.map_err(|error| error.to_string())? else {
         if interactive {
             info(
-                "SuperMark",
-                format!("SuperMark {} is the latest version.", env!("CARGO_PKG_VERSION")),
+                "SuperMark-Edit",
+                format!("SuperMark-Edit {} is the latest version.", env!("CARGO_PKG_VERSION")),
             )
             .await;
         }
@@ -117,7 +117,7 @@ async fn run<R: Runtime>(app: &AppHandle<R>, interactive: bool) -> Result<(), St
 
     let notes = notes_excerpt(update.body.as_deref());
     let answer = AsyncMessageDialog::new()
-        .set_title("SuperMark Update")
+        .set_title("SuperMark-Edit Update")
         .set_description(offer_message(&update.version, &update.current_version, &notes, PORTABLE))
         .set_level(MessageLevel::Info)
         .set_buttons(MessageButtons::YesNoCancel)
@@ -146,7 +146,7 @@ async fn run<R: Runtime>(app: &AppHandle<R>, interactive: bool) -> Result<(), St
     // Installing restarts the app: unsaved text would only survive as a crash backup.
     if app.state::<DocumentManager>().has_unsaved_changes() {
         info(
-            "SuperMark Update",
+            "SuperMark-Edit Update",
             "Save your documents first, then choose Check for Updates again.".to_string(),
         )
         .await;
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn the_portable_build_offers_the_download_page() {
         let installed = offer_message("0.3.0", "0.2.0", "Notes", false);
-        assert!(installed.starts_with("SuperMark 0.3.0 is available (you have 0.2.0).\n\nNotes\n\n"));
+        assert!(installed.starts_with("SuperMark-Edit 0.3.0 is available (you have 0.2.0).\n\nNotes\n\n"));
         assert!(installed.contains("download and install now"));
         let portable = offer_message("0.3.0", "0.2.0", "", true);
         assert!(portable.contains("cannot update itself"));

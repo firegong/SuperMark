@@ -17,7 +17,7 @@ pub struct DocumentTemplate {
 
 pub fn user_templates_dir() -> PathBuf {
     let base = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
-    base.join("MarkEdit").join("templates")
+    base.join("SuperMark-Edit").join("templates")
 }
 
 pub fn ensure_user_templates_dir() -> Result<PathBuf, String> {

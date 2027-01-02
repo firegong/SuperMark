@@ -50,7 +50,7 @@ pub fn third_party_licenses_text() -> String {
 /// bundled font licenses, and runtime third-party packages.
 pub fn all_licenses_text() -> String {
     format!(
-        "SuperMark — MIT License\nCopyright (c) 2026 firegong\n\n\
+        "SuperMark-Edit — MIT License\nCopyright (c) 2026 firegong\n\n\
         Permission is hereby granted, free of charge, to any person obtaining a copy of this software \
         and associated documentation files (the \"Software\"), to deal in the Software without restriction, \
         including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, \
@@ -74,7 +74,7 @@ mod tests {
     #[test]
     fn license_notice_includes_supermark_mit_fonts_and_runtime_deps() {
         let notice = all_licenses_text();
-        assert!(notice.contains("SuperMark — MIT License"));
+        assert!(notice.contains("SuperMark-Edit — MIT License"));
         assert!(notice.contains("Copyright (c) 2026 firegong"));
         assert!(notice.contains("MarkEdit (MIT License"));
         assert!(notice.contains("Pretendard (OFL-1.1"));

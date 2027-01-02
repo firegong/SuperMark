@@ -79,12 +79,12 @@ pub fn perf_snapshot() -> PerfSnapshot {
 pub fn log_dir() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("SuperMark")
+        .join("SuperMark-Edit")
         .join("logs")
 }
 
 pub fn log_file() -> PathBuf {
-    log_dir().join("markedit.log")
+    log_dir().join("supermark-edit.log")
 }
 
 /// Appends a timestamped line. Never fails the caller.
@@ -95,7 +95,7 @@ pub fn log(message: &str) {
     }
     let _ = write_line(message);
     if cfg!(debug_assertions) {
-        eprintln!("[MarkEdit] {message}");
+        eprintln!("[SuperMark-Edit] {message}");
     }
 }
 

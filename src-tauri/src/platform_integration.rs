@@ -1,11 +1,11 @@
-//! OS file-manager folder context menu integration ("Open Folder in SuperMark").
+//! OS file-manager folder context menu integration ("Open Folder in SuperMark-Edit").
 //!
 //! - **macOS Finder**: Installs/updates a lightweight Automator Quick Action workflow in
-//!   `~/Library/Services/Open Folder in SuperMark.workflow` that appears when right-clicking any
+//!   `~/Library/Services/Open Folder in SuperMark-Edit.workflow` that appears when right-clicking any
 //!   folder in Finder (under Quick Actions / Services), in addition to `Info.plist` registering
 //!   `public.folder` for Finder's "Open With" menu and Dock folder drop.
-//! - **Windows File Explorer**: Registers per-user (`HKCU`) `Directory\shell\SuperMark` and
-//!   `Directory\Background\shell\SuperMark` keys (no admin elevation required), complementing the
+//! - **Windows File Explorer**: Registers per-user (`HKCU`) `Directory\shell\SuperMark-Edit` and
+//!   `Directory\Background\shell\SuperMark-Edit` keys (no admin elevation required), complementing the
 //!   NSIS installer hooks in `windows/hooks.nsh`.
 
 #[cfg(target_os = "macos")]
@@ -34,7 +34,7 @@ fn resolve_macos_app_bundle_path() -> PathBuf {
             }
         }
     }
-    PathBuf::from("/Applications/SuperMark.app")
+    PathBuf::from("/Applications/SuperMark-Edit.app")
 }
 
 #[cfg(target_os = "macos")]
@@ -68,7 +68,7 @@ pub(crate) fn build_macos_workflow_info_plist() -> String {
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Open Folder in SuperMark</string>
+				<string>Open Folder in SuperMark-Edit</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>runWorkflowAsService</string>
@@ -261,7 +261,7 @@ fn install_macos_finder_quick_action() -> Result<(), String> {
     let contents_dir = home
         .join("Library")
         .join("Services")
-        .join("Open Folder in SuperMark.workflow")
+        .join("Open Folder in SuperMark-Edit.workflow")
         .join("Contents");
     let info_path = contents_dir.join("Info.plist");
     let wflow_path = contents_dir.join("document.wflow");
@@ -306,32 +306,32 @@ fn register_windows_explorer_context_menu() -> Result<(), String> {
 
     let entries = [
         (
-            r"HKCU\Software\Classes\Directory\shell\SuperMark",
+            r"HKCU\Software\Classes\Directory\shell\SuperMark-Edit",
             None,
-            "Open Folder in SuperMark",
+            "Open Folder in SuperMark-Edit",
         ),
         (
-            r"HKCU\Software\Classes\Directory\shell\SuperMark",
+            r"HKCU\Software\Classes\Directory\shell\SuperMark-Edit",
             Some("Icon"),
             icon_val.as_str(),
         ),
         (
-            r"HKCU\Software\Classes\Directory\shell\SuperMark\command",
+            r"HKCU\Software\Classes\Directory\shell\SuperMark-Edit\command",
             None,
             dir_cmd.as_str(),
         ),
         (
-            r"HKCU\Software\Classes\Directory\Background\shell\SuperMark",
+            r"HKCU\Software\Classes\Directory\Background\shell\SuperMark-Edit",
             None,
-            "Open Folder in SuperMark",
+            "Open Folder in SuperMark-Edit",
         ),
         (
-            r"HKCU\Software\Classes\Directory\Background\shell\SuperMark",
+            r"HKCU\Software\Classes\Directory\Background\shell\SuperMark-Edit",
             Some("Icon"),
             icon_val.as_str(),
         ),
         (
-            r"HKCU\Software\Classes\Directory\Background\shell\SuperMark\command",
+            r"HKCU\Software\Classes\Directory\Background\shell\SuperMark-Edit\command",
             None,
             bg_cmd.as_str(),
         ),
@@ -369,12 +369,12 @@ mod tests {
         use std::path::Path;
 
         let info = build_macos_workflow_info_plist();
-        assert!(info.contains("Open Folder in SuperMark"));
+        assert!(info.contains("Open Folder in SuperMark-Edit"));
         assert!(info.contains("public.folder"));
         assert!(info.contains("com.apple.finder"));
 
-        let wflow = build_macos_workflow_document(Path::new("/Applications/SuperMark.app"));
+        let wflow = build_macos_workflow_document(Path::new("/Applications/SuperMark-Edit.app"));
         assert!(wflow.contains("com.apple.Automator.fileSystemObject.folder"));
-        assert!(wflow.contains("/usr/bin/open -a &apos;/Applications/SuperMark.app&apos; &quot;$f&quot;"));
+        assert!(wflow.contains("/usr/bin/open -a &apos;/Applications/SuperMark-Edit.app&apos; &quot;$f&quot;"));
     }
 }

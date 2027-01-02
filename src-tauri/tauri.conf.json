@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "SuperMark",
-  "mainBinaryName": "SuperMark",
-  "version": "1.0.0",
-  "identifier": "app.markedit.rust",
+  "productName": "SuperMark-Edit",
+  "mainBinaryName": "SuperMark-Edit",
+  "version": "1.0.1",
+  "identifier": "app.supermark.edit",
   "build": {
     "beforeDevCommand": "yarn --cwd ../packages/core-editor dev",
     "frontendDist": "../packages/core-editor/dist",
@@ -15,7 +15,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Untitled — SuperMark",
+        "title": "Untitled — SuperMark-Edit",
         "width": 960,
         "height": 680,
         "minWidth": 420,

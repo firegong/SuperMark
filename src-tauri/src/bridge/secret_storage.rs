@@ -8,7 +8,7 @@ use std::sync::Mutex;
 const LEGACY_PLAINTEXT_FILE: &str = "secrets.json";
 const PROTECTED_STORE_FILE: &str = "secrets.protected.json";
 #[cfg_attr(not(all(target_os = "macos", not(test))), allow(dead_code))]
-const KEYCHAIN_SERVICE: &str = "app.markedit.rust.secrets";
+const KEYCHAIN_SERVICE: &str = "app.supermark.edit.secrets";
 
 trait SecretProtector: Send + Sync {
     fn protect(&self, key: &str, plain: &[u8]) -> Result<String, String>;

@@ -71,8 +71,8 @@ jobs:
           # The tag is created in the releases repository, on its default branch.
           releaseCommitish: main
           tagName: ${{ github.event_name == 'workflow_dispatch' && 'v__VERSION__' || github.ref_name }}
-          releaseName: 'SuperMark v__VERSION__'
-          releaseBody: 'See the assets to download and install this version of SuperMark. Installed copies update themselves (SuperMark → Check for Updates).'
+          releaseName: 'SuperMark-Edit v__VERSION__'
+          releaseBody: 'See the assets to download and install this version of SuperMark-Edit. Installed copies update themselves (SuperMark-Edit → Check for Updates).'
           # Creates/updates the Draft release; publish once ready so the app's update check
           # (releases/latest) picks it up.
           releaseDraft: true
@@ -97,9 +97,9 @@ jobs:
         run: |
           yarn --cwd ../packages/core-editor build
           cargo build --release --features "tauri/custom-protocol portable"
-          cp target/release/SuperMark.exe "SuperMark_${VERSION}_x64_portable.exe"
-          gh release view "$TAG" -R firegong/SuperMark >/dev/null 2>&1 || gh release create "$TAG" -R firegong/SuperMark --title "SuperMark v${VERSION}" --draft --notes "Portable build"
-          gh release upload "$TAG" "SuperMark_${VERSION}_x64_portable.exe" -R firegong/SuperMark --clobber
+          cp target/release/SuperMark-Edit.exe "SuperMark-Edit_${VERSION}_x64_portable.exe"
+          gh release view "$TAG" -R firegong/SuperMark >/dev/null 2>&1 || gh release create "$TAG" -R firegong/SuperMark --title "SuperMark-Edit v${VERSION}" --draft --notes "Portable build"
+          gh release upload "$TAG" "SuperMark-Edit_${VERSION}_x64_portable.exe" -R firegong/SuperMark --clobber
 
   # latest.json, the update manifest read by installed apps, with every platform's entry.
   # Assembled once, after the matrix has uploaded all signatures, so platforms cannot clobber
@@ -139,12 +139,12 @@ jobs:
           def entry(asset):
               return {'signature': signature(asset), 'url': base + asset}
 
-          msi = f'SuperMark_{version}_x64_en-US.msi'
-          setup = f'SuperMark_{version}_x64-setup.exe'
+          msi = f'SuperMark-Edit_{version}_x64_en-US.msi'
+          setup = f'SuperMark-Edit_{version}_x64-setup.exe'
           manifest = {
               'version': version,
-              'notes': 'See the assets to download and install this version of SuperMark. '
-                       'Installed copies update themselves (SuperMark → Check for Updates).',
+              'notes': 'See the assets to download and install this version of SuperMark-Edit. '
+                       'Installed copies update themselves (SuperMark-Edit → Check for Updates).',
               'pub_date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z'),
               'platforms': {
                   'windows-x86_64': entry(msi),

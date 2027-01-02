@@ -991,7 +991,7 @@ export function buildDefaultPaletteCommands(): PaletteCommand[] {
     {
       id: 'help.homepage',
       category: 'Help',
-      label: 'SuperMark Home Page',
+      label: 'SuperMark-Edit Home Page',
       keywords: ['homepage', 'github', 'readme', 'website', '홈페이지'],
       run: () => invokeOpenHelpLink('homepage'),
     },

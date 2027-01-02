@@ -3250,10 +3250,13 @@ li.markedit-preview-task-item > p {
 }
 
 .cm-live-hr {
+  display: inline-block;
   width: 100%;
-  margin: 6px 0;
+  height: 1px;
+  margin: 0;
+  vertical-align: middle;
   border: none;
-  border-top: 1px solid var(--chrome-border);
+  background: var(--chrome-border);
   cursor: pointer;
 }
 
@@ -3267,8 +3270,8 @@ li.markedit-preview-task-item > p {
 .cm-live-math-block {
   display: flex;
   justify-content: center;
-  margin: 6px 0;
-  padding: 4px 8px;
+  margin: 0;
+  padding: 8px;
   border-radius: 6px;
   overflow-x: auto;
   cursor: pointer;
@@ -3280,7 +3283,7 @@ li.markedit-preview-task-item > p {
 }
 
 .cm-live-mermaid {
-  margin: 4px 0;
+  margin: 0;
   padding: 8px;
   border: 1px solid var(--chrome-border);
   border-radius: 6px;
@@ -3300,7 +3303,8 @@ li.markedit-preview-task-item > p {
 
 .cm-live-table-wrap {
   position: relative;
-  margin: 6px 0;
+  margin: 0;
+  padding: 6px 3px;
   overflow-x: auto;
   cursor: text;
 }
@@ -3339,7 +3343,7 @@ li.markedit-preview-task-item > p {
 }
 
 .cm-live-embed {
-  margin: 6px 0;
+  margin: 0;
   padding: 8px 12px;
   border: 1px solid var(--chrome-border);
   border-left: 3px solid var(--chrome-accent);
@@ -3419,14 +3423,15 @@ li.markedit-preview-task-item > p {
   display: block;
   width: 100%;
   box-sizing: border-box;
-  margin: 6px 0;
+  margin: 0;
+  padding: 6px 3px;
   max-width: 100%;
   cursor: pointer;
 }
 
 .cm-live-image-wrap.is-active-preview {
-  margin: 4px 0 8px;
-  padding-left: 8px;
+  margin: 0;
+  padding: 4px 3px 8px 8px;
   border-left: 2px solid var(--chrome-accent);
   opacity: 0.96;
 }
@@ -3450,7 +3455,8 @@ li.markedit-preview-task-item > p {
   display: inline-flex;
   width: auto;
   align-items: center;
-  margin: 0 2px;
+  margin: 0;
+  padding: 0 3px;
   vertical-align: middle;
 }
 
@@ -3510,7 +3516,8 @@ li.markedit-preview-task-item > p {
 
 .cm-live-callout-block,
 .cm-live-div-block {
-  margin: 6px 0;
+  margin: 0;
+  padding: 6px 0;
 }
 
 .cm-live-supermark-block.markedit-preview-body .markedit-preview-alert,
@@ -5379,6 +5386,14 @@ li.markedit-preview-task-item > p {
   height: 1px;
   margin: 4px 6px;
   background: var(--chrome-border, rgba(128, 128, 128, 0.22));
+}
+
+.markedit-tools-dropdown-header {
+  padding: 5px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--chrome-text-secondary, #777777);
+  user-select: none;
 }
 
 /* Template Picker Modal (M9.3) */

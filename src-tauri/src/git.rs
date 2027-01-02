@@ -185,7 +185,7 @@ pub fn verify_token(host: &str, token: Option<&str>, folder: Option<&str>) -> Gi
         match ureq::get(url)
             .set("Authorization", &format!("Bearer {tok}"))
             .set("Accept", "application/vnd.github+json")
-            .set("User-Agent", "SuperMark")
+            .set("User-Agent", "SuperMark-Edit")
             .call()
         {
             Ok(resp) => {

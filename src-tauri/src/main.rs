@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    supermark_lib::run();
+    supermark_edit_lib::run();
 }

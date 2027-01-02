@@ -57,6 +57,18 @@ html, body {
   font-weight: bolder;
 }
 
+.cm-md-italic {
+  font-style: italic;
+}
+
+.cm-md-bold {
+  font-weight: 700;
+}
+
+.cm-md-strikethrough {
+  text-decoration: line-through;
+}
+
 .cm-md-contentIndent {
   display: inline-block;
 }
