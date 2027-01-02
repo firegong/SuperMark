@@ -1,4 +1,4 @@
-import { createElement } from './utils';
+import { createElement, setupModalTitleBar } from './utils';
 import { t, tf } from './i18n';
 
 interface InvokeFn {
@@ -66,11 +66,7 @@ export function createDiagnosticsModal(onClose: () => void): DiagnosticsModalCon
   dialog.setAttribute('aria-label', t('Workspace Link & Asset Check'));
 
   const header = createElement('div', 'markedit-chrome-modal-header', dialog);
-  createElement('h2', 'markedit-chrome-modal-title', header, t('Workspace Link & Asset Check'));
-
-  const closeBtn = createElement('button', 'markedit-chrome-close-button', header, '✕') as HTMLButtonElement;
-  closeBtn.type = 'button';
-  closeBtn.setAttribute('aria-label', t('Close'));
+  const titleEl = createElement('h2', 'markedit-chrome-modal-title', header, t('Workspace Link & Asset Check'));
 
   const summary = createElement('div', 'markedit-diag-summary', dialog, t('Scanning workspace…'));
   const body = createElement('div', 'markedit-diag-body', dialog);
@@ -80,7 +76,8 @@ export function createDiagnosticsModal(onClose: () => void): DiagnosticsModalCon
     onClose();
   };
 
-  closeBtn.addEventListener('click', close);
+  setupModalTitleBar(header, titleEl, close);
+  const closeBtn = header.querySelector<HTMLElement>('.markedit-chrome-close-button');
   backdrop.addEventListener('mousedown', event => {
     if (event.target === backdrop) {
       close();
@@ -183,6 +180,6 @@ export function createDiagnosticsModal(onClose: () => void): DiagnosticsModalCon
   return {
     element: backdrop,
     close,
-    focus: () => closeBtn.focus(),
+    focus: () => closeBtn?.focus(),
   };
 }

@@ -2,6 +2,7 @@
 .markedit-chrome-root {
   /* System display font family & scale for UI chrome (13px baseline matching macOS across Windows & macOS). */
   --chrome-ui-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', system-ui, sans-serif;
+  --chrome-mono-font-family: 'D2Coding', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', Consolas, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', monospace;
   --chrome-ui-font-size: 13px;
   --chrome-ui-font-sm: 12px;
   --chrome-ui-font-xs: 11px;
@@ -562,7 +563,7 @@ body.markedit-reduce-transparency .markedit-status-bar {
 }
 
 .markedit-chrome-toggle {
-  font-family: ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', Consolas, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', monospace;
+  font-family: var(--chrome-mono-font-family);
   min-width: 28px;
 }
 
@@ -919,7 +920,7 @@ body.markedit-reduce-transparency .markedit-status-bar {
   z-index: 100000;
   min-width: 160px;
   padding: 4px;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Apple SD Gothic Neo', 'Pretendard Variable', system-ui, sans-serif;
+  font-family: var(--chrome-ui-font-family);
   font-size: 13px;
 }
 
@@ -1796,7 +1797,7 @@ body.markedit-reduce-transparency .markedit-status-bar {
 
 .markedit-keybindings-combo {
   min-width: 120px;
-  font-family: var(--chrome-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--chrome-font-mono, var(--chrome-mono-font-family));
   font-size: 12px;
   justify-content: center;
 }
@@ -1895,12 +1896,12 @@ body.markedit-reduce-transparency .markedit-status-bar {
 
 .markedit-replacements-hotkey {
   justify-content: center;
-  font-family: var(--chrome-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--chrome-font-mono, var(--chrome-mono-font-family));
 }
 
 .markedit-replacements-trigger,
 .markedit-replacements-output {
-  font-family: var(--chrome-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-family: var(--chrome-font-mono, var(--chrome-mono-font-family));
 }
 
 .markedit-replacements-add {
@@ -3403,7 +3404,7 @@ li.markedit-preview-task-item > p {
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--chrome-active);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--chrome-mono-font-family);
   font-size: 0.9em;
 }
 
@@ -3644,7 +3645,7 @@ li.markedit-preview-task-item > p {
   border-bottom-width: 2px;
   border-radius: 5px;
   background: var(--chrome-input-bg);
-  font: 0.85em ui-monospace, Consolas, monospace;
+  font: 0.85em var(--chrome-mono-font-family);
   line-height: 1.4;
   text-align: center;
 }
@@ -4873,7 +4874,7 @@ li.markedit-preview-task-item > p {
 
 .markedit-palette-shortcut {
   flex-shrink: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--chrome-mono-font-family);
   font-size: 11px;
   padding: 2px 6px;
   border-radius: 4px;
@@ -4940,7 +4941,7 @@ li.markedit-preview-task-item > p {
 }
 
 .markedit-selection-toolbar-btn.is-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--chrome-mono-font-family);
   font-size: 11px;
 }
 
@@ -5470,7 +5471,7 @@ li.markedit-preview-task-item > p {
   border-radius: 6px;
   background: var(--chrome-input-bg);
   color: var(--chrome-text);
-  font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+  font: 12px/1.5 var(--chrome-mono-font-family);
   overflow: auto;
   white-space: pre-wrap;
 }
@@ -5842,7 +5843,7 @@ li.markedit-preview-task-item > p {
 .markedit-reference-source {
   margin: 0;
   white-space: pre-wrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--chrome-mono-font-family);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -6803,7 +6804,7 @@ body.markedit-viewing-image > .markedit-markdown-preview-pane {
   margin: 0;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--chrome-mono-font-family);
   font-size: 12px;
   line-height: 1.55;
   color: var(--chrome-text);

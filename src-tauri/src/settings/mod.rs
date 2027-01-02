@@ -219,7 +219,7 @@ fn detect_os_ui_locale() -> Option<String> {
         0x12 => "ko",
         0x11 => "ja",
         0x04 => match lang_id {
-            0x0404 | 0x0C04 | 0x1404 => "zh-Hant",
+            0x0404 | 0x0C04 | 0x1404 | 0x7C04 => "zh-Hant",
             _ => "zh-Hans",
         },
         0x0A => "es",
@@ -1037,6 +1037,8 @@ impl SettingsManager {
             serde_json::to_string(&settings.appearance).unwrap_or_else(|_| "\"system\"".to_string());
         let language_json =
             serde_json::to_string(&settings.language).unwrap_or_else(|_| "\"system\"".to_string());
+        let resolved_system_lang_json =
+            serde_json::to_string(resolve_ui_language("system")).unwrap_or_else(|_| "\"en\"".to_string());
         let diagram_rendering_json = serde_json::to_string(&settings.diagram_rendering)
             .unwrap_or_else(|_| "\"auto\"".to_string());
         let diagram_server_json = serde_json::to_string(&settings.diagram_server)
@@ -1079,6 +1081,7 @@ impl SettingsManager {
     document.documentElement.dataset.appearance = {appearance_json};
     document.documentElement.dataset.reduceTransparency = "{reduce_trans_str}";
   }}
+  window.__SUPERMARK_SYSTEM_UI_LANGUAGE__ = {resolved_system_lang_json};
   window.chromeUI?.setUiFontSize?.({ui_font_size});
   window.chromeUI?.setUiFontFamily?.({ui_font_family_json});
   window.chromeUI?.setSidebarFontSize?.({sidebar_font_size});

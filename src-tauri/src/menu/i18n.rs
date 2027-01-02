@@ -71,6 +71,10 @@ const MENU_TRANSLATIONS: &[MenuTranslation] = &[
     // Edit Menu
     MenuTranslation { en: "Undo", ko: "실행 취소", ja: "取り消す", zh_hans: "撤销", zh_hant: "復原", es: "Deshacer", fr: "Annuler", de: "Widerrufen" },
     MenuTranslation { en: "Redo", ko: "다시 실행", ja: "やり直す", zh_hans: "重做", zh_hant: "重做", es: "Rehacer", fr: "Rétablir", de: "Wiederholen" },
+    MenuTranslation { en: "Cut", ko: "잘라내기", ja: "切り取り", zh_hans: "剪切", zh_hant: "剪下", es: "Cortar", fr: "Couper", de: "Ausschneiden" },
+    MenuTranslation { en: "Copy", ko: "복사", ja: "コピー", zh_hans: "复制", zh_hant: "複製", es: "Copiar", fr: "Copier", de: "Kopieren" },
+    MenuTranslation { en: "Paste", ko: "붙여넣기", ja: "貼り付け", zh_hans: "粘贴", zh_hant: "貼上", es: "Pegar", fr: "Coller", de: "Einsetzen" },
+    MenuTranslation { en: "Select All", ko: "모두 선택", ja: "すべて選択", zh_hans: "全选", zh_hant: "全選", es: "Seleccionar todo", fr: "Tout sélectionner", de: "Alles auswählen" },
     MenuTranslation { en: "Find", ko: "찾기", ja: "検索", zh_hans: "查找", zh_hant: "尋找", es: "Buscar", fr: "Rechercher", de: "Suchen" },
     MenuTranslation { en: "Find...", ko: "찾기...", ja: "検索...", zh_hans: "查找...", zh_hant: "尋找...", es: "Buscar...", fr: "Rechercher...", de: "Suchen..." },
     MenuTranslation { en: "Find and Replace...", ko: "찾기 및 바꾸기...", ja: "検索と置換...", zh_hans: "查找和替换...", zh_hant: "尋找與取代...", es: "Buscar y reemplazar...", fr: "Rechercher et remplacer...", de: "Suchen und ersetzen..." },

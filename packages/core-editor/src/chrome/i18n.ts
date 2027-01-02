@@ -101,6 +101,14 @@ export function resolveUiLanguage(raw?: unknown): UiLanguage {
   if (explicit !== null) {
     return explicit;
   }
+  if (typeof window !== 'undefined') {
+    const hostSystemLang = (window as unknown as { __SUPERMARK_SYSTEM_UI_LANGUAGE__?: unknown })
+      .__SUPERMARK_SYSTEM_UI_LANGUAGE__;
+    const resolvedHost = parseUiLanguageCode(hostSystemLang);
+    if (resolvedHost !== null) {
+      return resolvedHost;
+    }
+  }
   const nav = typeof navigator !== 'undefined' ? navigator.language : '';
   return parseUiLanguageCode(nav) ?? 'en';
 }

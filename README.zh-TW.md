@@ -103,5 +103,5 @@ cargo build --release --features tauri/custom-protocol --manifest-path src-tauri
 ## 授權與致謝
 
 - 作者：**firegong**（MIT License）
-- 基礎專案：[MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit)（MIT License, Copyright (c) 2023 cyanzhong and contributors）
+- 靈感來源：[MarkEdit-app/MarkEdit](https://github.com/MarkEdit-app/MarkEdit)（MIT License, Copyright (c) 2023 cyanzhong and contributors）
 - 完整授權與第三方聲明請參閱 `LICENSE`、`THIRD_PARTY_NOTICES.md` 或應用程式內 **說明 → 授權...**。

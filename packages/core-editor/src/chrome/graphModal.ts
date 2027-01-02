@@ -1,5 +1,5 @@
 import { getDocumentPath } from '../common/documentPath';
-import { createElement } from './utils';
+import { createElement, setupModalTitleBar } from './utils';
 import { t, tf } from './i18n';
 
 interface InvokeFn {
@@ -59,11 +59,7 @@ export function createGraphModal(
   dialog.setAttribute('aria-label', t('Knowledge Graph'));
 
   const header = createElement('div', 'markedit-chrome-modal-header markedit-graph-header', dialog);
-  createElement('h2', 'markedit-chrome-modal-title', header, t('Knowledge Graph'));
-
-  const closeBtn = createElement('button', 'markedit-chrome-close-button', header, '✕') as HTMLButtonElement;
-  closeBtn.type = 'button';
-  closeBtn.setAttribute('aria-label', t('Close'));
+  const titleEl = createElement('h2', 'markedit-chrome-modal-title', header, t('Knowledge Graph'));
 
   const controls = createElement('div', 'markedit-graph-controls', dialog);
   const modeSelect = createElement('select', 'markedit-chrome-select markedit-graph-mode', controls) as HTMLSelectElement;
@@ -134,7 +130,7 @@ export function createGraphModal(
     onClose();
   };
 
-  closeBtn.addEventListener('click', close);
+  setupModalTitleBar(header, titleEl, close);
   backdrop.addEventListener('mousedown', event => {
     if (event.target === backdrop) {
       close();

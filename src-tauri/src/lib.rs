@@ -1685,6 +1685,8 @@ pub fn build_bootstrap_script() -> String {
         "false"
     };
     let system_font_size = settings::system_display_font_size();
+    let system_ui_lang_json =
+        serde_json::to_string(settings::resolve_ui_language("system")).unwrap_or_else(|_| "\"en\"".to_string());
     let effective_ui_font = if user_settings.ui_font_size >= 10.0 && user_settings.ui_font_size <= 28.0 {
         user_settings.ui_font_size.round()
     } else {
@@ -1733,6 +1735,7 @@ pub fn build_bootstrap_script() -> String {
         if (typeof window.config !== 'object' || window.config === null) {{ window.config = {{}}; }}
         if (!window.config.host) {{ window.config.host = 'mainApp'; }}
         window.__SUPERMARK_SYSTEM_FONT_SIZE__ = {system_font_size};
+        window.__SUPERMARK_SYSTEM_UI_LANGUAGE__ = {system_ui_lang_json};
         // MarkEdit.runtimeInfo(); webkitVersion is read from the WebView (api/methods.ts).
         window.config.runtimeInfo = {runtime_info_json};
         window.MarkEdit = window.MarkEdit || {{
@@ -3918,6 +3921,7 @@ mod tests {
     fn bootstrap_script_emits_theme_mode_pretendard_stack_and_window_backgrounds() {
         let script = super::build_bootstrap_script();
         assert!(script.contains("document.documentElement.dataset.themeMode ="));
+        assert!(script.contains("window.__SUPERMARK_SYSTEM_UI_LANGUAGE__ ="));
         assert!(script.contains("'Pretendard Variable'"));
         assert!(script.contains("--chrome-ui-font-size"));
         assert!(script.contains("--chrome-ui-font-sm"));

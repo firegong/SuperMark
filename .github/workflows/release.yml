@@ -1,4 +1,4 @@
-name: Release Build (Windows & macOS)
+name: Release Build (Windows)
 
 on:
   push:
@@ -17,13 +17,6 @@ jobs:
         include:
           - os: windows-latest
             target: ''
-          # macOS: one job per processor, both on the Apple Silicon runner (the Intel build is
-          # cross-compiled). Each adds its own installer and update entry (darwin-aarch64,
-          # darwin-x86_64) to the same release and latest.json.
-          - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: macos-latest
-            target: x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -80,8 +73,8 @@ jobs:
           tagName: ${{ github.event_name == 'workflow_dispatch' && 'v__VERSION__' || github.ref_name }}
           releaseName: 'SuperMark v__VERSION__'
           releaseBody: 'See the assets to download and install this version of SuperMark. Installed copies update themselves (SuperMark → Check for Updates).'
-          # All three jobs add to the same draft; publish it once all have finished, and
-          # the app's update check (releases/latest) sees it.
+          # Creates/updates the Draft release; publish once ready so the app's update check
+          # (releases/latest) picks it up.
           releaseDraft: true
           prerelease: false
           # latest.json is assembled by the updater-manifest job below, after every platform has
@@ -148,18 +141,12 @@ jobs:
 
           msi = f'SuperMark_{version}_x64_en-US.msi'
           setup = f'SuperMark_{version}_x64-setup.exe'
-          arm = 'SuperMark_aarch64.app.tar.gz'
-          intel = 'SuperMark_x64.app.tar.gz'
           manifest = {
               'version': version,
               'notes': 'See the assets to download and install this version of SuperMark. '
                        'Installed copies update themselves (SuperMark → Check for Updates).',
               'pub_date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z'),
               'platforms': {
-                  'darwin-aarch64': entry(arm),
-                  'darwin-aarch64-app': entry(arm),
-                  'darwin-x86_64': entry(intel),
-                  'darwin-x86_64-app': entry(intel),
                   'windows-x86_64': entry(msi),
                   'windows-x86_64-msi': entry(msi),
                   'windows-x86_64-nsis': entry(setup),

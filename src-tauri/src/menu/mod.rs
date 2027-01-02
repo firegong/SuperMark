@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Mutex;
 use tauri::{
-    menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, MenuItemKind, Submenu, SubmenuBuilder},
+    menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder, MenuItemKind, PredefinedMenuItem, Submenu, SubmenuBuilder},
     AppHandle, Manager, Runtime,
 };
 
@@ -624,10 +624,10 @@ pub fn build_app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> 
                 .build(app)?,
         )
         .separator()
-        .cut()
-        .copy()
-        .paste()
-        .select_all()
+        .item(&PredefinedMenuItem::cut(app, Some(mt("Cut")))?)
+        .item(&PredefinedMenuItem::copy(app, Some(mt("Copy")))?)
+        .item(&PredefinedMenuItem::paste(app, Some(mt("Paste")))?)
+        .item(&PredefinedMenuItem::select_all(app, Some(mt("Select All")))?)
         .separator()
         .item(&find_submenu)
         .item(&selection_lines_submenu)

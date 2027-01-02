@@ -1419,7 +1419,7 @@ body.is-col-resizing * {
   border-radius: 6px;
   background: var(--git-code-bg, var(--chrome-bg-solid));
   color: var(--supermark-theme-text, var(--chrome-text));
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--chrome-mono-font-family, 'D2Coding', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', Consolas, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', monospace);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -2052,7 +2052,7 @@ body.is-col-resizing * {
   margin: 0;
   padding: 8px 10px;
   overflow-x: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--chrome-mono-font-family, 'D2Coding', ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', Consolas, 'Apple SD Gothic Neo', 'Pretendard Variable', 'Malgun Gothic', monospace);
   font-size: 12px;
   line-height: 1.45;
   white-space: pre-wrap;
